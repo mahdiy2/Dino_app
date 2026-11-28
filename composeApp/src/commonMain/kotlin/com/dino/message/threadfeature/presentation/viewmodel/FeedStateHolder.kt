@@ -15,6 +15,7 @@ import com.dino.message.corefeature.presentation.viewmodel.ScopedStateHolder
 import com.dino.message.threadfeature.domain.model.FeedMode
 import com.dino.message.threadfeature.domain.model.Post
 import com.dino.message.threadfeature.domain.model.VoteTargetType
+import com.dino.message.threadfeature.domain.usecase.BlockUserUseCase
 import com.dino.message.threadfeature.domain.usecase.GetPostsUseCase
 import com.dino.message.threadfeature.domain.usecase.VoteUseCase
 import kotlinx.coroutines.Job
@@ -31,6 +32,7 @@ class FeedStateHolder(
     initialMode: FeedMode = FeedMode.MIXED,
     private val pageSize: Int = 20,
     private val onPageLoaded: () -> Unit = {},
+    private val blockUser: BlockUserUseCase? = null,
 ) : ScopedStateHolder(), HaveUIEvent by HaveUIEventImpl(events) {
     var posts by mutableStateOf<List<Post>>(emptyList())
         private set
@@ -51,6 +53,7 @@ class FeedStateHolder(
     private val votes = mutableStateMapOf<Long, Long>()
     private val voteErrors = mutableStateMapOf<Long, String>()
     private val voteJobs = mutableMapOf<Long, Job>()
+    private val blockingUsers = mutableSetOf<String>()
 
     init {
         scope.launch { events.activityRead.collect { refreshUnread() } }
@@ -140,6 +143,27 @@ class FeedStateHolder(
                     }
                     is Resource.Error -> voteErrors[postId] = result.message.resolveWith(strings)
                 }
+            }
+        }
+    }
+
+    fun block(username: String) {
+        val useCase = blockUser ?: return
+        if (!blockingUsers.add(username)) return
+        scope.launch {
+            try {
+                useCase.execute(username).collect { result ->
+                    when (result) {
+                        is Resource.Loading -> Unit
+                        is Resource.Success -> {
+                            posts = posts.filterNot { it.author.username == username }
+                            refresh()
+                        }
+                        is Resource.Error -> showError(result.message.resolveWith(strings))
+                    }
+                }
+            } finally {
+                blockingUsers.remove(username)
             }
         }
     }

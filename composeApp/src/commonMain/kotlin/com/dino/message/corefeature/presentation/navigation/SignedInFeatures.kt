@@ -104,7 +104,7 @@ internal class SignedInFeatures(
 
     override fun <T : Any> create(holderClass: KClass<T>, parameters: List<Any?>): T {
         val holder = when (holderClass) {
-            FeedStateHolder::class -> FeedStateHolder(events, feed, unread, vote, strings)
+            FeedStateHolder::class -> FeedStateHolder(events, feed, unread, vote, strings, blockUser = BlockUserUseCase(thread))
             SearchViewModel::class -> SearchViewModel(
                 strings, events, settings, SearchUsersUseCase(search), SearchPostsUseCase(search),
                 SearchAllUseCase(search), vote, addTrack,

@@ -9,6 +9,9 @@ import com.dino.message.corefeature.domain.upload.UploadMediaPicker
 import com.dino.message.corefeature.domain.upload.resolveMediaFileMimeType
 import kotlinx.io.Buffer
 import kotlin.js.JsAny
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 class BrowserUploadMediaPicker : UploadMediaPicker {
     override fun pick(
@@ -68,17 +71,24 @@ private external fun byteAt(bytes: JsAny, index: Int): Int
 
 @JsFun("""
 (accept, picked, cancelled, failed) => {
+    const previousFocus = document.activeElement;
     const input = document.createElement("input");
     input.type = "file";
     input.accept = accept;
     input.hidden = true;
-    input.addEventListener("cancel", () => {
+    const closeInput = () => {
         input.remove();
+        if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
+            previousFocus.focus({preventScroll: true});
+        }
+    };
+    input.addEventListener("cancel", () => {
+        closeInput();
         cancelled();
     }, { once: true });
     input.addEventListener("change", () => {
         const file = input.files[0];
-        input.remove();
+        closeInput();
         if (file) {
             const id = URL.createObjectURL(file);
             picked(file, id, file.name, file.type, file.size);
@@ -86,14 +96,17 @@ private external fun byteAt(bytes: JsAny, index: Int): Int
             cancelled();
         }
     }, { once: true });
-    try {
-        document.body.appendChild(input);
-        if (typeof input.showPicker === "function") input.showPicker();
-        else input.click();
-    } catch (error) {
-        input.remove();
-        failed(String(error));
-    }
+    // Let Compose finish dispatching the click before opening the native chooser.
+    setTimeout(() => {
+        try {
+            document.body.appendChild(input);
+            if (typeof input.showPicker === "function") input.showPicker();
+            else input.click();
+        } catch (error) {
+            closeInput();
+            failed(String(error));
+        }
+    }, 0);
 }
 """)
 private external fun openMediaInput(
@@ -168,3 +181,26 @@ private external fun readBrowserMedia(
 
 @JsFun("(url) => URL.revokeObjectURL(url)")
 private external fun revokeMediaPreview(url: String)
+
+internal suspend fun loadBrowserImagePreview(source: String): ByteArray? {
+    if (!source.startsWith("blob:")) return null
+    return suspendCancellableCoroutine { continuation ->
+        readPreviewBytes(
+            source,
+            { bytes -> if (continuation.isActive) continuation.resume(bytes.toByteArray()) },
+            { message -> if (continuation.isActive) continuation.resumeWithException(IllegalStateException(message)) },
+        )
+    }
+}
+
+@JsFun("""
+(url, ready, failed) => {
+    fetch(url)
+        .then(response => {
+            if (!response.ok) throw new Error("Could not read the selected image");
+            return response.arrayBuffer();
+        })
+        .then(bytes => ready(new Uint8Array(bytes)), error => failed(String(error)));
+}
+""")
+private external fun readPreviewBytes(url: String, ready: (JsAny) -> Unit, failed: (String) -> Unit)

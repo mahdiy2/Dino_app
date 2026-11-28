@@ -111,8 +111,10 @@ kotlin {
                     System.getProperty("os.name").startsWith("Windows") -> "win"
                     else -> if (arm64) "linux-aarch64" else "linux"
                 }
+                // The pinned release for other platforms does not publish Linux ARM64 jars.
+                val javafxVersion = if (javafxPlatform == "linux-aarch64") "21.0.11" else "21.0.8"
                 for (module in listOf("base", "graphics", "media", "swing")) {
-                    implementation("org.openjfx:javafx-$module:21.0.8:$javafxPlatform")
+                    implementation("org.openjfx:javafx-$module:$javafxVersion:$javafxPlatform")
                 }
                 implementation(libs.ktor.client.cio)
                 implementation(libs.androidx.sqlite.bundled)

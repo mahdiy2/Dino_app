@@ -15,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 
 internal fun createHttpImageRenderer(
     http: HttpClient,
+    loadLocalImage: suspend (String) -> ByteArray? = { null },
     decode: (ByteArray) -> ImageBitmap,
 ): PlatformMediaRenderer = PlatformMediaRenderer(
     image = { source, contentDescription, modifier, contentScale, _, onState ->
@@ -22,9 +23,11 @@ internal fun createHttpImageRenderer(
         LaunchedEffect(source) {
             onState(PlatformImageLoadState.Loading)
             try {
-                val response = http.get(source)
-                check(response.status.isSuccess())
-                bitmap = decode(response.body())
+                val bytes = loadLocalImage(source) ?: http.get(source).let { response ->
+                    check(response.status.isSuccess())
+                    response.body<ByteArray>()
+                }
+                bitmap = decode(bytes)
                 onState(PlatformImageLoadState.Success)
             } catch (cancelled: CancellationException) {
                 throw cancelled

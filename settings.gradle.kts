@@ -16,6 +16,10 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        exclusiveContent {
+            forRepository { mavenCentral() }
+            filter { includeVersionByRegex("org\\.openjfx", ".*", "21\\.0\\.11") }
+        }
         maven { url = uri("https://maven.myket.ir") }
         google()
         mavenCentral()

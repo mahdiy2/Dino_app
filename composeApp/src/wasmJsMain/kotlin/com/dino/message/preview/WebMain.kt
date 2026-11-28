@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import org.jetbrains.skia.Image
 import com.dino.message.corefeature.data.spref.WebAppSettingsStore
 import com.dino.message.corefeature.data.upload.BrowserUploadMediaPicker
+import com.dino.message.corefeature.data.upload.loadBrowserImagePreview
 import com.dino.message.corefeature.presentation.navigation.AppRoute
 import com.dino.message.corefeature.presentation.navigation.AuthenticatedApp
 import com.dino.message.corefeature.presentation.navigation.AccountKeyWorkflow
@@ -34,7 +35,7 @@ import org.w3c.dom.events.Event
 fun main() {
     val baseUrl = window.location.origin + "/"
     val http = createAppHttpClient(Js, baseUrl)
-    val images = createHttpImageRenderer(http) { Image.makeFromEncoded(it).toComposeImageBitmap() }
+    val images = createHttpImageRenderer(http, loadLocalImage = ::loadBrowserImagePreview) { Image.makeFromEncoded(it).toComposeImageBitmap() }
     val settings = WebAppSettingsStore()
     val picker = BrowserUploadMediaPicker()
     val session = BrowserShellSession(http)

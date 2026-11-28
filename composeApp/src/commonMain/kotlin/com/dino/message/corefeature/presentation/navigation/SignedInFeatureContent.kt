@@ -113,6 +113,7 @@ private fun SignedInFeed(username: String) {
                 onUpVoteClick = { holder.vote(post.id, if (holder.selectedVote(post.id) == 1L) 0 else 1) },
                 onDownVoteClick = { holder.vote(post.id, if (holder.selectedVote(post.id) == -1L) 0 else -1) },
                 onReportClick = if (post.author.username != username) ({ holder.open(AppRoute.ReportPostSheet(post.id)) }) else null,
+                onBlockUserClick = if (post.author.username != username) ({ holder.block(post.author.username) }) else null,
                 onDeletePostClick = if (post.author.username == username) ({ holder.open(AppRoute.DeletePostSheet(post.id)) }) else null,
             )
         }
