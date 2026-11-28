@@ -21,7 +21,7 @@ internal class ConversationSender(
     private val groups: GroupApiService,
     private val crypto: MessageCrypto,
     private val gateway: SharedRealtimeGateway,
-    private val browserAccount: String? = null,
+    private val attachmentReplay: ((String) -> MediaReplayRequest)? = null,
 ) {
     suspend fun send(
         route: AppRoute.Screen,
@@ -86,9 +86,8 @@ internal class ConversationSender(
     }
 
     private suspend fun upload(id: String, operation: suspend () -> Resource<MessageAttachment>): MessageAttachment {
-        val result = if (browserAccount == null) operation() else withContext(
-            MediaReplayRequest(id, { "" }, { it.isEmpty() }, expectedBrowserAccount = browserAccount)
-        ) { operation() }
+        val replay = attachmentReplay?.invoke(id)
+        val result = if (replay == null) operation() else withContext(replay) { operation() }
         return (result as? Resource.Success)?.data ?: error("Could not upload the attachment.")
     }
 

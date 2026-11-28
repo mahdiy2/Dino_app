@@ -15,6 +15,7 @@ import com.dino.message.chatfeature.presentation.viewmodel.ConversationSender
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationReceipts
 import com.dino.message.corefeature.data.socket.SharedRealtimeGateway
 import com.dino.message.corefeature.data.socket.SocketOutboundQueueStore
+import com.dino.message.corefeature.data.upload.MediaReplayRequest
 import com.dino.message.corefeature.data.socket.createSharedRealtimeGateway
 import com.dino.message.corefeature.domain.upload.ReadableMediaFile
 import kotlinx.coroutines.MainScope
@@ -252,7 +253,15 @@ internal class SignedInFeatures(
             sendMessage = realtime?.let { gateway ->
                 val sender = ConversationSender(
                     chats, groups, createPlatformMessageCrypto(), gateway,
-                    browserAccount = username.takeIf { session.usesBrowserCookie },
+                    attachmentReplay = attachmentStage?.let {
+                        { id ->
+                            MediaReplayRequest(
+                                id, session::featureAccessToken,
+                                { token -> token.isNotBlank() || session.usesBrowserCookie },
+                                expectedAccount = username,
+                            )
+                        }
+                    },
                 )
                 val send: suspend (String, String, String, ReadableMediaFile?) -> SharedRealtimeGateway.SendResult =
                     { id, body, key, file -> sender.send(route, id, body, key, file) }

@@ -1,5 +1,6 @@
 package com.dino.message.preview
 
+import com.dino.message.chatfeature.data.DesktopAttachmentStageStorage
 import com.dino.message.corefeature.data.db.buildMessageDatabase
 import com.dino.message.corefeature.data.socket.RoomSocketOutboundQueueStore
 import androidx.compose.ui.window.Window
@@ -34,10 +35,11 @@ fun main() {
     val messagingDirectory = Files.createDirectories(Path.of(dataDirectory, "secmessage"))
     val database = buildMessageDatabase(messagingDirectory.resolve("messages.db").toString())
     val outboundQueue = RoomSocketOutboundQueueStore(database.socketOutboundQueueDao())
+    val attachmentStage = DesktopAttachmentStageStorage(messagingDirectory.resolve("attachment-outbox"))
     try {
         application {
             Window(onCloseRequest = ::exitApplication, title = "SecMessage") {
-                AuthenticatedApp(session, keys, http, baseUrl, settings, picker, images, currentTimeMillis = System::currentTimeMillis, outboundQueue = outboundQueue)
+                AuthenticatedApp(session, keys, http, baseUrl, settings, picker, images, currentTimeMillis = System::currentTimeMillis, outboundQueue = outboundQueue, attachmentStage = attachmentStage)
             }
         }
     } finally {
