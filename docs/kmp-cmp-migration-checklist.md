@@ -305,7 +305,8 @@ Android completion are in `b505ee7`.
   loaded the live feed, search, profile, and private and group history, and
   published an image post whose retry reused the original replay key and
   result. The launcher also published an audio post. Settings logout revoked
-  the browser session and returned to login. The service worker registered in the normal launcher. A localhost fixture
+  the browser session and returned to login. The service worker registered in
+  the normal launcher. A localhost fixture
   verified stable crash event IDs after HTTP 503 and page close, deletion
   after HTTP 201, and service-worker execution through a DevTools-dispatched
   Background Sync event with the app tab closed.
@@ -321,8 +322,17 @@ Android completion are in `b505ee7`.
 - `checkDomainBoundaries` and `checkSharedUiBoundaries` passed. The Android
   debug and test APKs built. All 53 Android unit tests, 93 desktop JVM tests,
   and 84 Chrome/Wasm tests passed.
-- Native Linux runtime checks remain deferred. Linux desktop notifications,
-  Chrome Web Push, and iOS APNs and background scheduling remain open.
+- The Chrome service worker handles typed push destinations for private chats,
+  groups, and activity. It uses generic notification text and checks the
+  current browser account before display and on click. The payload has an
+  `account`, a `kind` of `private`, `group`, or `activity`, and a
+  `sender` or numeric `groupId` where needed. An optional `eventId` sets the
+  notification replacement tag. Run `node --test scripts/verify-browser-notifications.cjs`
+  to check the handler. A Chrome 158 DevTools-dispatched push posted the
+  generic notification after the app tab closed. Subscription registration
+  and end-to-end delivery through the backend and push provider remain open.
+- Native Linux runtime checks remain deferred. Linux desktop notifications
+  and iOS APNs and background scheduling remain open.
   The checked-in iOS target hits the Room 2.8.4 ABI mismatch with Kotlin
   2.1.20. A temporary checkout compiled the simulator target and shared
   launcher entry point using Kotlin 2.2.21 and Core Foundation Keychain

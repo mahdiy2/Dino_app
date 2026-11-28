@@ -1,4 +1,4 @@
-// Keep the crash queue available to both the launcher and the service worker.
+// Platform background work shared by the launcher and the service worker.
 (() => {
     const syncTag = "secmessage-crash-logs";
     const queueLimit = 50;
@@ -71,7 +71,82 @@
 
     const flush = () => navigator.locks.request(syncTag, drain);
 
+    function notificationRoute(payload) {
+        if (!payload || typeof payload.account !== "string" ||
+            !payload.account.trim() || payload.account.length > 80) return null;
+
+        switch (payload.kind) {
+            case "activity":
+                return "#activity";
+            case "private":
+                if (typeof payload.sender === "string" && /^[A-Za-z0-9._-]{1,80}$/.test(payload.sender)) {
+                    return "#chat/" + encodeURIComponent(payload.sender);
+                }
+                return null;
+            case "group":
+                if (Number.isInteger(payload.groupId) && payload.groupId > 0 && payload.groupId <= 2147483647) {
+                    return "#group/" + payload.groupId;
+                }
+                return null;
+            default:
+                return null;
+        }
+    }
+
+    async function activeNotificationAccount(account) {
+        try {
+            const response = await fetch("/api/auth/web-session", {
+                credentials: "same-origin",
+                cache: "no-store",
+                signal: AbortSignal.timeout(5_000),
+            });
+            return response.ok && (await response.json()).username === account;
+        } catch {
+            return false;
+        }
+    }
+
+    async function showPushNotification(event) {
+        let payload;
+        try {
+            payload = event.data?.json();
+        } catch {
+            return;
+        }
+        if (!notificationRoute(payload) || !await activeNotificationAccount(payload.account)) return;
+
+        const { account, kind } = payload;
+        const data = { account, kind };
+        if (kind === "private") data.sender = payload.sender;
+        if (kind === "group") data.groupId = payload.groupId;
+        const options = {
+            body: kind === "activity" ? "You have new activity." : "You have a new message.",
+            data,
+        };
+        if (typeof payload.eventId === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(payload.eventId)) {
+            options.tag = "secmessage:" + kind + ":" + payload.eventId;
+        }
+        await self.registration.showNotification("SecMessage", options);
+    }
+
+    async function openPushDestination(payload) {
+        const route = notificationRoute(payload);
+        const destination = new URL(self.registration.scope);
+        if (route && await activeNotificationAccount(payload.account)) destination.hash = route;
+        const windows = await self.clients.matchAll({ type: "window" });
+        const existing = windows.find(client => client.url === destination.href);
+        if (existing) await existing.focus();
+        else await self.clients.openWindow(destination.href);
+    }
+
     if (typeof document === "undefined") {
+        self.addEventListener("push", event => {
+            event.waitUntil(showPushNotification(event));
+        });
+        self.addEventListener("notificationclick", event => {
+            event.notification.close();
+            event.waitUntil(openPushDestination(event.notification.data));
+        });
         self.addEventListener("sync", event => {
             if (event.tag === syncTag) {
                 event.waitUntil(flush().then(more => {
