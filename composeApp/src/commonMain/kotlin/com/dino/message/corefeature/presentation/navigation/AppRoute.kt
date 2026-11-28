@@ -17,6 +17,9 @@ sealed interface AppRoute {
     data object Main : Screen
 
     @Serializable
+    data object Inbox : Screen
+
+    @Serializable
     data object Login : Screen
 
     @Serializable

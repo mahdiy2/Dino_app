@@ -6,7 +6,11 @@ import com.dino.message.activitynotificationfeature.domain.usecase.GetActivityNo
 import com.dino.message.activitynotificationfeature.domain.usecase.GetUnreadCountUseCase
 import com.dino.message.activitynotificationfeature.domain.usecase.MarkNotificationsReadUseCase
 import com.dino.message.activitynotificationfeature.presentation.viewmodel.ActivityNotificationViewModel
+import com.dino.message.chatfeature.data.remote.ChatApiServiceImpl
+import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryStateHolder
 import com.dino.message.corefeature.data.crypto.KmpBase64Codec
+import com.dino.message.corefeature.data.crypto.createPlatformMessageCrypto
+import com.dino.message.corefeature.domain.result.Resource
 import com.dino.message.corefeature.data.remote.CommonNetworkExceptionClassifier
 import com.dino.message.corefeature.data.remote.NoOpNetworkIssueReporter
 import com.dino.message.corefeature.data.remote.util.HttpAPIUtil
@@ -43,6 +47,17 @@ import com.dino.message.threadfeature.domain.usecase.*
 import com.dino.message.threadfeature.presentation.viewmodel.SharedPostDetailsViewModel
 import com.dino.message.threadfeature.presentation.viewmodel.FeedStateHolder
 import com.dino.message.threadfeature.presentation.viewmodel.ThreadCommentsViewModel
+import com.dino.message.groupfeature.data.remote.GroupApiServiceImpl
+import com.dino.message.groupfeature.domain.usecase.AddGroupMembersUseCase
+import com.dino.message.groupfeature.domain.usecase.CreateGroupUseCase
+import com.dino.message.groupfeature.domain.usecase.GetGroupDetailUseCase
+import com.dino.message.groupfeature.domain.usecase.GetMutualFollowersUseCase
+import com.dino.message.groupfeature.presentation.viewmodel.AddGroupMembersViewModel
+import com.dino.message.groupfeature.presentation.viewmodel.CreateGroupViewModel
+import com.dino.message.groupfeature.presentation.viewmodel.GroupMembersViewModel
+import com.dino.message.mainpage.data.remote.MainApiServiceImpl
+import com.dino.message.mainpage.data.repository.MainRepositoryImpl
+import com.dino.message.mainpage.presentation.InboxStateHolder
 import io.ktor.client.HttpClient
 import kotlin.reflect.KClass
 import kotlin.time.TimeSource
@@ -88,6 +103,9 @@ internal class SignedInFeatures(
         ThreadApiServiceImpl(http, auth, api, NoOpNetworkIssueReporter, strings,
             appClock = clock, appLogger = logger, base64Codec = codec),
     )
+    private val chats = ChatApiServiceImpl(http, auth, api, strings, clock, logger, codec)
+    private val contacts = MainRepositoryImpl(MainApiServiceImpl(http, auth, api))
+    private val groups = GroupApiServiceImpl(http, auth, api, strings, clock, logger, codec)
     private val profiles = ProfileRepositoryImpl(ProfileApiServiceImpl(http, auth, api, clock, logger, codec))
     private val search = SearchRepositoryImpl(SearchApiServiceImpl(http, auth, api))
     private val reports = ReportRepositoryImpl(ReportApiServiceImpl(http, auth, api))
@@ -104,6 +122,18 @@ internal class SignedInFeatures(
 
     override fun <T : Any> create(holderClass: KClass<T>, parameters: List<Any?>): T {
         val holder = when (holderClass) {
+            ConversationHistoryStateHolder::class -> conversationHistory(parameters.single() as AppRoute.Screen)
+            InboxStateHolder::class -> InboxStateHolder(contacts, groups::listGroups, events)
+            CreateGroupViewModel::class -> CreateGroupViewModel(
+                strings, events, CreateGroupUseCase(groups), GetMutualFollowersUseCase(groups),
+            )
+            GroupMembersViewModel::class -> GroupMembersViewModel(
+                strings, events, parameters[0] as Int, parameters[1] as String?, GetGroupDetailUseCase(groups), auth,
+            )
+            AddGroupMembersViewModel::class -> AddGroupMembersViewModel(
+                strings, events, parameters[0] as Int, parameters[1] as String?,
+                GetMutualFollowersUseCase(groups), GetGroupDetailUseCase(groups), AddGroupMembersUseCase(groups),
+            )
             FeedStateHolder::class -> FeedStateHolder(events, feed, unread, vote, strings, blockUser = BlockUserUseCase(thread))
             SearchViewModel::class -> SearchViewModel(
                 strings, events, settings, SearchUsersUseCase(search), SearchPostsUseCase(search),
@@ -146,6 +176,44 @@ internal class SignedInFeatures(
         @Suppress("UNCHECKED_CAST")
         return holder as T
     }
+    private fun conversationHistory(route: AppRoute.Screen) = ConversationHistoryStateHolder(
+        fetch = { before ->
+            when (route) {
+                is AppRoute.Chat -> chats.getPrivateHistory(route.chatId, 50, before).mapPage { page ->
+                    ConversationHistoryStateHolder.Page(page.messages.map { row ->
+                        ConversationHistoryStateHolder.Row(
+                            row.messageId, row.from, row.timestamp, row.message, row.encryptedKey,
+                            isPlaintextStoryMessage(row.attachment?.type, row.encryptedKey), row.attachment,
+                        )
+                    }, page.nextBefore.takeIf { page.hasMore })
+                }
+                is AppRoute.GroupChat -> groups.getGroupHistory(route.groupId, 50, before).mapPage { page ->
+                    ConversationHistoryStateHolder.Page(page.messages.map { row ->
+                        ConversationHistoryStateHolder.Row(
+                            row.messageId, row.from, row.timestamp, row.message,
+                            row.encryptedKeys?.get(auth.getUsername()) ?: row.encryptedKey,
+                            row.encryptionMode == "none", row.attachment,
+                        )
+                    }, page.nextBefore.takeIf { page.hasMore })
+                }
+                else -> error("Unsupported conversation route")
+            }
+        },
+        crypto = createPlatformMessageCrypto(),
+        events = events,
+    )
+
+}
+
+private fun isPlaintextStoryMessage(attachmentType: String?, encryptedKey: String?): Boolean {
+    val storyTypes = setOf("story_reply", "story_mention")
+    return attachmentType?.trim()?.lowercase() in storyTypes || encryptedKey?.trim()?.lowercase() in storyTypes
+}
+
+private inline fun <T, R> Resource<T>.mapPage(transform: (T) -> R): Resource<R> = when (this) {
+    is Resource.Success -> Resource.Success(transform(data))
+    is Resource.Error -> Resource.Error(message)
+    is Resource.Loading -> Resource.Loading()
 }
 
 private object FeatureLogger : AppLogger {

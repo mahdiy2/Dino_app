@@ -41,7 +41,7 @@ import com.dino.message.updatefeature.presentation.screen.AppUpdateScreen
 fun AndroidRouteContent(navController: NavHostController, route: AppRoute) {
     when (route) {
         AppRoute.Splash -> SplashScreen(navController)
-        AppRoute.Main -> MainScreen()
+        AppRoute.Main, AppRoute.Inbox -> MainScreen()
         AppRoute.Login -> LoginScreen()
         AppRoute.Register -> RegisterScreen()
         AppRoute.PrivateKeyAlert -> PrivateKeyAlertScreen()

@@ -1,0 +1,74 @@
+package com.dino.message.chatfeature.presentation.component
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.dino.message.chatfeature.domain.model.MessageAttachment
+import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryStateHolder
+import com.dino.message.corefeature.presentation.navigation.AppRoute
+import com.dino.message.corefeature.presentation.resource.asComposeString
+import com.dino.message.corefeature.presentation.viewmodel.rememberStateHolder
+
+@Composable
+internal fun ConversationHistoryScreen(
+    route: AppRoute.Screen,
+    title: String,
+    privateKey: String?,
+    onBack: () -> Unit,
+    unlock: @Composable () -> Unit,
+) {
+    val holder = rememberStateHolder(ConversationHistoryStateHolder::class, route, privateKey, parameters = listOf(route))
+    val state by holder.state.collectAsState()
+    var preview by remember(holder) { mutableStateOf<MessageAttachment?>(null) }
+    LaunchedEffect(holder) { holder.load(privateKey) }
+
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp)) {
+        item {
+            TextButton(onClick = onBack) { Text("Back") }
+            Text(title, style = MaterialTheme.typography.headlineMedium)
+            if (route is AppRoute.GroupChat) {
+                TextButton(onClick = { holder.open(AppRoute.GroupMembers(route.groupId, route.groupName)) }) {
+                    Text("Members")
+                }
+            }
+            if (privateKey == null) unlock()
+            TextButton(onClick = { holder.load(privateKey) }, enabled = !state.loading) { Text("Refresh") }
+            if (state.loading) CircularProgressIndicator()
+            state.error?.let { Text(it.asComposeString(), color = MaterialTheme.colorScheme.error) }
+            if (!state.loading && state.error == null && state.rows.isEmpty()) Text("No messages")
+        }
+        items(state.rows) { message ->
+            Text("@${message.row.sender}", style = MaterialTheme.typography.labelMedium)
+            message.text?.let { Text(it) }
+            message.row.attachment?.let { attachment ->
+                if (attachment.url != null && attachment.type in setOf("image", "video")) {
+                    TextButton(onClick = { preview = attachment }) { Text("View ${attachment.type}") }
+                }
+            }
+        }
+        if (state.cursor != null) {
+            item {
+                TextButton(onClick = { holder.load(privateKey, older = true) }, enabled = !state.loading) {
+                    Text("Load older messages")
+                }
+            }
+        }
+    }
+    preview?.let { attachment ->
+        ChatMediaViewerDialog(attachment.url.orEmpty(), attachment.type == "video", onDismiss = { preview = null })
+    }
+}

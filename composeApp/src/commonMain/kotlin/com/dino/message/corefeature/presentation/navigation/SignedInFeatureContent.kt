@@ -20,8 +20,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.dino.message.activitynotificationfeature.presentation.screen.ActivityNotificationScreen
+import com.dino.message.chatfeature.presentation.component.ConversationHistoryScreen
 import com.dino.message.corefeature.domain.upload.UploadMediaPicker
 import com.dino.message.corefeature.presentation.viewmodel.rememberStateHolder
+import com.dino.message.groupfeature.presentation.screen.AddGroupMembersScreen
+import com.dino.message.groupfeature.presentation.screen.CreateGroupScreen
+import com.dino.message.groupfeature.presentation.screen.GroupMembersScreen
+import com.dino.message.mainpage.presentation.InboxScreen
 import com.dino.message.profilefeature.presentation.screen.AboutUsScreen
 import com.dino.message.profilefeature.presentation.screen.BlockListScreen
 import com.dino.message.profilefeature.presentation.screen.DeletePostBottomSheetScreen
@@ -46,10 +51,21 @@ internal fun SignedInFeatureContent(
     picker: UploadMediaPicker,
     canPickProfileVideo: Boolean,
     goBack: () -> Unit,
+    privateKey: String?,
     accountSettings: @Composable () -> Unit,
 ) {
     when (route) {
         AppRoute.Main, AppRoute.Thread -> SignedInFeed(username)
+        AppRoute.Inbox -> InboxScreen(goBack)
+        is AppRoute.Chat -> ConversationHistoryScreen(
+            route, route.displayName ?: route.chatId, privateKey, goBack, accountSettings,
+        )
+        is AppRoute.GroupChat -> ConversationHistoryScreen(
+            route, route.groupName ?: "Group", privateKey, goBack, accountSettings,
+        )
+        AppRoute.CreateGroup -> CreateGroupScreen()
+        is AppRoute.GroupMembers -> GroupMembersScreen(route.groupId, route.groupName)
+        is AppRoute.AddGroupMembers -> AddGroupMembersScreen(route.groupId, route.groupName)
         AppRoute.Search -> SearchScreen(allowComposition = false)
         AppRoute.ActivityNotification -> ActivityNotificationScreen()
         is AppRoute.Profile -> ProfileScreen(route.username, canCreatePosts = false, showBack = true)
@@ -84,6 +100,7 @@ private fun SignedInFeed(username: String) {
         item {
             Text("SecMessage", style = MaterialTheme.typography.headlineMedium)
             Row {
+                TextButton(onClick = { holder.open(AppRoute.Inbox) }) { Text("Messages") }
                 TextButton(onClick = { holder.open(AppRoute.Search) }) { Text("Search") }
                 TextButton(onClick = { holder.open(AppRoute.ActivityNotification) }) {
                     Text(if (unread == 0) "Activity" else "Activity (${unread})")

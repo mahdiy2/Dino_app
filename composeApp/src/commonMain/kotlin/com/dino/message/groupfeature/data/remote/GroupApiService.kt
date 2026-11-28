@@ -3,23 +3,17 @@ package com.dino.message.groupfeature.data.remote
 import com.dino.message.chatfeature.data.remote.dto.MessageAttachment
 import com.dino.message.corefeature.domain.upload.ReadableMediaFile
 import com.dino.message.corefeature.domain.result.Resource
-import com.dino.message.groupfeature.domain.model.AddGroupMembersResult
-import com.dino.message.groupfeature.domain.model.Group
 import com.dino.message.groupfeature.domain.model.GroupHistoryPage
 import com.dino.message.groupfeature.domain.model.GroupOnlineUser
 import com.dino.message.groupfeature.domain.model.JoinPublicRoomResult
-import com.dino.message.groupfeature.domain.model.MutualFollowersPage
 import com.dino.message.groupfeature.domain.model.PublicRoomStatus
 
-interface GroupApiService {
-    suspend fun createGroup(name: String, members: List<String>): Resource<Group>
-    suspend fun addGroupMembers(groupId: Int, usernames: List<String>): Resource<AddGroupMembersResult>
-    suspend fun listGroups(): Resource<List<Group>>
-    suspend fun getGroupDetail(groupId: Int): Resource<Group>
+import com.dino.message.groupfeature.domain.repository.GroupDirectory
+
+interface GroupApiService : GroupDirectory {
     suspend fun leaveGroup(groupId: Int): Resource<Unit>
     suspend fun getGroupOnlineUsers(groupId: Int): Resource<List<GroupOnlineUser>>
     suspend fun getGroupHistory(groupId: Int, limit: Int, before: String? = null): Resource<GroupHistoryPage>
-    suspend fun getMutualFollowers(page: Int, limit: Int): Resource<MutualFollowersPage>
     suspend fun getPublicRoomStatus(): Resource<PublicRoomStatus>
     suspend fun joinPublicRoom(): Resource<JoinPublicRoomResult>
     suspend fun uploadGroupAttachment(groupId: Int, file: ReadableMediaFile): Resource<MessageAttachment>

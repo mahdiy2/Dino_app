@@ -17,6 +17,7 @@ import com.dino.message.groupfeature.data.remote.GroupApiService
 import com.dino.message.groupfeature.data.remote.GroupApiServiceImpl
 import com.dino.message.groupfeature.data.repository.GroupRepositoryImpl
 import com.dino.message.groupfeature.data.repository.RoomGroupMessageStore
+import com.dino.message.groupfeature.domain.repository.GroupDirectory
 import com.dino.message.groupfeature.domain.repository.GroupRepository
 import com.dino.message.mainpage.data.remote.MainApiService
 import com.dino.message.mainpage.data.remote.MainApiServiceImpl
@@ -116,6 +117,7 @@ val groupModule = module {
             base64Codec = get(),
         )
     }
+    single<GroupDirectory> { get<GroupRepository>() }
     single<GroupRepository> {
         GroupRepositoryImpl(
             apiService = get(),

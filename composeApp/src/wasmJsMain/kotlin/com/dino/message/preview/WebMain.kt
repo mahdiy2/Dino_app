@@ -141,6 +141,12 @@ private class BrowserRouteHistory {
 private fun NavBackStackEntry.browserRoute(): BrowserRoute? {
     val route = when {
         destination.hasRoute<AppRoute.Main>() -> AppRoute.Main
+        destination.hasRoute<AppRoute.Inbox>() -> AppRoute.Inbox
+        destination.hasRoute<AppRoute.Chat>() -> toRoute<AppRoute.Chat>()
+        destination.hasRoute<AppRoute.GroupChat>() -> toRoute<AppRoute.GroupChat>()
+        destination.hasRoute<AppRoute.CreateGroup>() -> AppRoute.CreateGroup
+        destination.hasRoute<AppRoute.GroupMembers>() -> toRoute<AppRoute.GroupMembers>()
+        destination.hasRoute<AppRoute.AddGroupMembers>() -> toRoute<AppRoute.AddGroupMembers>()
         destination.hasRoute<AppRoute.Login>() -> AppRoute.Login
         destination.hasRoute<AppRoute.Register>() -> AppRoute.Register
         destination.hasRoute<AppRoute.Search>() -> AppRoute.Search
@@ -157,6 +163,12 @@ private fun NavBackStackEntry.browserRoute(): BrowserRoute? {
     }
     val hash = when (route) {
         AppRoute.Main -> "#home"
+        AppRoute.Inbox -> "#messages"
+        is AppRoute.Chat -> "#chat/${route.chatId.encodeURLPathPart()}"
+        is AppRoute.GroupChat -> "#group/${route.groupId}"
+        AppRoute.CreateGroup -> "#create-group"
+        is AppRoute.GroupMembers -> "#group-members/${route.groupId}"
+        is AppRoute.AddGroupMembers -> "#add-group-members/${route.groupId}"
         AppRoute.Login -> "#login"
         AppRoute.Register -> "#register"
         AppRoute.Search -> "#search"
@@ -189,6 +201,12 @@ private fun restoreRoute(hash: String, signedIn: Boolean): AppRoute? {
             AppRoute.ProfileFollowList(it, showFollowers = section == "#followers")
         }
         "#search" -> AppRoute.Search
+        "#messages" -> AppRoute.Inbox
+        "#chat" -> argument.takeIf { it.isNotBlank() }?.let { AppRoute.Chat(it) }
+        "#group" -> argument.toIntOrNull()?.takeIf { it > 0 }?.let { AppRoute.GroupChat(it) }
+        "#create-group" -> AppRoute.CreateGroup
+        "#group-members" -> argument.toIntOrNull()?.takeIf { it > 0 }?.let { AppRoute.GroupMembers(it) }
+        "#add-group-members" -> argument.toIntOrNull()?.takeIf { it > 0 }?.let { AppRoute.AddGroupMembers(it) }
         "#activity" -> AppRoute.ActivityNotification
         "#edit-profile" -> AppRoute.EditProfile
         "#settings" -> AppRoute.ProfileSettings

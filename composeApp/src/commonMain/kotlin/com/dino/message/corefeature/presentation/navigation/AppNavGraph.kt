@@ -22,6 +22,7 @@ fun AppNavGraph(
     NavHost(navController = navController, startDestination = AppRoute.Splash) {
         composable<AppRoute.Splash> { render(AppRoute.Splash) }
         composable<AppRoute.Main> { render(AppRoute.Main) }
+        composable<AppRoute.Inbox> { render(AppRoute.Inbox) }
         composable<AppRoute.Login> { render(AppRoute.Login) }
         composable<AppRoute.Register> { render(AppRoute.Register) }
         composable<AppRoute.PrivateKeyAlert> { render(AppRoute.PrivateKeyAlert) }

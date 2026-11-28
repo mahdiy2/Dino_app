@@ -84,7 +84,7 @@ internal fun AuthenticatedApp(
                     if (account != null && route != AppRoute.Splash && route != AppRoute.Login &&
                         route != AppRoute.Register) {
                         key(account) {
-                            SignedInFeatureContent(route, account, picker, canPickProfileVideo, holder::goBack) {
+                            SignedInFeatureContent(route, account, picker, canPickProfileVideo, holder::goBack, holder.messagingKey?.privateKey) {
                                 Text("Signed in as @$account")
                                 holder.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                                 AccountKeyControls(keys, holder.messagingKey, holder::updateMessagingKey, holder::restore)
