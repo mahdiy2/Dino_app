@@ -169,10 +169,17 @@ ciphertext persistence. The browser test verified reopening the store and
 isolation by account and conversation. Both architecture checks, desktop JVM
 tests on macOS, and Chrome/Wasm tests passed for the history changes.
 
-Remaining work includes full shared Android conversation integration,
-attachment composition and staging, delivery and read state integration,
-and live encrypted send and recovery verification on Android and Chrome.
-Native Linux and Windows runtime testing is deferred at the user's request.
+Client commits `c7210fd`, `7264e8f`, `05c6c54`, and `028de30` add
+attachment selection and upload in desktop and Chrome, delivery and read
+receipts, and shared conversation composers and message bubbles. Android
+retains its voice recording and playback adapters. Both architecture checks,
+the Android debug build and 52 unit tests, 89 desktop JVM tests on macOS,
+and 83 Chrome/Wasm tests passed after regenerating Compose resources.
+
+Remaining work includes completing shared Android conversation and inbox
+integration, durable attachment staging before upload, and live encrypted
+send and recovery verification on Android and Chrome. Native Linux and
+Windows runtime testing is deferred at the user's request.
 
 ### 5. Posts, stories, and media
 
