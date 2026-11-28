@@ -5,7 +5,7 @@ package com.dino.message.chatfeature.presentation.viewmodel
 import com.dino.message.chatfeature.domain.model.MessageAttachment
 import com.dino.message.corefeature.data.upload.MediaSubmissionOutbox
 import com.dino.message.corefeature.data.upload.MediaSubmissionCommand
-import com.dino.message.corefeature.data.upload.toSocketAttachment
+import com.dino.message.chatfeature.data.socket.toSocketAttachment
 import com.dino.message.threadfeature.domain.model.CreatePostMedia
 import androidx.compose.runtime.mutableStateOf
 import com.dino.message.chatfeature.domain.model.MessageDeliveryStatus
@@ -43,8 +43,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import com.dino.message.corefeature.domain.socket.RealtimeSocketPayloadReader
 import com.dino.message.chatfeature.domain.audio.MessageSoundPlayer
 import com.dino.message.chatfeature.domain.model.PrivateHistoryMessage
 import com.dino.message.chatfeature.presentation.component.PlatformAudioRecorder
@@ -60,7 +64,13 @@ import io.ktor.http.decodeURLPart
 import com.dino.message.chatfeature.domain.util.MessageDeduplicator
 import com.dino.message.chatfeature.domain.util.decodeMessageReactions
 import com.dino.message.chatfeature.domain.util.encodeMessageReactions
-import com.dino.message.chatfeature.domain.util.parseMessageReactionsFromPayload
+import com.dino.message.chatfeature.data.socket.parseMessageReactionsFromPayload
+import com.dino.message.chatfeature.data.socket.optString
+import com.dino.message.chatfeature.data.socket.optInt
+import com.dino.message.chatfeature.data.socket.optLong
+import com.dino.message.chatfeature.data.socket.optBoolean
+import com.dino.message.chatfeature.data.socket.optJsonObject
+import com.dino.message.chatfeature.data.socket.optJsonArray
 import com.dino.message.chatfeature.domain.repository.ChatRepository
 import com.dino.message.threadfeature.domain.usecase.IsTrackInPlaylistUseCase
 import com.dino.message.corefeature.presentation.navigation.AppRoute
@@ -73,6 +83,7 @@ class ChatViewModel constructor(
     private val saveMessageInDbUseCase: SaveMessageInDbUseCase,
     private val clearMessageFromDBUseCase: ClearMessageFromDBUseCase,
     private val mediaOutbox: MediaSubmissionOutbox,
+    private val payloadReader: RealtimeSocketPayloadReader,
     private val uploadAttachmentUseCase: UploadAttachmentUseCase,
     private val followUserUseCase: FollowUserUseCase,
     private val chatRepository: ChatRepository,
@@ -209,7 +220,7 @@ class ChatViewModel constructor(
     }
 
     private fun pushSocketDebugLog(message: String) {
-        val now = java.time.LocalTime.now().toString()
+        val now = Clock.System.now().toString()
         val updated = (_socketDebugEvents.value + "[$now] $message").takeLast(40)
         _socketDebugEvents.value = updated
     }
@@ -688,9 +699,9 @@ class ChatViewModel constructor(
 
         appSocketManager.emit(
             "get_delivered_messages",
-            JSONObject().apply {
+            buildJsonObject {
                 put("chat_id", chatId)
-                put("message_ids", JSONArray(outgoingIds))
+                put("message_ids", JsonArray(outgoingIds.map(::JsonPrimitive)))
             }
         )
     }
@@ -709,9 +720,9 @@ class ChatViewModel constructor(
 
         appSocketManager.emit(
             "get_seen_messages",
-            JSONObject().apply {
+            buildJsonObject {
                 put("chat_id", chatId)
-                put("message_ids", JSONArray(pendingIds))
+                put("message_ids", JsonArray(pendingIds.map(::JsonPrimitive)))
             }
         )
     }
@@ -726,9 +737,9 @@ class ChatViewModel constructor(
 
         appSocketManager.emit(
             "get_deleted_messages",
-            JSONObject().apply {
+            buildJsonObject {
                 put("chat_id", chatId)
-                put("message_ids", JSONArray(existingIds))
+                put("message_ids", JsonArray(existingIds.map(::JsonPrimitive)))
             }
         )
     }
@@ -901,7 +912,7 @@ class ChatViewModel constructor(
 
         val emitted = appSocketManager.emit(
             "delete_message_for_me",
-            JSONObject().apply {
+            buildJsonObject {
                 put("chat_id", chatId)
                 put("message_id", messageId)
             }
@@ -921,7 +932,7 @@ class ChatViewModel constructor(
 
         val emitted = appSocketManager.emit(
             event = "delete_message",
-            payload = JSONObject().apply {
+            payload = buildJsonObject {
                 put("chat_id", chatId)
                 put("message_id", messageId)
             },
@@ -939,7 +950,7 @@ class ChatViewModel constructor(
         if (messageId.isBlank()) return@launch
         val emitted = appSocketManager.emit(
             "react_to_message",
-            JSONObject().apply {
+            buildJsonObject {
                 put("message_id", messageId)
                 put("emoji", emoji)
             }
@@ -1058,7 +1069,7 @@ class ChatViewModel constructor(
         }
     }
 
-    private suspend fun prepareAttachmentMessage(caption: String?, replyTo: MessageEntity?): JSONObject? {
+    private suspend fun prepareAttachmentMessage(caption: String?, replyTo: MessageEntity?): JsonObject? {
         val receiverKey = resolveReceiverEncryptionPublicKey() ?: return null
         try {
             val encryptedCaption: String?
@@ -1083,7 +1094,7 @@ class ChatViewModel constructor(
                 senderEncryptedCaption = null
             }
 
-            return JSONObject().apply {
+            return buildJsonObject {
                 put("to", chatId)
                 put("encrypted_key", encryptedKey)
                 if (encryptedCaption != null) {
@@ -1122,10 +1133,11 @@ class ChatViewModel constructor(
         caption: String?,
         replyTo: MessageEntity?,
         clientMessageId: String,
-        prepared: JSONObject,
+        prepared: JsonObject,
     ) {
         try {
-            val payload = prepared.apply {
+            val payload = buildJsonObject {
+                prepared.forEach { (key, value) -> put(key, value) }
                 put("type", attachment.type)
                 put("attachment", attachment.toSocketAttachment())
                 put("client_message_id", clientMessageId)
@@ -1195,7 +1207,7 @@ class ChatViewModel constructor(
             )
             val senderEncryptedMessage = encryptForCurrentUser(message)
 
-            val payload = JSONObject().apply {
+            val payload = buildJsonObject {
                 put("to", chatId)
                 put("message", encryptedPayload.encryptedMessage)
                 put("encrypted_key", encryptedPayload.encryptedKey)
@@ -1263,7 +1275,7 @@ class ChatViewModel constructor(
     }
 
     private fun emitPrivateMessageWithRetry(
-        payload: JSONObject,
+        payload: JsonObject,
         clientMessageId: String,
     ) {
         when (
@@ -1332,9 +1344,9 @@ class ChatViewModel constructor(
             pushSocketDebugLog("Skipping ack for inactive chat $chatId")
             return
         }
-        val payload = JSONObject().apply {
+        val payload = buildJsonObject {
             put("chat_id", chatId)
-            put("message_ids", JSONArray(messageIds))
+            put("message_ids", JsonArray(messageIds.map(::JsonPrimitive)))
         }
         appSocketManager.emit("ack_messages", payload)
         pushSocketDebugLog("Sent ack for ${messageIds.size} message(s)")
@@ -1346,9 +1358,9 @@ class ChatViewModel constructor(
             pushSocketDebugLog("Skipping read for inactive chat $chatId")
             return
         }
-        val payload = JSONObject().apply {
+        val payload = buildJsonObject {
             put("chat_id", chatId)
-            put("message_ids", JSONArray(messageIds))
+            put("message_ids", JsonArray(messageIds.map(::JsonPrimitive)))
         }
         appSocketManager.emit("mark_read_messages", payload)
         pushSocketDebugLog("Sent read for ${messageIds.size} message(s)")
@@ -1358,7 +1370,7 @@ class ChatViewModel constructor(
         if (!appSocketManager.isConnected()) return
         appSocketManager.emit(
             "sync_private_chat_read_state",
-            JSONObject().apply {
+            buildJsonObject {
                 put("chat_id", chatId)
             }
         )
@@ -1384,7 +1396,7 @@ class ChatViewModel constructor(
             viewModelScope.launch {
                 isSocketConnecting = false
                 showRefreshing()
-                val details = args.joinToString(separator = " | ") { it.toDebugString() }
+                val details = args.joinToString(separator = " | ") { it.toString() }
                 pushSocketDebugLog("Socket connect_error: ${details.ifBlank { "unknown" }}")
                 _socketError.value = "Connection error. Please check your network."
             }
@@ -1395,21 +1407,21 @@ class ChatViewModel constructor(
                 isSocketConnecting = false
                 showRefreshing()
                 _isPeerOnline.value = false
-                pushSocketDebugLog("Socket disconnected: ${args.firstOrNull()?.toDebugString() ?: "unknown"}")
+                pushSocketDebugLog("Socket disconnected: ${args.firstOrNull()?.toString() ?: "unknown"}")
                 _socketError.value = "Disconnected from chat server."
             }
         }
 
         appSocketManager.registerListener(socketOwner, "connected") { args ->
             viewModelScope.launch {
-                val raw = extractPayloadArg(args, "connected")
-                pushSocketDebugLog("Socket auth ok: ${raw?.toDebugString() ?: "no payload"}")
+                val raw = payloadReader.decode(args)
+                pushSocketDebugLog("Socket auth ok: ${raw?.toString() ?: "no payload"}")
             }
         }
 
         appSocketManager.registerListener(socketOwner, "private_chat_state_synced") { args ->
             viewModelScope.launch {
-                val payload = parseSocketPayload(args, "private_chat_state_synced") ?: return@launch
+                val payload = payloadReader.read(args) ?: return@launch
                 if (payload.optString("chat_id", "") != chatId) return@launch
                 pushSocketDebugLog(
                     "Private read sync done: delivered=${payload.optInt("marked_delivered", 0)} seen=${payload.optInt("marked_seen", 0)}"
@@ -1419,43 +1431,21 @@ class ChatViewModel constructor(
 
         appSocketManager.registerListener(socketOwner, "pending_messages") { args ->
             viewModelScope.launch {
-                val raw = extractPayloadArg(args, "pending_messages")
-                pushSocketDebugLog("pending_messages raw type=${raw?.javaClass?.simpleName}")
-
-                val messages: JSONArray? = when (raw) {
-                    is JSONObject -> raw.optJSONArray("messages")
-                    is JSONArray -> raw
-                    is String -> {
-                        val trimmed = raw.trim()
-                        when {
-                            trimmed.startsWith("{") -> try {
-                                JSONObject(trimmed).optJSONArray("messages")
-                            } catch (e: Exception) {
-                                appLogger.warning(TAG, "pending_messages: failed to parse String as JSONObject", e)
-                                null
-                            }
-                            trimmed.startsWith("[") -> try {
-                                JSONArray(trimmed)
-                            } catch (e: Exception) {
-                                appLogger.warning(TAG, "pending_messages: failed to parse String as JSONArray", e)
-                                null
-                            }
-                            else -> null
-                        }
-                    }
+                val raw = payloadReader.decode(args)
+                val messages = when (raw) {
+                    is JsonObject -> raw.optJsonArray("messages")
+                    is JsonArray -> raw
                     else -> null
                 }
-
                 if (messages == null) {
-                    pushSocketDebugLog("pending_messages: could not extract messages array (raw type=${raw?.javaClass?.simpleName})")
-                    appLogger.error(TAG, "pending_messages: could not extract messages. raw type=${raw?.javaClass?.name}")
+                    appLogger.warning(TAG, "pending_messages: could not extract messages array")
                     return@launch
                 }
-                pushSocketDebugLog("Received ${messages.length()} pending message(s)")
+                pushSocketDebugLog("Received ${messages.size} pending message(s)")
                 val ackedIds = withContext(Dispatchers.Default) {
                     val processedIds = mutableListOf<String>()
-                    repeat(messages.length()) { index ->
-                        val item = messages.optJSONObject(index) ?: return@repeat
+                    repeat(messages.size) { index ->
+                        val item = messages.optJsonObject(index) ?: return@repeat
                         val msgId = item.optString("message_id", "")
                         val ackableMessageId = PrivateAckScope.ackableMessageId(
                             sender = item.optString("from", ""),
@@ -1487,18 +1477,9 @@ class ChatViewModel constructor(
 
         appSocketManager.registerListener(socketOwner, "new_message") { args ->
             viewModelScope.launch {
-                val raw = extractPayloadArg(args, "new_message")
-                val payload = when (raw) {
-                    is JSONObject -> raw
-                    is String -> try { JSONObject(raw) } catch (e: Exception) {
-                        appLogger.warning(TAG, "new_message: failed to parse String as JSONObject", e)
-                        null
-                    }
-                    else -> null
-                }
+                val payload = payloadReader.read(args)
                 if (payload == null) {
-                    pushSocketDebugLog("new_message payload invalid (type=${raw?.javaClass?.simpleName})")
-                    appLogger.error(TAG, "new_message: could not parse. raw type=${raw?.javaClass?.name}")
+                    appLogger.warning(TAG, "new_message: could not read payload")
                     return@launch
                 }
                 val msgId = payload.optString("message_id", "")
@@ -1534,8 +1515,8 @@ class ChatViewModel constructor(
 
         appSocketManager.registerListener(socketOwner, "message_sent") { args ->
             viewModelScope.launch {
-                val payload = parseSocketPayload(args, "message_sent") ?: return@launch
-                val detail = payload.toDebugString()
+                val payload = payloadReader.read(args) ?: return@launch
+                val detail = payload.toString()
                 pushSocketDebugLog("✅ message_sent: $detail")
                 appLogger.debug(TAG, "message_sent ack received: $detail")
                 val to = payload.optString("to", "")
@@ -1586,7 +1567,7 @@ class ChatViewModel constructor(
 
         appSocketManager.registerListener(socketOwner, "message_seen") { args ->
             viewModelScope.launch {
-                val payload = parseSocketPayload(args, "message_seen") ?: return@launch
+                val payload = payloadReader.read(args) ?: return@launch
                 val targetChat = payload.optString("chat_id", "")
                 val messageId = payload.optString("message_id", "")
                 if (targetChat != chatId || messageId.isBlank()) return@launch
@@ -1598,7 +1579,7 @@ class ChatViewModel constructor(
 
         appSocketManager.registerListener(socketOwner, "message_delivered") { args ->
             viewModelScope.launch {
-                val payload = parseSocketPayload(args, "message_delivered") ?: return@launch
+                val payload = payloadReader.read(args) ?: return@launch
                 val targetChat = payload.optString("chat_id", "")
                 val messageId = payload.optString("message_id", "")
                 if (targetChat != chatId || messageId.isBlank()) return@launch
@@ -1610,10 +1591,10 @@ class ChatViewModel constructor(
 
         appSocketManager.registerListener(socketOwner, "delivered_messages_status") { args ->
             viewModelScope.launch {
-                val payload = parseSocketPayload(args, "delivered_messages_status") ?: return@launch
+                val payload = payloadReader.read(args) ?: return@launch
                 if (payload.optString("chat_id", "") != chatId) return@launch
-                val messageIds = payload.optJSONArray("message_ids") ?: return@launch
-                for (index in 0 until messageIds.length()) {
+                val messageIds = payload.optJsonArray("message_ids") ?: return@launch
+                for (index in 0 until messageIds.size) {
                     val messageId = messageIds.optString(index, "").trim()
                     if (messageId.isNotBlank()) {
                         markMessageAsDelivered(messageId)
@@ -1624,10 +1605,10 @@ class ChatViewModel constructor(
 
         appSocketManager.registerListener(socketOwner, "seen_messages_status") { args ->
             viewModelScope.launch {
-                val payload = parseSocketPayload(args, "seen_messages_status") ?: return@launch
+                val payload = payloadReader.read(args) ?: return@launch
                 if (payload.optString("chat_id", "") != chatId) return@launch
-                val messageIds = payload.optJSONArray("message_ids") ?: return@launch
-                for (index in 0 until messageIds.length()) {
+                val messageIds = payload.optJsonArray("message_ids") ?: return@launch
+                for (index in 0 until messageIds.size) {
                     val messageId = messageIds.optString(index, "").trim()
                     if (messageId.isNotBlank()) {
                         markMessageAsSeen(messageId)
@@ -1638,9 +1619,9 @@ class ChatViewModel constructor(
 
         appSocketManager.registerListener(socketOwner, "message_error") { args ->
             viewModelScope.launch {
-                val raw = extractPayloadArg(args, "message_error")
-                val payload = parseSocketPayload(args, "message_error")
-                val detail = payload?.toDebugString() ?: raw?.toDebugString() ?: "unknown"
+                val raw = args.firstOrNull { it != "message_error" }
+                val payload = payloadReader.read(args)
+                val detail = payload?.toString() ?: raw?.toString() ?: "unknown"
                 pushSocketDebugLog("❌ message_error: $detail")
                 appLogger.error(TAG, "message_error from server: $detail")
 
@@ -1667,7 +1648,7 @@ class ChatViewModel constructor(
 
         appSocketManager.registerListener(socketOwner, "chat_blocked") { args ->
             viewModelScope.launch {
-                val payload = parseSocketPayload(args, "chat_blocked") ?: return@launch
+                val payload = payloadReader.read(args) ?: return@launch
                 val blockedBy = payload.optString("blocked_by", "")
                 val targetChat = payload.optString("chat_id", "")
                 if (blockedBy == chatId || targetChat == chatId) {
@@ -1683,7 +1664,7 @@ class ChatViewModel constructor(
 
         appSocketManager.registerListener(socketOwner, "message_deleted") { args ->
             viewModelScope.launch {
-                val payload = parseSocketPayload(args, "message_deleted") ?: return@launch
+                val payload = payloadReader.read(args) ?: return@launch
                 val messageId = payload.optString("message_id", "").ifBlank { return@launch }
                 chatRepository.deleteMessageByMessageId(messageId)
                 clearMessageStatus(messageId)
@@ -1694,7 +1675,7 @@ class ChatViewModel constructor(
 
         appSocketManager.registerListener(socketOwner, "message_deleted_for_me") { args ->
             viewModelScope.launch {
-                val payload = parseSocketPayload(args, "message_deleted_for_me") ?: return@launch
+                val payload = payloadReader.read(args) ?: return@launch
                 if (payload.optString("chat_id", "") != chatId) return@launch
                 val messageId = payload.optString("message_id", "").ifBlank { return@launch }
                 chatRepository.deleteMessageByMessageId(messageId)
@@ -1706,7 +1687,7 @@ class ChatViewModel constructor(
 
         appSocketManager.registerListener(socketOwner, "message_reaction_updated") { args ->
             viewModelScope.launch {
-                val payload = parseSocketPayload(args, "message_reaction_updated") ?: return@launch
+                val payload = payloadReader.read(args) ?: return@launch
                 if (payload.optString("scope", "private") != "private") return@launch
                 val payloadChatId = payload.optString("chat_id", "").trim()
                 if (payloadChatId != chatId) return@launch
@@ -1720,10 +1701,10 @@ class ChatViewModel constructor(
 
         appSocketManager.registerListener(socketOwner, "deleted_messages_status") { args ->
             viewModelScope.launch {
-                val payload = parseSocketPayload(args, "deleted_messages_status") ?: return@launch
+                val payload = payloadReader.read(args) ?: return@launch
                 if (payload.optString("chat_id", "") != chatId) return@launch
-                val messageIds = payload.optJSONArray("message_ids") ?: return@launch
-                for (index in 0 until messageIds.length()) {
+                val messageIds = payload.optJsonArray("message_ids") ?: return@launch
+                for (index in 0 until messageIds.size) {
                     val messageId = messageIds.optString(index, "").trim()
                     if (messageId.isNotBlank()) {
                         chatRepository.deleteMessageByMessageId(messageId)
@@ -1736,7 +1717,7 @@ class ChatViewModel constructor(
 
         appSocketManager.registerListener(socketOwner, "user_status") { args ->
             viewModelScope.launch {
-                val payload = extractPayloadArg(args, "user_status") as? JSONObject ?: return@launch
+                val payload = payloadReader.read(args) ?: return@launch
                 val username = payload.optString("username")
                 if (username == chatId) {
                     val online = payload.optBoolean("online", false)
@@ -1748,7 +1729,7 @@ class ChatViewModel constructor(
 
         appSocketManager.registerListener(socketOwner, "user_public_key_updated") { args ->
             viewModelScope.launch {
-                val payload = parseSocketPayload(args, "user_public_key_updated") ?: return@launch
+                val payload = payloadReader.read(args) ?: return@launch
                 val updatedUsername = payload.optString("username", "")
                 if (updatedUsername != chatId) return@launch
 
@@ -1758,7 +1739,7 @@ class ChatViewModel constructor(
         }
     }
 
-    private suspend fun handleIncomingMessage(payload: JSONObject) {
+    private suspend fun handleIncomingMessage(payload: JsonObject) {
         val sender = payload.optString("from")
         val messageId = payload.optString("message_id", "").ifBlank { null }
 
@@ -1766,7 +1747,7 @@ class ChatViewModel constructor(
         val encryptedKey = payload.optString("encrypted_key")
         val timestamp = payload.optString("timestamp", "")
         val type = payload.optString("type", "text")
-        val attachmentObj = payload.optJSONObject("attachment")
+        val attachmentObj = payload.optJsonObject("attachment")
         val replyToMessageId = payload.optString("reply_to_message_id", "").ifBlank { null }
         val replyToSender = payload.optString("reply_to_sender", "").ifBlank { null }
        val encryptedReplyPreview = payload.optString("encrypted_reply_preview", "").ifBlank { null }
@@ -1793,7 +1774,7 @@ class ChatViewModel constructor(
             val storyMediaUrl = attachmentObj.optString("story_media_url", "").ifBlank { null }
             val storyMediaType = attachmentObj.optString("story_media_type", "").ifBlank { null }
             val storyLink = attachmentObj.optString("story_link", "").ifBlank { null }
-            val storyReferencePreview = attachmentObj.optJSONObject("story_reference_preview")
+            val storyReferencePreview = attachmentObj.optJsonObject("story_reference_preview")
             val fallbackStoryMediaUrl = storyReferencePreview
                 ?.optString("media_url", "")
                 ?.ifBlank { null }
@@ -1878,7 +1859,7 @@ class ChatViewModel constructor(
     private fun requestPeerStatus() {
         appSocketManager.emit(
             "get_user_status",
-            JSONObject().apply {
+            buildJsonObject {
                 put("username", chatId)
             }
         )
@@ -2169,58 +2150,6 @@ class ChatViewModel constructor(
                 ?.toLongOrNull()
                 ?.takeIf { it > 0L }
         }.getOrNull()
-    }
-
-    private fun Any.toDebugString(): String = when (this) {
-        is JSONObject -> toString()
-        else -> toString()
-    }
-
-    private fun parseSocketPayload(args: Array<out Any>, eventName: String): JSONObject? {
-        val raw = extractPayloadArg(args, eventName) ?: return null
-        return when (raw) {
-            is JSONObject -> raw
-            is String -> runCatching { JSONObject(raw) }.getOrNull()
-            is Map<*, *> -> mapToJsonObject(raw)
-            else -> null
-        }
-    }
-
-    private fun mapToJsonObject(raw: Map<*, *>): JSONObject {
-        val json = JSONObject()
-        raw.forEach { (key, value) ->
-            val safeKey = key as? String ?: return@forEach
-            json.put(safeKey, convertToJsonCompatibleValue(value))
-        }
-        return json
-    }
-
-    private fun convertToJsonCompatibleValue(value: Any?): Any? {
-        return when (value) {
-            null -> JSONObject.NULL
-            is Map<*, *> -> mapToJsonObject(value)
-            is Iterable<*> -> JSONArray(value.map { convertToJsonCompatibleValue(it) })
-            is Array<*> -> JSONArray(value.map { convertToJsonCompatibleValue(it) })
-            else -> value
-        }
-    }
-
-    /**
-     * The Java Socket.IO client v2.0.0 sometimes includes the event name as
-     * args[0].  This helper finds the first non-event-name element that looks
-     * like the actual data payload (JSONObject, JSONArray, or a JSON string).
-     */
-    private fun extractPayloadArg(args: Array<out Any>, eventName: String): Any? {
-        for (arg in args) {
-            when (arg) {
-                is JSONObject, is JSONArray -> return arg
-                is String -> {
-                    if (arg != eventName) return arg
-                }
-                else -> return arg
-            }
-        }
-        return null
     }
 
     override fun clear() {

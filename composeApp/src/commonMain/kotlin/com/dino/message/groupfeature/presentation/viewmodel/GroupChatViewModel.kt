@@ -3,7 +3,6 @@
 package com.dino.message.groupfeature.presentation.viewmodel
 
 import com.dino.message.chatfeature.domain.model.MessageAttachment
-import com.dino.message.chatfeature.domain.model.MessageReaction
 import com.dino.message.corefeature.data.upload.MediaSubmissionOutbox
 import com.dino.message.corefeature.data.upload.MediaSubmissionCommand
 import com.dino.message.threadfeature.domain.model.CreatePostMedia
@@ -26,6 +25,14 @@ import com.dino.message.corefeature.domain.result.Resource
 import com.dino.message.corefeature.domain.socket.RealtimeSocketEvents
 import com.dino.message.corefeature.domain.socket.RealtimeSocketGateway
 import com.dino.message.corefeature.domain.socket.RealtimeSocketPayloadReader
+import com.dino.message.chatfeature.data.socket.optString
+import com.dino.message.chatfeature.data.socket.optInt
+import com.dino.message.chatfeature.data.socket.optLong
+import com.dino.message.chatfeature.data.socket.optBoolean
+import com.dino.message.chatfeature.data.socket.optJsonObject
+import com.dino.message.chatfeature.data.socket.optJsonArray
+import com.dino.message.chatfeature.data.socket.parseMessageReactionsFromPayload
+import com.dino.message.chatfeature.data.socket.toSocketAttachment
 import com.dino.message.corefeature.presentation.viewmodel.HaveUIEvent
 import com.dino.message.corefeature.presentation.viewmodel.HaveUIEventImpl
 import com.dino.message.corefeature.presentation.util.UiEventBus
@@ -58,9 +65,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Clock
@@ -1324,7 +1328,7 @@ class GroupChatViewModel constructor(
                         if (!queued) {
                             val payload = buildJsonObject {
                                 prepared.forEach { (key, value) -> put(key, value) }
-                                put("attachment", res.data.toJson())
+                                put("attachment", res.data.toSocketAttachment())
                                 put("client_message_id", clientMessageId)
                             }
                             emitGroupMessageWithRetry(payload, clientMessageId)
@@ -1882,37 +1886,4 @@ class GroupChatViewModel constructor(
         disconnectSocket()
         super.clear()
     }
-}
-
-
-private fun JsonObject.optString(key: String, default: String = ""): String =
-    (get(key) as? JsonPrimitive)?.contentOrNull ?: default
-
-private fun JsonObject.optInt(key: String, default: Int): Int = (get(key) as? JsonPrimitive)?.intOrNull ?: default
-private fun JsonObject.optLong(key: String): Long = (get(key) as? JsonPrimitive)?.longOrNull ?: 0L
-private fun JsonObject.optBoolean(key: String, default: Boolean): Boolean =
-    optString(key).lowercase().toBooleanStrictOrNull() ?: default
-
-private fun JsonObject.optJsonObject(key: String): JsonObject? = get(key) as? JsonObject
-private fun JsonObject.optJsonArray(key: String): JsonArray? = get(key) as? JsonArray
-private fun JsonArray.optJsonObject(index: Int): JsonObject? = getOrNull(index) as? JsonObject
-private fun JsonArray.optInt(index: Int, default: Int): Int = (getOrNull(index) as? JsonPrimitive)?.intOrNull ?: default
-private fun JsonArray.optString(index: Int, default: String = ""): String =
-    (getOrNull(index) as? JsonPrimitive)?.contentOrNull ?: default
-
-private fun parseMessageReactionsFromPayload(payload: JsonObject): List<MessageReaction> =
-    payload.optJsonArray("reactions").orEmpty().mapNotNull { entry ->
-        val reaction = entry as? JsonObject ?: return@mapNotNull null
-        val username = reaction.optString("username").trim()
-        val emoji = reaction.optString("emoji").trim()
-        if (username.isBlank() || emoji.isBlank()) return@mapNotNull null
-        MessageReaction(username, emoji, reaction.optString("updated_at").ifBlank { null })
-    }
-
-private fun MessageAttachment.toJson(): JsonObject = buildJsonObject {
-    put("type", type)
-    url?.let { put("url", it) }
-    mimeType?.let { put("mime_type", it) }
-    fileName?.let { put("file_name", it) }
-    sizeBytes?.let { put("size_bytes", it) }
 }

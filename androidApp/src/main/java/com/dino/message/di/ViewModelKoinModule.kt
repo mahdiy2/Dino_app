@@ -46,6 +46,8 @@ import com.dino.message.mainpage.presentation.viewmodel.MainScreenViewModel
 import com.dino.message.corefeature.domain.socket.RealtimeSocketPayloadReader
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
+import org.json.JSONArray
 import org.json.JSONObject
 import com.dino.message.profilefeature.domain.usecase.DeleteMyAccountUseCase
 import com.dino.message.profilefeature.domain.usecase.FollowUserUseCase
@@ -209,6 +211,7 @@ val viewModelModule = module {
     factory { (chatId: String) ->
         ChatViewModel(
             mediaOutbox = get(),
+            payloadReader = get(),
             uiEventBus = get(),
             spref = get(),
             getReceiverPublicKeyUseCase = get(),
@@ -289,8 +292,10 @@ val viewModelModule = module {
         RealtimeSocketPayloadReader { arguments ->
             arguments.firstNotNullOfOrNull { argument ->
                 when (argument) {
-                    is JsonObject -> argument
-                    is JSONObject, is String -> runCatching { Json.parseToJsonElement(argument.toString()) as? JsonObject }.getOrNull()
+                    is JsonObject, is JsonArray -> argument
+                    is JSONObject, is JSONArray, is String -> runCatching {
+                        Json.parseToJsonElement(argument.toString()).takeIf { it is JsonObject || it is JsonArray }
+                    }.getOrNull()
                     is Map<*, *> -> runCatching { Json.parseToJsonElement(JSONObject(argument).toString()) as? JsonObject }.getOrNull()
                     else -> null
                 }
