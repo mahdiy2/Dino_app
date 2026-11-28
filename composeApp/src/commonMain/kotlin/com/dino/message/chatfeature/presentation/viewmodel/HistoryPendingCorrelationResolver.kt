@@ -2,12 +2,12 @@ package com.dino.message.chatfeature.presentation.viewmodel
 
 import com.dino.message.chatfeature.domain.model.PrivateHistoryMessage
 
-internal data class HistoryPendingCorrelation(
+data class HistoryPendingCorrelation(
     val clientMessageId: String,
     val messageId: String,
 )
 
-internal object HistoryPendingCorrelationResolver {
+object HistoryPendingCorrelationResolver {
     fun resolve(
         historyMessages: List<PrivateHistoryMessage>,
         currentUsername: String,

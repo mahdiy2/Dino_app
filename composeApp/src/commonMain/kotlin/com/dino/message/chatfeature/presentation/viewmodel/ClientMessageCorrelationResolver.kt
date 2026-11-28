@@ -1,13 +1,11 @@
 package com.dino.message.chatfeature.presentation.viewmodel
 
-import java.util.ArrayDeque
-
-internal data class CorrelatedPendingItem<T>(
+data class CorrelatedPendingItem<T>(
     val clientMessageId: String,
     val item: T,
 )
 
-internal object ClientMessageCorrelationResolver {
+object ClientMessageCorrelationResolver {
     fun <T> consumePending(
         pendingByClientId: MutableMap<String, T>,
         pendingOrder: ArrayDeque<String>,

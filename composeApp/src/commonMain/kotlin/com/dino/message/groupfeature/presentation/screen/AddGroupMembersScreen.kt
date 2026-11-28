@@ -1,24 +1,23 @@
 package com.dino.message.groupfeature.presentation.screen
 
-import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.LocalContext
+import com.dino.message.corefeature.presentation.platform.LocalPlatformUiEffect
 import com.dino.message.corefeature.presentation.viewmodel.rememberStateHolder
 import com.dino.message.groupfeature.presentation.viewmodel.AddGroupMembersViewModel
-import org.koin.core.parameter.parametersOf
 
 @Composable
 fun AddGroupMembersScreen(
     groupId: Int,
     groupName: String? = null,
 ) {
-    val viewModel: AddGroupMembersViewModel = rememberStateHolder(groupId, groupName) {
-        parametersOf(groupId, groupName)
-    }
-    val context = LocalContext.current
+    val viewModel = rememberStateHolder(
+        AddGroupMembersViewModel::class, groupId, groupName,
+        parameters = listOf(groupId, groupName),
+    )
+    val platformUiEffect = LocalPlatformUiEffect.current
 
     val title by viewModel.groupName.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
@@ -34,7 +33,7 @@ fun AddGroupMembersScreen(
 
     LaunchedEffect(errorMessage) {
         errorMessage?.let {
-            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+            platformUiEffect.showToast(it)
             viewModel.dismissError()
         }
     }
@@ -46,7 +45,7 @@ fun AddGroupMembersScreen(
         selectedUsernames = viewModel.selectedUsernames,
         isLoading = isLoading,
         isSubmitting = isSubmitting,
-        onSearchQueryChange = { viewModel.searchQuery.value = it },
+        onSearchQueryChange = viewModel::updateSearchQuery,
         onToggleMember = viewModel::toggleMember,
         onAddMembers = viewModel::addSelectedMembers,
         onNavigateUp = viewModel::navigateUp,

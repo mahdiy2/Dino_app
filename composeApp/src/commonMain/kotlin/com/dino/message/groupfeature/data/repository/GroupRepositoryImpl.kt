@@ -4,24 +4,21 @@ import com.dino.message.chatfeature.data.remote.dto.toDomain
 import com.dino.message.chatfeature.domain.model.MessageAttachment
 import com.dino.message.corefeature.domain.upload.ReadableMediaFile
 import com.dino.message.corefeature.domain.result.Resource
-import com.dino.message.groupfeature.data.db.GroupMessageDao
 import com.dino.message.groupfeature.domain.model.AddGroupMembersResult
 import com.dino.message.groupfeature.data.remote.GroupApiService
-import com.dino.message.groupfeature.data.local.toDomainEntity
-import com.dino.message.groupfeature.data.local.toLocalEntity
 import com.dino.message.groupfeature.domain.model.Group
 import com.dino.message.groupfeature.domain.model.GroupHistoryPage
-import com.dino.message.groupfeature.domain.model.GroupMessageEntity
 import com.dino.message.groupfeature.domain.model.GroupOnlineUser
 import com.dino.message.groupfeature.domain.model.JoinPublicRoomResult
 import com.dino.message.groupfeature.domain.model.MutualFollowersPage
 import com.dino.message.groupfeature.domain.model.PublicRoomStatus
+import com.dino.message.groupfeature.domain.repository.GroupMessageStore
 import com.dino.message.groupfeature.domain.repository.GroupRepository
 
-class GroupRepositoryImpl constructor(
+class GroupRepositoryImpl(
     private val apiService: GroupApiService,
-    private val groupMessageDao: GroupMessageDao,
-) : GroupRepository {
+    store: GroupMessageStore,
+) : GroupRepository, GroupMessageStore by store {
 
     override suspend fun createGroup(name: String, members: List<String>): Resource<Group> =
         apiService.createGroup(name, members)
@@ -68,31 +65,6 @@ class GroupRepositoryImpl constructor(
             is Resource.Error -> Resource.Error(result.message)
             is Resource.Loading -> Resource.Loading()
         }
-
-    override suspend fun saveGroupMessage(message: GroupMessageEntity) =
-        groupMessageDao.insertMessage(message.toLocalEntity())
-
-    override suspend fun getGroupMessagesFromDb(groupId: Int, limit: Int, offset: Int): List<GroupMessageEntity> =
-        groupMessageDao.getMessagesByGroupId(groupId = groupId, limit = limit, offset = offset)
-            .map { it.toDomainEntity() }
-
-    override suspend fun getGroupMessageCount(groupId: Int): Int =
-        groupMessageDao.getMessageCountByGroupId(groupId)
-
-    override suspend fun upsertGroupMessagesByMessageId(messages: List<GroupMessageEntity>) =
-        groupMessageDao.upsertMessagesByMessageId(messages.map { it.toLocalEntity() })
-
-    override suspend fun clearGroupMessages(groupId: Int) =
-        groupMessageDao.deleteMessagesByGroupId(groupId)
-
-    override suspend fun deleteGroupMessageByMessageId(messageId: String) =
-        groupMessageDao.deleteMessageByMessageId(messageId)
-
-    override suspend fun markGroupMessageSeenByMessageId(messageId: String) =
-        groupMessageDao.markMessageSeenByMessageId(messageId)
-
-    override suspend fun updateGroupMessageReactionsByMessageId(messageId: String, reactionsJson: String?) =
-        groupMessageDao.updateReactionsByMessageId(messageId, reactionsJson)
 
     override suspend fun reactToMessage(messageId: String, emoji: String?) =
         apiService.reactToMessage(messageId, emoji)

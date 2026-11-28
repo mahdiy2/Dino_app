@@ -1,12 +1,12 @@
 package com.dino.message.chatfeature.presentation.viewmodel
 
-internal data class ChatSocketConnectPlan(
+data class ChatSocketConnectPlan(
     val shouldRegisterListeners: Boolean,
     val shouldConnectSocket: Boolean,
     val shouldRunConnectedSync: Boolean,
 )
 
-internal object ChatSocketConnectPlanner {
+object ChatSocketConnectPlanner {
     fun plan(
         forceReconnect: Boolean,
         isConnected: Boolean,

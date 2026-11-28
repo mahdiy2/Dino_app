@@ -6,13 +6,12 @@ import com.dino.message.corefeature.domain.result.Resource
 import com.dino.message.groupfeature.domain.model.AddGroupMembersResult
 import com.dino.message.groupfeature.domain.model.Group
 import com.dino.message.groupfeature.domain.model.GroupHistoryPage
-import com.dino.message.groupfeature.domain.model.GroupMessageEntity
 import com.dino.message.groupfeature.domain.model.GroupOnlineUser
 import com.dino.message.groupfeature.domain.model.JoinPublicRoomResult
 import com.dino.message.groupfeature.domain.model.MutualFollowersPage
 import com.dino.message.groupfeature.domain.model.PublicRoomStatus
 
-interface GroupRepository {
+interface GroupRepository : GroupMessageStore {
     suspend fun createGroup(name: String, members: List<String>): Resource<Group>
     suspend fun addGroupMembers(groupId: Int, usernames: List<String>): Resource<AddGroupMembersResult>
     suspend fun listGroups(): Resource<List<Group>>
@@ -24,13 +23,5 @@ interface GroupRepository {
     suspend fun getPublicRoomStatus(): Resource<PublicRoomStatus>
     suspend fun joinPublicRoom(): Resource<JoinPublicRoomResult>
     suspend fun uploadGroupAttachment(groupId: Int, file: ReadableMediaFile): Resource<MessageAttachment>
-    suspend fun saveGroupMessage(message: GroupMessageEntity)
-    suspend fun getGroupMessagesFromDb(groupId: Int, limit: Int, offset: Int = 0): List<GroupMessageEntity>
-    suspend fun getGroupMessageCount(groupId: Int): Int
-    suspend fun upsertGroupMessagesByMessageId(messages: List<GroupMessageEntity>)
-    suspend fun clearGroupMessages(groupId: Int)
-    suspend fun deleteGroupMessageByMessageId(messageId: String)
-    suspend fun markGroupMessageSeenByMessageId(messageId: String)
-    suspend fun updateGroupMessageReactionsByMessageId(messageId: String, reactionsJson: String?)
     suspend fun reactToMessage(messageId: String, emoji: String?): Resource<Unit>
 }

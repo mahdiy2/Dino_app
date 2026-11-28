@@ -11,10 +11,12 @@ import com.dino.message.authfeature.domain.repository.AuthRepository
 import com.dino.message.chatfeature.data.remote.ChatApiService
 import com.dino.message.chatfeature.data.remote.ChatApiServiceImpl
 import com.dino.message.chatfeature.data.repository.ChatRepositoryImpl
+import com.dino.message.chatfeature.data.repository.RoomChatMessageStore
 import com.dino.message.chatfeature.domain.repository.ChatRepository
 import com.dino.message.groupfeature.data.remote.GroupApiService
 import com.dino.message.groupfeature.data.remote.GroupApiServiceImpl
 import com.dino.message.groupfeature.data.repository.GroupRepositoryImpl
+import com.dino.message.groupfeature.data.repository.RoomGroupMessageStore
 import com.dino.message.groupfeature.domain.repository.GroupRepository
 import com.dino.message.mainpage.data.remote.MainApiService
 import com.dino.message.mainpage.data.remote.MainApiServiceImpl
@@ -66,7 +68,7 @@ val chatModule = module {
     single<ChatRepository> {
         ChatRepositoryImpl(
             chatApiService = get(),
-            dao = get(),
+            store = RoomChatMessageStore(get()),
         )
     }
 }
@@ -117,7 +119,7 @@ val groupModule = module {
     single<GroupRepository> {
         GroupRepositoryImpl(
             apiService = get(),
-            groupMessageDao = get(),
+            store = RoomGroupMessageStore(get()),
         )
     }
 }

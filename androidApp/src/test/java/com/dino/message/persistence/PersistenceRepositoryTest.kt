@@ -4,11 +4,13 @@ import com.dino.message.chatfeature.data.db.MessageDao
 import com.dino.message.chatfeature.data.local.MessageLocalEntity
 import com.dino.message.chatfeature.data.remote.ChatApiService
 import com.dino.message.chatfeature.data.repository.ChatRepositoryImpl
+import com.dino.message.chatfeature.data.repository.RoomChatMessageStore
 import com.dino.message.chatfeature.domain.model.MessageEntity
 import com.dino.message.groupfeature.data.db.GroupMessageDao
 import com.dino.message.groupfeature.data.local.GroupMessageLocalEntity
 import com.dino.message.groupfeature.data.remote.GroupApiService
 import com.dino.message.groupfeature.data.repository.GroupRepositoryImpl
+import com.dino.message.groupfeature.data.repository.RoomGroupMessageStore
 import com.dino.message.groupfeature.domain.model.GroupMessageEntity
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.test.runTest
@@ -21,7 +23,7 @@ class PersistenceRepositoryTest {
     @Test
     fun chatRepository_mapsDomainMessagesAndDelegatesPersistenceOperations() = runTest {
         val dao = FakeMessageDao()
-        val repository = ChatRepositoryImpl(unusedService(), dao)
+        val repository = ChatRepositoryImpl(unusedService(), RoomChatMessageStore(dao))
         val message = MessageEntity(
             messageId = "private-1",
             chatId = "chat-a",
@@ -49,7 +51,7 @@ class PersistenceRepositoryTest {
     @Test
     fun groupRepository_mapsDomainMessagesAndDelegatesPersistenceOperations() = runTest {
         val dao = FakeGroupMessageDao()
-        val repository = GroupRepositoryImpl(unusedService(), dao)
+        val repository = GroupRepositoryImpl(unusedService(), RoomGroupMessageStore(dao))
         val message = GroupMessageEntity(
             messageId = "group-1",
             groupId = 7,

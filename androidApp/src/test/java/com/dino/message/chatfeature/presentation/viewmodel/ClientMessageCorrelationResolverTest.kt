@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.ArrayDeque
 
 class ClientMessageCorrelationResolverTest {
 
@@ -64,6 +63,6 @@ class ClientMessageCorrelationResolverTest {
         assertEquals("id-1", resolved?.clientMessageId)
         assertEquals("first", resolved?.item)
         assertEquals(setOf("id-2"), pendingMap.keys)
-        assertTrue(pendingOrder.size == 1 && pendingOrder.first == "id-2")
+        assertTrue(pendingOrder.size == 1 && pendingOrder.first() == "id-2")
     }
 }

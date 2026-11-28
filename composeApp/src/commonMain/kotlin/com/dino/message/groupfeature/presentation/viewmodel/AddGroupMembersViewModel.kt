@@ -1,6 +1,7 @@
 package com.dino.message.groupfeature.presentation.viewmodel
 
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import com.dino.message.corefeature.domain.model.AppStringKey
 import com.dino.message.corefeature.domain.result.Resource
@@ -32,7 +33,8 @@ class AddGroupMembersViewModel constructor(
     private val initialGroupName: String =
         initialGroupNameArg ?: stringResolver.resolve(AppStringKey.GroupFallbackName)
 
-    val searchQuery = mutableStateOf("")
+    private val _searchQuery = mutableStateOf("")
+    val searchQuery: State<String> = _searchQuery
 
     private val _groupName = MutableStateFlow(initialGroupName)
     val groupName: StateFlow<String> = _groupName.asStateFlow()
@@ -115,6 +117,10 @@ class AddGroupMembersViewModel constructor(
                 }
             }
         }
+    }
+
+    fun updateSearchQuery(value: String) {
+        _searchQuery.value = value
     }
 
     fun toggleMember(username: String) {

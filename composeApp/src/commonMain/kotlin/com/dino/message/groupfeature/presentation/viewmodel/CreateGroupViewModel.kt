@@ -1,6 +1,7 @@
 package com.dino.message.groupfeature.presentation.viewmodel
 
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import com.dino.message.corefeature.domain.model.AppStringKey
 import com.dino.message.corefeature.domain.result.Resource
@@ -25,8 +26,10 @@ class CreateGroupViewModel constructor(
 ) : ScopedStateHolder(),
     HaveUIEvent by HaveUIEventImpl(uiEventBus) {
 
-    val groupName = mutableStateOf("")
-    val searchQuery = mutableStateOf("")
+    private val _groupName = mutableStateOf("")
+    val groupName: State<String> = _groupName
+    private val _searchQuery = mutableStateOf("")
+    val searchQuery: State<String> = _searchQuery
 
     private val _mutualFollowers = mutableStateListOf<MutualFollower>()
     val mutualFollowers: List<MutualFollower> get() = _mutualFollowers
@@ -65,6 +68,14 @@ class CreateGroupViewModel constructor(
                 }
             }
         }
+    }
+
+    fun updateGroupName(value: String) {
+        _groupName.value = value
+    }
+
+    fun updateSearchQuery(value: String) {
+        _searchQuery.value = value
     }
 
     fun toggleMember(username: String) {

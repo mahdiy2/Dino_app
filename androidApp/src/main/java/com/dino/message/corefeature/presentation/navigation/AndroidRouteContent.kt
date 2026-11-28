@@ -11,7 +11,7 @@ import com.dino.message.corefeature.presentation.screen.PrivateKeyResetDialogScr
 import com.dino.message.groupfeature.presentation.screen.AddGroupMembersScreen
 import com.dino.message.groupfeature.presentation.screen.CreateGroupScreen
 import com.dino.message.groupfeature.presentation.screen.GroupChatScreen
-import com.dino.message.groupfeature.presentation.screen.GroupMembersScreen
+import com.dino.message.groupfeature.presentation.screen.AndroidGroupMembersScreen
 import com.dino.message.mainpage.presentation.screen.MainScreen
 import com.dino.message.profilefeature.presentation.screen.AboutUsScreen
 import com.dino.message.profilefeature.presentation.screen.BlockListScreen
@@ -59,7 +59,7 @@ fun AndroidRouteContent(navController: NavHostController, route: AppRoute) {
         )
         AppRoute.CreateGroup -> CreateGroupScreen()
         is AppRoute.GroupChat -> GroupChatScreen(route.groupId, route.groupName, route.isPublicRoom)
-        is AppRoute.GroupMembers -> GroupMembersScreen(route.groupId, route.groupName)
+        is AppRoute.GroupMembers -> AndroidGroupMembersScreen(route.groupId, route.groupName)
         is AppRoute.AddGroupMembers -> AddGroupMembersScreen(route.groupId, route.groupName)
         is AppRoute.Profile -> ProfileScreen(route.username)
         AppRoute.EditProfile -> EditProfileScreen(rememberAndroidUploadMediaPicker())

@@ -1,18 +1,17 @@
 package com.dino.message.groupfeature.presentation.screen
 
-import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.LocalContext
+import com.dino.message.corefeature.presentation.platform.LocalPlatformUiEffect
 import com.dino.message.corefeature.presentation.viewmodel.rememberStateHolder
 import com.dino.message.groupfeature.presentation.viewmodel.CreateGroupViewModel
 
 @Composable
 fun CreateGroupScreen() {
-    val viewModel: CreateGroupViewModel = rememberStateHolder()
-    val context = LocalContext.current
+    val viewModel = rememberStateHolder(CreateGroupViewModel::class)
+    val platformUiEffect = LocalPlatformUiEffect.current
 
     val isLoadingFollowers by viewModel.isLoadingFollowers.collectAsState()
     val isCreating by viewModel.isCreating.collectAsState()
@@ -25,7 +24,7 @@ fun CreateGroupScreen() {
 
     LaunchedEffect(errorMessage) {
         errorMessage?.let {
-            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+            platformUiEffect.showToast(it)
             viewModel.dismissError()
         }
     }
@@ -37,8 +36,8 @@ fun CreateGroupScreen() {
         selectedUsernames = viewModel.selectedUsernames,
         isLoadingFollowers = isLoadingFollowers,
         isCreating = isCreating,
-        onGroupNameChange = { viewModel.groupName.value = it },
-        onSearchQueryChange = { viewModel.searchQuery.value = it },
+        onGroupNameChange = viewModel::updateGroupName,
+        onSearchQueryChange = viewModel::updateSearchQuery,
         onToggleMember = viewModel::toggleMember,
         onCreateGroup = viewModel::createGroup,
         onNavigateUp = viewModel::navigateUp,
