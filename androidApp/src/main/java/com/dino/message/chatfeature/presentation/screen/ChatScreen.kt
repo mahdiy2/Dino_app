@@ -99,6 +99,7 @@ import androidx.compose.ui.res.stringResource
 import com.dino.message.R
 import com.dino.message.corefeature.presentation.component.UserBadgeIcon
 import com.dino.message.corefeature.presentation.platform.LocalPlatformUiEffect
+import com.dino.message.corefeature.presentation.util.rememberLayoutDirection
 import com.dino.message.corefeature.presentation.util.backIconModifier
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -836,6 +837,7 @@ fun ChatScreen(
             },
             bottomBar = {
                 ChatScreenBottomAppBar(
+                    textDirection = { rememberLayoutDirection(it) },
                     onSendClicked = { message ->
                         if (message.isNotBlank()) {
                             viewModel.sendMessage(message)

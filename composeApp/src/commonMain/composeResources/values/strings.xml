@@ -288,4 +288,13 @@
     <string name="save">Save</string>
     <string name="media_submission_title">Media submissions</string>
     <string name="media_submission_in_settings">Upload queued. You can leave this screen and check Media submissions in Settings.</string>
+    <string name="attach">Attach</string>
+    <string name="cancel_recording">Cancel recording</string>
+    <string name="message">Message</string>
+    <string name="photo">Photo</string>
+    <string name="record_voice">Record voice</string>
+    <string name="send">Send</string>
+    <string name="send_voice">Send voice</string>
+    <string name="video">Video</string>
+    <string name="chat_audio_attachment">Audio</string>
 </resources>

@@ -61,6 +61,7 @@ import com.dino.message.chatfeature.presentation.screen.WindowKeyboardController
 import com.dino.message.R
 import com.dino.message.corefeature.data.upload.toPlatformMediaReference
 import com.dino.message.corefeature.presentation.platform.LocalPlatformUiEffect
+import com.dino.message.corefeature.presentation.util.rememberLayoutDirection
 import com.dino.message.corefeature.presentation.util.backIconModifier
 import com.dino.message.groupfeature.domain.model.GroupMessageEntity
 import com.dino.message.groupfeature.presentation.component.GroupChatSurface
@@ -693,6 +694,7 @@ fun GroupChatScreen(
         },
         bottomBar = {
             ChatScreenBottomAppBar(
+                textDirection = { rememberLayoutDirection(it) },
                 onSendClicked = { viewModel.sendTextMessage(it) },
                 onInputTextChanged = viewModel::onComposerTextChanged,
                 onPickImage = {

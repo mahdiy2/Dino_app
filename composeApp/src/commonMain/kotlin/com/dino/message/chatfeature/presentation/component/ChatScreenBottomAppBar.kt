@@ -51,19 +51,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.dino.message.R
+import com.dino.message.composeapp.generated.resources.Res
+import com.dino.message.composeapp.generated.resources.ic_send_filled
+import com.dino.message.composeapp.generated.resources.attach
+import com.dino.message.composeapp.generated.resources.chat_audio_attachment
+import com.dino.message.composeapp.generated.resources.cancel_recording
+import com.dino.message.composeapp.generated.resources.message
+import com.dino.message.composeapp.generated.resources.photo
+import com.dino.message.composeapp.generated.resources.record_voice
+import com.dino.message.composeapp.generated.resources.send
+import com.dino.message.composeapp.generated.resources.send_voice
+import com.dino.message.composeapp.generated.resources.video
 import com.dino.message.corefeature.presentation.ui.theme.DPMedium
 import com.dino.message.corefeature.presentation.ui.theme.DPSmall
-import com.dino.message.corefeature.presentation.util.rememberLayoutDirection
+import com.dino.message.corefeature.presentation.util.rememberSharedLayoutDirection
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.painterResource
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import com.dino.message.corefeature.presentation.icons.AppIcons
@@ -83,7 +93,12 @@ fun ChatScreenBottomAppBar(
     enabled: Boolean = true,
     replySenderName: String? = null,
     replyPreviewText: String? = null,
-    onDismissReply: () -> Unit = {}
+    onDismissReply: () -> Unit = {},
+    draftText: String? = null,
+    attachmentReady: Boolean = false,
+    showVoiceControl: Boolean = true,
+    onPickAudio: (() -> Unit)? = null,
+    textDirection: @Composable (String) -> LayoutDirection = { rememberSharedLayoutDirection(it) },
 ) {
     val value = remember { mutableStateOf("") }
     var showAttachMenu by remember { mutableStateOf(false) }
@@ -120,14 +135,17 @@ fun ChatScreenBottomAppBar(
                         )
                     } else {
                         InputBar(
-                            text = value.value,
+                            text = draftText ?: value.value,
+                            attachmentReady = attachmentReady,
+                            showVoiceControl = showVoiceControl,
+                            textDirection = textDirection,
                             onTextChange = {
                                 value.value = it
                                 onInputTextChanged(it)
                             },
                             onSend = {
-                                onSendClicked(value.value)
-                                value.value = ""
+                                onSendClicked(draftText ?: value.value)
+                                if (draftText == null) value.value = ""
                             },
                             showAttachMenu = showAttachMenu,
                             onToggleAttachMenu = { showAttachMenu = !showAttachMenu },
@@ -139,6 +157,12 @@ fun ChatScreenBottomAppBar(
                             onPickVideo = {
                                 showAttachMenu = false
                                 onPickVideo()
+                            },
+                            onPickAudio = onPickAudio?.let { pick ->
+                                {
+                                    showAttachMenu = false
+                                    pick()
+                                }
                             },
                             onMicClick = onVoiceRecordStart,
                             enabled = enabled
@@ -153,6 +177,9 @@ fun ChatScreenBottomAppBar(
 @Composable
 private fun InputBar(
     text: String,
+    attachmentReady: Boolean,
+    showVoiceControl: Boolean,
+    textDirection: @Composable (String) -> LayoutDirection,
     onTextChange: (String) -> Unit,
     onSend: () -> Unit,
     showAttachMenu: Boolean,
@@ -160,6 +187,7 @@ private fun InputBar(
     onDismissAttachMenu: () -> Unit,
     onPickImage: () -> Unit,
     onPickVideo: () -> Unit,
+    onPickAudio: (() -> Unit)?,
     onMicClick: () -> Unit,
     enabled: Boolean
 ) {
@@ -198,7 +226,7 @@ private fun InputBar(
             ) {
                 Icon(
                     imageVector = AppIcons.Add,
-                    contentDescription = stringResource(R.string.attach),
+                    contentDescription = stringResource(Res.string.attach),
                     modifier = Modifier
                         .rotate(rotation)
                         .scale(scale),
@@ -214,25 +242,32 @@ private fun InputBar(
                 onDismissRequest = onDismissAttachMenu
             ) {
                 DropdownMenuItem(
-                    text = { Text(stringResource(R.string.photo)) },
+                    text = { Text(stringResource(Res.string.photo)) },
                     onClick = onPickImage,
                     leadingIcon = {
                         Icon(AppIcons.Image, contentDescription = null)
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text(stringResource(R.string.video)) },
+                    text = { Text(stringResource(Res.string.video)) },
                     onClick = onPickVideo,
                     leadingIcon = {
                         Icon(AppIcons.Videocam, contentDescription = null)
                     }
                 )
+                if (onPickAudio != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(Res.string.chat_audio_attachment)) },
+                        onClick = onPickAudio,
+                        leadingIcon = { Icon(AppIcons.Mic, contentDescription = null) },
+                    )
+                }
             }
         }
 
         Spacer(Modifier.width(6.dp))
 
-        CompositionLocalProvider(LocalLayoutDirection provides rememberLayoutDirection(text)) {
+        CompositionLocalProvider(LocalLayoutDirection provides textDirection(text)) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -259,7 +294,7 @@ private fun InputBar(
                     decorationBox = { innerTextField ->
                         if (text.isEmpty()) {
                             Text(
-                                text = stringResource(R.string.message),
+                                text = stringResource(Res.string.message),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -273,7 +308,7 @@ private fun InputBar(
         Spacer(Modifier.width(6.dp))
 
         AnimatedContent(
-            targetState = text.isNotBlank(),
+            targetState = text.isNotBlank() || attachmentReady,
             label = "send_mic_animation",
             transitionSpec = {
                 fadeIn() + scaleIn() togetherWith fadeOut() + scaleOut()
@@ -289,12 +324,12 @@ private fun InputBar(
                     onClick = onSend
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_send_filled),
-                        contentDescription = stringResource(R.string.send),
+                        painter = painterResource(Res.drawable.ic_send_filled),
+                        contentDescription = stringResource(Res.string.send),
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
-            } else {
+            } else if (showVoiceControl) {
                 IconButton(
                     modifier = Modifier.size(38.dp),
                     colors = IconButtonDefaults.iconButtonColors(
@@ -305,7 +340,7 @@ private fun InputBar(
                 ) {
                     Icon(
                         imageVector = AppIcons.Mic,
-                        contentDescription = stringResource(R.string.record_voice),
+                        contentDescription = stringResource(Res.string.record_voice),
                         tint = if (enabled)
                             MaterialTheme.colorScheme.onSurfaceVariant
                         else
@@ -327,7 +362,7 @@ private fun RecordingBar(
     val totalSeconds = (durationMs / 1000).toInt()
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
-    val timeText = "%d:%02d".format(minutes, seconds)
+    val timeText = "$minutes:${seconds.toString().padStart(2, '0')}"
 
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val pulseScale by infiniteTransition.animateFloat(
@@ -358,7 +393,7 @@ private fun RecordingBar(
         ) {
             Icon(
                 imageVector = AppIcons.Close,
-                contentDescription = stringResource(R.string.cancel_recording),
+                contentDescription = stringResource(Res.string.cancel_recording),
                 tint = MaterialTheme.colorScheme.error
             )
         }
@@ -402,8 +437,8 @@ private fun RecordingBar(
             )
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_send_filled),
-                contentDescription = stringResource(R.string.send_voice),
+                painter = painterResource(Res.drawable.ic_send_filled),
+                contentDescription = stringResource(Res.string.send_voice),
                 tint = MaterialTheme.colorScheme.primary
             )
         }

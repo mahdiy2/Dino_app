@@ -272,4 +272,13 @@
     <string name="save">ذخیره</string>
     <string name="media_submission_title">ارسال‌های رسانه‌ای</string>
     <string name="media_submission_in_settings">بارگذاری در صف است. می‌توانید این صفحه را ترک کنید و وضعیت را در ارسال‌های رسانه‌ایِ تنظیمات ببینید.</string>
+    <string name="attach">پیوست</string>
+    <string name="cancel_recording">لغو ضبط</string>
+    <string name="message">پیام</string>
+    <string name="photo">عکس</string>
+    <string name="record_voice">ضبط صدا</string>
+    <string name="send">ارسال</string>
+    <string name="send_voice">ارسال صدا</string>
+    <string name="video">ویدیو</string>
+    <string name="chat_audio_attachment">صدا</string>
 </resources>

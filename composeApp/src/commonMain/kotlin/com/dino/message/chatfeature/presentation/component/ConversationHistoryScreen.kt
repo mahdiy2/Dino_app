@@ -7,8 +7,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.dino.message.chatfeature.domain.model.MessageAttachment
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryStateHolder
 import com.dino.message.corefeature.domain.upload.UploadMediaPicker
+import com.dino.message.corefeature.domain.upload.UploadMediaCategory
 import com.dino.message.corefeature.presentation.navigation.AppRoute
 import com.dino.message.corefeature.presentation.resource.asComposeString
 import com.dino.message.corefeature.presentation.viewmodel.rememberStateHolder
@@ -108,27 +107,23 @@ internal fun ConversationHistoryScreen(
         }
         if (holder.canSend && publicKey != null) {
             item {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !state.sending,
-                    label = { Text("Message") },
-                )
-                TextButton(
-                    onClick = { holder.pickAttachment(picker) },
-                    enabled = !state.sending && !state.pickingAttachment,
-                ) { Text("Attach file") }
                 state.attachmentName?.let { name ->
                     Text(name)
                     TextButton(onClick = holder::removeAttachment, enabled = !state.sending) {
                         Text("Remove attachment")
                     }
                 }
-                TextButton(
-                    onClick = { holder.send(draft, publicKey) { draft = "" } },
-                    enabled = !state.sending && !state.pickingAttachment && (draft.isNotBlank() || state.attachmentName != null),
-                ) { Text("Send") }
+                ChatScreenBottomAppBar(
+                    draftText = draft,
+                    onInputTextChanged = { draft = it },
+                    onSendClicked = { text -> holder.send(text, publicKey) { draft = "" } },
+                    onPickImage = { holder.pickAttachment(picker, UploadMediaCategory.Image) },
+                    onPickVideo = { holder.pickAttachment(picker, UploadMediaCategory.Video) },
+                    onPickAudio = { holder.pickAttachment(picker, UploadMediaCategory.Audio) },
+                    attachmentReady = state.attachmentName != null,
+                    showVoiceControl = false,
+                    enabled = !state.sending && !state.pickingAttachment,
+                )
                 state.sendStatus?.let { Text(it) }
             }
         }

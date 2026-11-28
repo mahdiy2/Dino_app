@@ -121,10 +121,10 @@ internal class ConversationHistoryStateHolder(
         receipts?.synchronize(state.value.rows.map { it.row }.filter { it.id in visibleIds }, readable)
     }
 
-    fun pickAttachment(picker: UploadMediaPicker) {
+    fun pickAttachment(picker: UploadMediaPicker, category: UploadMediaCategory) {
         if (disposed || state.value.sending || state.value.pickingAttachment) return
         mutableState.update { it.copy(pickingAttachment = true, sendStatus = null) }
-        picker.pick(UploadMediaCategory.entries.toSet()) { result ->
+        picker.pick(setOf(category)) { result ->
             result.onSuccess { picked ->
                 if (disposed) picked?.release()
                 else if (picked != null) {
