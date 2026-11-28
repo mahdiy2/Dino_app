@@ -192,9 +192,24 @@ upload worker. Both architecture checks, Android debug build and unit tests,
 desktop JVM and Chrome/Wasm suites, and nine API 37 Android instrumentation
 tests passed during this migration.
 
-Remaining acceptance includes live encrypted messaging, attachments, and
-recovery on Android and Chrome. Native Linux and Windows runtime testing is
-deferred at the user's request.
+The normal Android and Chrome launchers exchanged encrypted private and group
+messages against a disposable backend using separate account keys. Each app
+rendered the other app's decrypted text. The group delivery and read receipts
+were recorded in the backend. Android reconnected after a fixture backend
+restart and rendered a legacy private ciphertext message.
+
+Chrome persisted a staged attachment after an interrupted upload, then
+reopened the conversation and uploaded it with the same operation ID. The
+socket acknowledged the recovered message. The subsequent byte retrieval
+check hit a signature mismatch in the disposable storage adapter, and the
+corrected fixture has yet to pass the full recovery run. The full updated
+backend suite ran 257 tests and reproduced the seven failures and four
+errors from the baseline.
+
+Remaining acceptance includes attachment retrieval and Android attachment
+sending, Chrome legacy rendering, Chrome private read receipts, and full
+offline resend and session recovery coverage. Native Linux and Windows
+runtime testing is deferred at the user's request.
 
 ### 5. Posts, stories, and media
 
