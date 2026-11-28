@@ -1,0 +1,180 @@
+package com.dino.message.corefeature.presentation.navigation
+
+import com.dino.message.activitynotificationfeature.data.remote.ActivityNotificationApiServiceImpl
+import com.dino.message.activitynotificationfeature.data.repository.ActivityNotificationRepositoryImpl
+import com.dino.message.activitynotificationfeature.domain.usecase.GetActivityNotificationsUseCase
+import com.dino.message.activitynotificationfeature.domain.usecase.GetUnreadCountUseCase
+import com.dino.message.activitynotificationfeature.domain.usecase.MarkNotificationsReadUseCase
+import com.dino.message.activitynotificationfeature.presentation.viewmodel.ActivityNotificationViewModel
+import com.dino.message.corefeature.data.crypto.KmpBase64Codec
+import com.dino.message.corefeature.data.remote.CommonNetworkExceptionClassifier
+import com.dino.message.corefeature.data.remote.NoOpNetworkIssueReporter
+import com.dino.message.corefeature.data.remote.util.HttpAPIUtil
+import com.dino.message.corefeature.data.spref.SPrefManager
+import com.dino.message.corefeature.data.spref.SecureKeyValueStore
+import com.dino.message.corefeature.domain.config.AppConfig
+import com.dino.message.corefeature.domain.logging.AppLogger
+import com.dino.message.corefeature.domain.model.AppStringKey
+import com.dino.message.corefeature.domain.resource.StringResolver
+import com.dino.message.corefeature.domain.session.AuthSessionStore
+import com.dino.message.corefeature.domain.settings.AppSettingsStore
+import com.dino.message.corefeature.domain.system.AppClock
+import com.dino.message.corefeature.presentation.util.UiEventBus
+import com.dino.message.corefeature.presentation.viewmodel.StateHolderFactory
+import com.dino.message.profilefeature.data.remote.ProfileApiServiceImpl
+import com.dino.message.profilefeature.data.repository.ProfileRepositoryImpl
+import com.dino.message.profilefeature.domain.share.ReferralShareLauncher
+import com.dino.message.profilefeature.domain.usecase.*
+import com.dino.message.profilefeature.presentation.viewmodel.*
+import com.dino.message.reportfeature.data.remote.ReportApiServiceImpl
+import com.dino.message.reportfeature.data.repository.ReportRepositoryImpl
+import com.dino.message.reportfeature.domain.usecase.CreatePostReportUseCase
+import com.dino.message.reportfeature.domain.usecase.GetReportTypesUseCase
+import com.dino.message.reportfeature.presentation.viewmodel.ReportPostBottomSheetViewModel
+import com.dino.message.searchfeature.data.remote.SearchApiServiceImpl
+import com.dino.message.searchfeature.data.repository.SearchRepositoryImpl
+import com.dino.message.searchfeature.domain.usecase.SearchAllUseCase
+import com.dino.message.searchfeature.domain.usecase.SearchPostsUseCase
+import com.dino.message.searchfeature.domain.usecase.SearchUsersUseCase
+import com.dino.message.searchfeature.presentation.viewmodel.SearchViewModel
+import com.dino.message.threadfeature.data.remote.ThreadApiServiceImpl
+import com.dino.message.threadfeature.data.repository.ThreadRepositoryImpl
+import com.dino.message.threadfeature.domain.usecase.*
+import com.dino.message.threadfeature.presentation.viewmodel.SharedPostDetailsViewModel
+import com.dino.message.threadfeature.presentation.viewmodel.FeedStateHolder
+import com.dino.message.threadfeature.presentation.viewmodel.ThreadCommentsViewModel
+import io.ktor.client.HttpClient
+import kotlin.reflect.KClass
+import kotlin.time.TimeSource
+
+internal class SignedInFeatures(
+    http: HttpClient,
+    baseUrl: String,
+    session: ShellSession,
+    username: String,
+    private val settings: AppSettingsStore,
+    private val events: UiEventBus,
+    private val share: ReferralShareLauncher,
+    currentTimeMillis: () -> Long,
+    private val onSessionExpired: () -> Unit,
+    private val endSession: suspend () -> Unit,
+) : StateHolderFactory {
+    private val sessionValues = SPrefManager(FeatureMemoryStore()).apply { setUsername(username) }
+    private val auth = object : AuthSessionStore by sessionValues {
+        override fun getToken() = session.featureAccessToken()
+        override fun setToken(token: String) = Unit
+    }
+    private val strings = FeatureStrings
+    private val logger = FeatureLogger
+    private val clock = object : AppClock {
+        private val start = TimeSource.Monotonic.markNow()
+        override fun currentTimeMillis() = currentTimeMillis.invoke()
+        override fun uptimeMillis() = start.elapsedNow().inWholeMilliseconds
+    }
+    private val config = object : AppConfig {
+        override val baseUrl = baseUrl
+        override val isDebug = false
+        override val versionName = ""
+        override val versionCode = 0
+        override val buildType = ""
+        override val authPasswordRequireSymbol = false
+    }
+    private val api = HttpAPIUtil(auth, CommonNetworkExceptionClassifier, logger, events, appConfig = config,
+        renewFeatureSession = { previous ->
+            session.renewFeatureAccessToken(previous).also { if (it.isBlank()) onSessionExpired() }
+        })
+    private val codec = KmpBase64Codec()
+    private val thread = ThreadRepositoryImpl(
+        ThreadApiServiceImpl(http, auth, api, NoOpNetworkIssueReporter, strings,
+            appClock = clock, appLogger = logger, base64Codec = codec),
+    )
+    private val profiles = ProfileRepositoryImpl(ProfileApiServiceImpl(http, auth, api, clock, logger, codec))
+    private val search = SearchRepositoryImpl(SearchApiServiceImpl(http, auth, api))
+    private val reports = ReportRepositoryImpl(ReportApiServiceImpl(http, auth, api))
+    private val activity = ActivityNotificationRepositoryImpl(ActivityNotificationApiServiceImpl(http, auth, api))
+    private val follow = FollowUserUseCase(profiles)
+    private val unfollow = UnfollowUserUseCase(profiles)
+    private val followStatus = GetFollowStatusUseCase(profiles)
+    private val createComment = CreateCommentUseCase(thread)
+    private val vote = VoteUseCase(thread)
+    private val addTrack = AddTrackToPlaylistUseCase(thread)
+    private val myProfile = GetMyProfileUseCase(profiles)
+    private val unread = GetUnreadCountUseCase(activity)
+    private val feed = GetPostsUseCase(thread)
+
+    override fun <T : Any> create(holderClass: KClass<T>, parameters: List<Any?>): T {
+        val holder = when (holderClass) {
+            FeedStateHolder::class -> FeedStateHolder(events, feed, unread, vote, strings)
+            SearchViewModel::class -> SearchViewModel(
+                strings, events, settings, SearchUsersUseCase(search), SearchPostsUseCase(search),
+                SearchAllUseCase(search), vote, addTrack,
+            )
+            ActivityNotificationViewModel::class -> ActivityNotificationViewModel(
+                strings, events, GetActivityNotificationsUseCase(activity), MarkNotificationsReadUseCase(activity),
+                followStatus, follow, createComment,
+            )
+            ProfileScreenViewModel::class -> ProfileScreenViewModel(
+                strings, events, settings, auth, myProfile, GetProfileUseCase(profiles),
+                GetProfilePostsUseCase(profiles), followStatus, follow, unfollow, vote, addTrack, null, clock,
+            )
+            ProfileFollowListViewModel::class -> ProfileFollowListViewModel(
+                strings, events, auth, GetFollowersUseCase(profiles), GetFollowingUseCase(profiles),
+                RemoveFollowerUseCase(profiles), unfollow,
+            )
+            ProfileSettingsViewModel::class -> ProfileSettingsViewModel(strings, events, DeleteMyAccountUseCase(profiles), endSession, settings, endSessionNavigates = true)
+            BlockListViewModel::class -> BlockListViewModel(
+                strings, events, GetBlockedUsersUseCase(profiles), UnblockUserUseCase(profiles),
+            )
+            AboutUsViewModel::class -> AboutUsViewModel(strings, events, GetAboutUsUseCase(profiles))
+            ReferralViewModel::class -> ReferralViewModel(strings, events, settings, GetMyReferralSummaryUseCase(profiles), share, clock)
+            SharedPostDetailsViewModel::class -> SharedPostDetailsViewModel(
+                strings, events, settings, GetPostUseCase(thread), vote, addTrack, parameters.single() as Long, auth.getUsername(),
+            )
+            ThreadCommentsViewModel::class -> ThreadCommentsViewModel(
+                strings, events, GetCommentsUseCase(thread), createComment, DeleteCommentUseCase(thread), vote, auth,
+            )
+            ReportPostBottomSheetViewModel::class -> ReportPostBottomSheetViewModel(
+                strings, events, GetReportTypesUseCase(reports), CreatePostReportUseCase(reports),
+            )
+            DeletePostBottomSheetViewModel::class -> DeletePostBottomSheetViewModel(strings, events, DeletePostUseCase(thread))
+            EditProfileViewModel::class -> {
+                val update = UpdateMyProfileUseCase(profiles)
+                EditProfileViewModel(strings, events, settings, myProfile, ProfileEditUploader { edit, _ -> edit.submitWith(update) }, clock)
+            }
+            else -> error("Unsupported signed-in state holder: ${holderClass.simpleName}")
+        }
+        @Suppress("UNCHECKED_CAST")
+        return holder as T
+    }
+}
+
+private object FeatureLogger : AppLogger {
+    override fun debug(tag: String, message: String) = Unit
+    override fun warning(tag: String, message: String, throwable: Throwable?) = Unit
+    override fun error(tag: String, message: String, throwable: Throwable?) = Unit
+}
+
+private object FeatureStrings : StringResolver {
+    override fun resolve(key: AppStringKey, vararg args: Any): String = when (key) {
+        AppStringKey.ErrorUnauthorized -> "Sign-in required."
+        AppStringKey.ErrorForbidden -> "You do not have permission to do this."
+        AppStringKey.ErrorNotFound -> "This item could not be found."
+        AppStringKey.NetworkError -> "Could not reach the server. Try again."
+        AppStringKey.ErrorRequestTimedOut -> "The request timed out. Try again."
+        AppStringKey.ReportPostSelectTypeError -> "Select a report reason."
+        else -> "The request could not be completed. Try again."
+    }
+}
+
+private class FeatureMemoryStore : SecureKeyValueStore {
+    private val values = mutableMapOf<String, Any>()
+    override fun putString(key: String, value: String) { values[key] = value }
+    override fun getString(key: String, defaultValue: String?) = values[key] as? String ?: defaultValue
+    override fun putBoolean(key: String, value: Boolean) { values[key] = value }
+    override fun getBoolean(key: String, defaultValue: Boolean) = values[key] as? Boolean ?: defaultValue
+    override fun putLong(key: String, value: Long) { values[key] = value }
+    override fun getLong(key: String, defaultValue: Long) = values[key] as? Long ?: defaultValue
+    override fun remove(key: String): SecureKeyValueStore = apply { values.remove(key) }
+    override fun clear() { values.clear() }
+    override fun apply() = Unit
+}

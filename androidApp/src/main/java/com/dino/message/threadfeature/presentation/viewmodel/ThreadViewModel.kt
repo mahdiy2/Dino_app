@@ -4,8 +4,6 @@ import com.dino.message.threadfeature.domain.model.StoryUploadResult
 import com.dino.message.corefeature.data.upload.AndroidMediaOutbox
 import com.dino.message.corefeature.data.upload.MediaSubmissionCommand
 import com.dino.message.corefeature.presentation.util.asString
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import com.dino.message.corefeature.domain.session.AuthSessionStore
 import com.dino.message.corefeature.domain.settings.AppSettingsStore
@@ -28,7 +26,6 @@ import com.dino.message.threadfeature.domain.model.StoryBundle
 import com.dino.message.threadfeature.domain.model.StoryDetail
 import com.dino.message.threadfeature.domain.model.StoryUserFeedItem
 import com.dino.message.threadfeature.domain.model.StoryViewer
-import com.dino.message.threadfeature.domain.model.VoteTargetType
 import com.dino.message.threadfeature.domain.usecase.AddTrackToPlaylistUseCase
 import com.dino.message.threadfeature.domain.usecase.BlockUserUseCase
 import com.dino.message.threadfeature.domain.usecase.GetPostsUseCase
@@ -94,31 +91,24 @@ class ThreadViewModel constructor(
     HaveUIEvent by HaveUIEventImpl(uiEventBus) {
 
     val profile = mutableStateOf<Profile?>(null)
-    private val postsPageLimit = 10
-    private var nextFeedCursor: String? = null
-    private var hasMorePosts = true
-    private var isPostsRequestRunning = false
-    private var pendingFeedRefresh = false
+    private val feed = FeedStateHolder(
+        uiEventBus, getPostsUseCase, getUnreadCountUseCase, voteUseCase, stringResolver,
+        initialMode = FeedMode.FOLLOWERS, pageSize = 10,
+        onPageLoaded = ::onFeedPageLoaded,
+    )
+    val posts: List<Post> get() = feed.posts
+    val selectedFeedMode = feed.mode
+    val isRefreshing = feed.refreshing
+    val isLoadingMore = feed.loadingMore
+    val error = feed.error
+    val unreadNotificationCount = feed.unread
 
-    private val _posts = mutableStateListOf<Post>()
-    val posts: List<Post> = _posts
-    private val _selectedFeedMode = MutableStateFlow(FeedMode.FOLLOWERS)
-    val selectedFeedMode: StateFlow<FeedMode> = _selectedFeedMode.asStateFlow()
     private val _followingSuggestions = MutableStateFlow<List<FollowSuggestion>>(emptyList())
     val followingSuggestions: StateFlow<List<FollowSuggestion>> = _followingSuggestions.asStateFlow()
     private val _followedSuggestedUsernames = MutableStateFlow<Set<String>>(emptySet())
     val followedSuggestedUsernames: StateFlow<Set<String>> = _followedSuggestedUsernames.asStateFlow()
     private val _isFollowingSuggestionsLoading = MutableStateFlow(false)
     val isFollowingSuggestionsLoading: StateFlow<Boolean> = _isFollowingSuggestionsLoading.asStateFlow()
-
-    private val _isRefreshing = MutableStateFlow(false)
-    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
-
-    private val _isLoadingMore = MutableStateFlow(false)
-    val isLoadingMore: StateFlow<Boolean> = _isLoadingMore.asStateFlow()
-
-    private val _error = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = _error.asStateFlow()
 
     private val _profileError = MutableStateFlow<String?>(null)
     val profileError: StateFlow<String?> = _profileError.asStateFlow()
@@ -130,12 +120,6 @@ class ThreadViewModel constructor(
     private val _isBadgeFeaturesDialogDismissed = MutableStateFlow(false)
     val isBadgeFeaturesDialogDismissed: StateFlow<Boolean> =
         _isBadgeFeaturesDialogDismissed.asStateFlow()
-
-    private val postVoteByPost = mutableStateMapOf<Long, Long>()
-    private val postErrorByPost = mutableStateMapOf<Long, String?>()
-
-    private val _unreadNotificationCount = MutableStateFlow(0)
-    val unreadNotificationCount: StateFlow<Int> = _unreadNotificationCount.asStateFlow()
 
     private val _blockFeedback = MutableStateFlow<String?>(null)
     val blockFeedback: StateFlow<String?> = _blockFeedback.asStateFlow()
@@ -173,7 +157,6 @@ class ThreadViewModel constructor(
 
     init {
         refresh()
-        fetchUnreadCount()
         connectActivitySocket()
         observeViewerBadgeAccess()
         observeBadgeFeaturesDialogState()
@@ -202,47 +185,27 @@ class ThreadViewModel constructor(
     }
 
     fun refresh() {
-        if (isPostsRequestRunning) return
-        resetFeedState()
+        clearFollowingSuggestions()
         _activeStoryBundle.value = null
         _isStoryViewerVisible.value = false
         _storyViewerInsightsVisible.value = false
         _storyViewers.value = emptyList()
-        requestPage(isRefresh = true)
+        feed.refresh()
         loadStoryFeed()
         loadProfile()
     }
 
     fun onFeedModeSelected(mode: FeedMode) {
-        if (_selectedFeedMode.value == mode) return
-        _selectedFeedMode.value = mode
+        if (selectedFeedMode.value == mode) return
         clearFollowingSuggestions()
-        if (isPostsRequestRunning) {
-            pendingFeedRefresh = true
-            return
-        }
-        refreshFeedOnly()
+        feed.selectMode(mode)
     }
 
-    fun loadNextPage() {
-        if (isPostsRequestRunning) return
-        if (!hasMorePosts) return
-        requestPage(isRefresh = false)
-    }
+    fun loadNextPage() = feed.loadMore()
 
     private fun refreshFeedOnly() {
-        if (isPostsRequestRunning) return
-        resetFeedState()
-        requestPage(isRefresh = true)
-    }
-
-    private fun resetFeedState() {
-        nextFeedCursor = null
-        hasMorePosts = true
-        _posts.clear()
-        postVoteByPost.clear()
-        postErrorByPost.clear()
         clearFollowingSuggestions()
+        feed.refresh()
     }
 
     fun followSuggestedUser(username: String) = viewModelScope.launch {
@@ -257,7 +220,7 @@ class ThreadViewModel constructor(
                 }
                 is Resource.Loading -> Unit
                 is Resource.Error -> {
-                    _error.value = res.message.resolveWith(stringResolver)
+                    feed.showError(res.message.resolveWith(stringResolver))
                 }
             }
         }
@@ -275,8 +238,8 @@ class ThreadViewModel constructor(
     }
 
     private fun loadFollowingSuggestionsIfNeeded() = viewModelScope.launch {
-        if (_selectedFeedMode.value != FeedMode.FOLLOWERS) return@launch
-        if (_posts.isNotEmpty()) return@launch
+        if (selectedFeedMode.value != FeedMode.FOLLOWERS) return@launch
+        if (posts.isNotEmpty()) return@launch
         if (_isFollowingSuggestionsLoading.value) return@launch
 
         _isFollowingSuggestionsLoading.value = true
@@ -354,56 +317,16 @@ class ThreadViewModel constructor(
         }
     }
 
-    private fun requestPage(isRefresh: Boolean) = viewModelScope.launch {
-        if (isPostsRequestRunning) return@launch
-        isPostsRequestRunning = true
-
-        val cursor = if (isRefresh) null else nextFeedCursor
-        getPostsUseCase.execute(
-            mode = _selectedFeedMode.value,
-            cursor = cursor,
-            limit = postsPageLimit
-        ).collect { res ->
-            when (res) {
-                is Resource.Success -> {
-                    if (isRefresh) _posts.clear()
-                    hasMorePosts = res.data.hasMore
-                    nextFeedCursor = res.data.nextCursor
-                    val existingPostIds = _posts.mapTo(mutableSetOf()) { it.id }
-                    val incomingUniquePosts = res.data.posts.filter { post ->
-                        existingPostIds.add(post.id)
-                    }
-                    _posts.addAll(incomingUniquePosts)
-                    seedVotesFromPosts(incomingUniquePosts)
-                    if (_selectedFeedMode.value == FeedMode.FOLLOWERS && _posts.isEmpty()) {
-                        loadFollowingSuggestionsIfNeeded()
-                    } else {
-                        clearFollowingSuggestions()
-                    }
-                    _error.value = null
-                    showLoading(isRefresh = false, isLoadMore = false)
-                    finishPostsRequest()
-                }
-
-                is Resource.Loading -> {
-                    showLoading(isRefresh = isRefresh, isLoadMore = !isRefresh)
-                }
-
-                is Resource.Error -> {
-                    _error.value = res.message.resolveWith(stringResolver)
-                    showLoading(isRefresh = false, isLoadMore = false)
-                    finishPostsRequest()
-                }
-            }
+    private fun onFeedPageLoaded() {
+        if (selectedFeedMode.value == FeedMode.FOLLOWERS && posts.isEmpty()) {
+            loadFollowingSuggestionsIfNeeded()
+        } else {
+            clearFollowingSuggestions()
         }
     }
 
-    private fun finishPostsRequest() {
-        isPostsRequestRunning = false
-        if (pendingFeedRefresh) {
-            pendingFeedRefresh = false
-            refreshFeedOnly()
-        }
+    fun openDeletePost(postId: Long) {
+        navigateToDestination(AppRoute.DeletePostSheet(postId), scope)
     }
 
     fun openCommentsBottomSheet(postId: Long) {
@@ -483,30 +406,11 @@ class ThreadViewModel constructor(
         )
     }
 
-    fun selectedPostVote(postId: Long): Long = postVoteByPost[postId] ?: 0L
+    fun selectedPostVote(postId: Long): Long = feed.selectedVote(postId)
 
-    fun postError(postId: Long): String? = postErrorByPost[postId]
+    fun postError(postId: Long): String? = feed.voteError(postId)
 
-    fun votePost(postId: Long, value: Long) = viewModelScope.launch {
-        voteUseCase.execute(
-            targetType = VoteTargetType.POST,
-            targetId = postId,
-            value = value
-        ).collect { res ->
-            when (res) {
-                is Resource.Success -> {
-                    postVoteByPost[postId] = value
-                    postErrorByPost[postId] = null
-                }
-
-                is Resource.Loading -> Unit
-
-                is Resource.Error -> {
-                    postErrorByPost[postId] = res.message.resolveWith(stringResolver)
-                }
-            }
-        }
-    }
+    fun votePost(postId: Long, value: Long) = feed.vote(postId, value)
 
     fun blockUser(username: String) = viewModelScope.launch {
         if (username.isBlank() || username == currentUsername) {
@@ -915,17 +819,6 @@ class ThreadViewModel constructor(
         )
     }
 
-    private fun seedVotesFromPosts(posts: List<Post>) {
-        posts.forEach { post ->
-            postVoteByPost[post.id] = post.viewerVote
-        }
-    }
-
-    private fun showLoading(isRefresh: Boolean, isLoadMore: Boolean) {
-        _isRefreshing.value = isRefresh
-        _isLoadingMore.value = isLoadMore
-    }
-
     fun navigateChat(){
         navigateToDestination(
             route = AppRoute.Main,
@@ -950,27 +843,18 @@ class ThreadViewModel constructor(
         )
     }
 
-    fun fetchUnreadCount() = viewModelScope.launch {
-        getUnreadCountUseCase.execute().collect { res ->
-            when (res) {
-                is Resource.Success -> {
-                    _unreadNotificationCount.value = res.data.unread_count
-                }
-                is Resource.Loading -> Unit
-                is Resource.Error -> Unit
-            }
-        }
-    }
+    fun fetchUnreadCount() = feed.refreshUnread()
 
     private fun connectActivitySocket() {
         appSocketManager.registerListener(socketOwner, "activity_notification") {
-            _unreadNotificationCount.value = _unreadNotificationCount.value + 1
+            feed.notificationReceived()
         }
         appSocketManager.connect()
     }
 
     override fun clear() {
         storyMentionSearchJob?.cancel()
+        feed.clear()
         appSocketManager.unregisterOwner(socketOwner)
         super.clear()
     }

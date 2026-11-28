@@ -456,6 +456,10 @@ fun ThreadScreen(initialStoryId: Long? = null) {
                                 onQuoteClick = { viewModel.openQuotePostOptions(post) },
                                 onShareClick = { viewModel.openShareBottomSheet(post) },
                                 onPostLongClick = viewModel::openQuotedPost,
+                                onOpenPostClick = { viewModel.openQuotedPost(post.id) },
+                                onDeletePostClick = if (post.author.username == viewModel.viewerUsername) {
+                                    { viewModel.openDeletePost(post.id) }
+                                } else null,
                                 onQuotedPostClick = viewModel::openQuotedPost,
                                 onReportClick = { viewModel.openReportBottomSheet(post.id) },
                                 onBlockUserClick = if (viewModel.shouldShowBlockForAuthor(post.author.username)) {

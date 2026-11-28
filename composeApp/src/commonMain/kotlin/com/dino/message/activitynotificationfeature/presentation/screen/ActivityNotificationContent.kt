@@ -17,6 +17,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -31,6 +32,7 @@ import com.dino.message.composeapp.generated.resources.follow_back
 import com.dino.message.composeapp.generated.resources.no_notifications_yet
 import com.dino.message.composeapp.generated.resources.notification_write_reply
 import com.dino.message.composeapp.generated.resources.notifications
+import com.dino.message.composeapp.generated.resources.retry
 import com.dino.message.composeapp.generated.resources.reply
 import com.dino.message.composeapp.generated.resources.send_reply
 import com.dino.message.composeapp.generated.resources.cancel
@@ -76,6 +78,11 @@ fun ActivityNotificationContent(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(Res.string.notifications), style = MaterialTheme.typography.headlineSmall) },
+                actions = {
+                    if (error != null && !isRefreshing) {
+                        TextButton(onClick = onRefresh) { Text(stringResource(Res.string.retry)) }
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(AppIcons.ArrowBackIosNew, stringResource(Res.string.back))
@@ -121,6 +128,7 @@ fun ActivityNotificationContent(
                         )
                         HorizontalDivider(thickness = 0.5.dp)
                     }
+                    if (error != null) item { Text(error, Modifier.padding(DPMedium)) }
                     if (isLoadingMore) {
                         item {
                             Box(

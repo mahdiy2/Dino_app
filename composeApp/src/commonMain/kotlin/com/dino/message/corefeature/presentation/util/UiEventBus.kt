@@ -6,4 +6,6 @@ import kotlinx.coroutines.flow.SharedFlow
 class UiEventBus {
     val mutableUIEventFlow: MutableSharedFlow<UIEvent> = MutableSharedFlow()
     val uIEventFlow: SharedFlow<UIEvent> = mutableUIEventFlow
+    val activityRead = MutableSharedFlow<Unit>()
+    val postDeleted = MutableSharedFlow<Long>()
 }

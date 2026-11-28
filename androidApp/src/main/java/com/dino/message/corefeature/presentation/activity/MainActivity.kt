@@ -1,5 +1,9 @@
 package com.dino.message.corefeature.presentation.activity
 
+import com.dino.message.corefeature.presentation.util.LocalRelativeTimeFormatter
+import com.dino.message.corefeature.presentation.util.getRelativeTimeLabel
+import com.dino.message.threadfeature.presentation.component.AndroidThreadPostMedia
+import com.dino.message.threadfeature.presentation.component.LocalThreadPostMedia
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -104,6 +108,8 @@ class MainActivity : ComponentActivity() {
                         LocalPlatformUiEffect provides platformUiEffect,
                         LocalPlatformBackHandler provides platformBackHandler,
                         LocalPlatformMediaRenderer provides platformMediaRenderer,
+                        LocalRelativeTimeFormatter provides ::getRelativeTimeLabel,
+                        LocalThreadPostMedia provides AndroidThreadPostMedia,
                         LocalLayoutDirection provides appLanguage.value.toLayoutDirection()
                     ) {
                         AppShell(navController, uiEventBus, stateHolderFactory) { route ->

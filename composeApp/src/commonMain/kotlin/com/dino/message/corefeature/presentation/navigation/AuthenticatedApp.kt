@@ -12,6 +12,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -22,6 +26,12 @@ import androidx.navigation.compose.rememberNavController
 import com.dino.message.authfeature.presentation.screen.LoginContent
 import com.dino.message.authfeature.domain.model.AccountKeyRecord
 import com.dino.message.corefeature.domain.model.AppLanguage
+import com.dino.message.corefeature.domain.settings.AppSettingsStore
+import com.dino.message.corefeature.domain.upload.UploadMediaPicker
+import com.dino.message.profilefeature.domain.share.ReferralShareLauncher
+import io.ktor.client.HttpClient
+import com.dino.message.corefeature.presentation.platform.LocalPlatformMediaRenderer
+import com.dino.message.corefeature.presentation.platform.PlatformMediaRenderer
 import com.dino.message.corefeature.presentation.util.PopBackStackLevel
 import com.dino.message.corefeature.presentation.util.UIEvent
 import com.dino.message.corefeature.presentation.util.UiEventBus
@@ -38,18 +48,52 @@ import kotlinx.coroutines.flow.first
 internal fun AuthenticatedApp(
     session: ShellSession,
     keys: AccountKeyWorkflow,
+    http: HttpClient,
+    baseUrl: String,
+    settings: AppSettingsStore,
+    picker: UploadMediaPicker,
+    mediaRenderer: PlatformMediaRenderer,
+    canPickProfileVideo: Boolean = false,
+    currentTimeMillis: () -> Long,
     bindNavigation: @Composable (androidx.navigation.NavHostController, Boolean) -> Unit = { _, _ -> },
 ) {
     val navigator = rememberNavController()
     val events = remember { UiEventBus() }
-    val factory = remember(session) { SessionHolderFactory(session, events) }
+    val factory = remember(session, settings) { SessionHolderFactory(session, events, settings) }
 
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
-            CompositionLocalProvider(LocalStateHolderFactory provides factory) {
+            CompositionLocalProvider(LocalStateHolderFactory provides factory, LocalPlatformMediaRenderer provides mediaRenderer) {
                 val holder = rememberStateHolder(SessionHolder::class)
                 LaunchedEffect(holder) { holder.restore() }
-                AppShell(navigator, events, factory) { route -> SessionContent(route, holder, keys) }
+                val account = holder.account
+                val clipboard = rememberUpdatedState(LocalClipboardManager.current)
+                val featureFactory = remember(account, session, http, settings, picker) {
+                    account?.let {
+                        SignedInFeatures(http, baseUrl, session, it, settings, events,
+                            object : ReferralShareLauncher {
+                                override fun shareInvite(text: String) {
+                                    clipboard.value.setText(AnnotatedString(text))
+                                }
+                            },
+                            currentTimeMillis, holder::restore, holder::endFeatureSession,
+                        )
+                    }
+                }
+                AppShell(navigator, events, featureFactory ?: factory) { route ->
+                    if (account != null && route != AppRoute.Splash && route != AppRoute.Login &&
+                        route != AppRoute.Register) {
+                        key(account) {
+                            SignedInFeatureContent(route, account, picker, canPickProfileVideo, holder::goBack) {
+                                Text("Signed in as @$account")
+                                holder.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                                AccountKeyControls(keys, holder.messagingKey, holder::updateMessagingKey, holder::restore)
+                            }
+                        }
+                    } else {
+                        SessionContent(route, holder, keys)
+                    }
+                }
                 bindNavigation(navigator, holder.account != null)
             }
         }
@@ -59,17 +103,19 @@ internal fun AuthenticatedApp(
 private class SessionHolderFactory(
     private val session: ShellSession,
     private val events: UiEventBus,
+    private val settings: AppSettingsStore,
 ) : StateHolderFactory {
     override fun <T : Any> create(holderClass: KClass<T>, parameters: List<Any?>): T {
         require(holderClass == SessionHolder::class)
         @Suppress("UNCHECKED_CAST")
-        return SessionHolder(session, events) as T
+        return SessionHolder(session, events, settings) as T
     }
 }
 
 private class SessionHolder(
     private val session: ShellSession,
     private val events: UiEventBus,
+    private val settings: AppSettingsStore,
 ) : ScopedStateHolder() {
     var account by mutableStateOf<String?>(null)
         private set
@@ -82,9 +128,11 @@ private class SessionHolder(
 
     fun restore() = update { session.restore() }
     fun signIn(username: String, password: String) = update { session.signIn(username, password) }
-    fun signOut() = update {
-        session.signOut()
-        null
+    fun endFeatureSession() {
+        update {
+            session.signOut()
+            null
+        }
     }
 
     fun updateMessagingKey(key: AccountKeyRecord?) {
@@ -93,10 +141,6 @@ private class SessionHolder(
 
     fun openRegistration() {
         scope.launch { events.mutableUIEventFlow.emit(UIEvent.Navigate(AppRoute.Register)) }
-    }
-
-    fun openAccount() {
-        scope.launch { events.mutableUIEventFlow.emit(UIEvent.Navigate(AppRoute.Profile())) }
     }
 
     fun goBack() {
@@ -110,7 +154,10 @@ private class SessionHolder(
         scope.launch {
             try {
                 val nextAccount = operation()
-                if (account != nextAccount) messagingKey = null
+                if (account != nextAccount) {
+                    messagingKey = null
+                    settings.clearBadgeAccessCache()
+                }
                 account = nextAccount
                 events.mutableUIEventFlow.subscriptionCount.first { it > 0 }
                 events.mutableUIEventFlow.emit(
@@ -172,15 +219,6 @@ private fun SessionContent(route: AppRoute, holder: SessionHolder, keys: Account
         if (route == AppRoute.Splash) {
             if (holder.error == null) Text("Checking session…")
             else Button(onClick = holder::restore, enabled = !holder.busy) { Text("Retry") }
-        } else if (account != null) {
-            Text("Signed in as @$account")
-            if (route is AppRoute.Profile) {
-                androidx.compose.runtime.key(account) { AccountKeyControls(keys, holder.messagingKey, holder::updateMessagingKey, holder::restore) }
-                Button(onClick = holder::goBack) { Text("Back") }
-            } else {
-                Button(onClick = holder::openAccount) { Text("Account") }
-            }
-            Button(onClick = holder::signOut, enabled = !holder.busy) { Text("Sign out") }
         }
     }
 }

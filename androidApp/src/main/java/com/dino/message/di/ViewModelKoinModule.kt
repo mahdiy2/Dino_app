@@ -20,6 +20,7 @@ import com.dino.message.chatfeature.domain.usecase.GetReceiverPublicKeyUseCase
 import com.dino.message.chatfeature.domain.usecase.SaveMessageInDbUseCase
 import com.dino.message.chatfeature.domain.usecase.UploadAttachmentUseCase
 import com.dino.message.chatfeature.presentation.viewmodel.ChatViewModel
+import com.dino.message.corefeature.domain.session.AuthSessionStore
 import com.dino.message.corefeature.domain.usecase.ClearLocalSessionUseCase
 import com.dino.message.corefeature.presentation.viewmodel.CustomMessageDialogViewModel
 import com.dino.message.corefeature.presentation.viewmodel.MainActivityViewModel
@@ -61,6 +62,11 @@ import com.dino.message.profilefeature.presentation.viewmodel.AboutUsViewModel
 import com.dino.message.profilefeature.presentation.viewmodel.BlockListViewModel
 import com.dino.message.profilefeature.presentation.viewmodel.DeletePostBottomSheetViewModel
 import com.dino.message.profilefeature.presentation.viewmodel.EditProfileViewModel
+import com.dino.message.profilefeature.presentation.viewmodel.ProfileEditUploader
+import com.dino.message.corefeature.data.upload.AndroidMediaOutbox
+import com.dino.message.corefeature.data.upload.MediaSubmissionCommand
+import com.dino.message.profilefeature.domain.model.Profile
+import com.dino.message.threadfeature.domain.model.CreatePostMedia
 import com.dino.message.profilefeature.presentation.viewmodel.ProfileFollowListViewModel
 import com.dino.message.profilefeature.presentation.viewmodel.ProfileScreenViewModel
 import com.dino.message.profilefeature.presentation.viewmodel.ProfileSettingsViewModel
@@ -278,10 +284,35 @@ val viewModelModule = module {
     factoryOf(::AboutUsViewModel)
     factoryOf(::BlockListViewModel)
     factoryOf(::DeletePostBottomSheetViewModel)
-    factoryOf(::EditProfileViewModel)
+    factory {
+        val outbox: AndroidMediaOutbox = get()
+        val update: UpdateMyProfileUseCase = get()
+        val uploader = ProfileEditUploader { edit, onQueued ->
+            val media = listOfNotNull(edit.image, edit.video).map { CreatePostMedia(it.file) }
+            if (media.isEmpty()) edit.submitWith(update)
+            else outbox.submit(
+                MediaSubmissionCommand.Profile(
+                    edit.name, edit.bio, edit.shape, edit.image != null, edit.video != null,
+                    edit.removeImage, edit.removeVideo,
+                ),
+                media, Profile.serializer(), onQueued = { onQueued() }, legacy = { edit.submitWith(update) },
+            )
+        }
+        EditProfileViewModel(get(), get(), get(), get(), uploader, get())
+    }
     factoryOf(::ProfileFollowListViewModel)
-    factoryOf(::ProfileScreenViewModel)
-    factoryOf(::ProfileSettingsViewModel)
+    factory {
+        ProfileScreenViewModel(
+            stringResolver = get(), uiEventBus = get(), dataStoreUtil = get(), sPrefManager = get(),
+            getMyProfileUseCase = get(), getProfileUseCase = get(), getProfilePostsUseCase = get(),
+            getFollowStatusUseCase = get(), followUserUseCase = get(), unfollowUserUseCase = get(),
+            voteUseCase = get(), addTrackToPlaylistUseCase = get(), getStoryFeedUseCase = get(), appClock = get(),
+        )
+    }
+    factory {
+        val clearSession: ClearLocalSessionUseCase = get()
+        ProfileSettingsViewModel(get(), get(), get(), clearSession::execute, get())
+    }
     factoryOf(::ReferralViewModel)
     factoryOf(::ReportPostBottomSheetViewModel)
     factoryOf(::SearchViewModel)
@@ -326,6 +357,7 @@ val viewModelModule = module {
             voteUseCase = get(),
             addTrackToPlaylistUseCase = get(),
             postId = postId,
+            viewerUsername = get<AuthSessionStore>().getUsername(),
         )
     }
     factoryOf(::ThreadCommentsViewModel)

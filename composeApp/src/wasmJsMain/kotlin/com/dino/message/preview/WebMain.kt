@@ -2,13 +2,21 @@ package com.dino.message.preview
 
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.toRoute
+import io.ktor.http.decodeURLPart
+import io.ktor.http.encodeURLPathPart
 import com.dino.message.corefeature.data.remote.createAppHttpClient
+import com.dino.message.corefeature.presentation.platform.createHttpImageRenderer
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import org.jetbrains.skia.Image
+import com.dino.message.corefeature.data.spref.WebAppSettingsStore
+import com.dino.message.corefeature.data.upload.BrowserUploadMediaPicker
 import com.dino.message.corefeature.presentation.navigation.AppRoute
 import com.dino.message.corefeature.presentation.navigation.AuthenticatedApp
 import com.dino.message.corefeature.presentation.navigation.AccountKeyWorkflow
@@ -24,74 +32,168 @@ import org.w3c.dom.events.Event
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
-    val http = createAppHttpClient(Js, window.location.origin + "/")
+    val baseUrl = window.location.origin + "/"
+    val http = createAppHttpClient(Js, baseUrl)
+    val images = createHttpImageRenderer(http) { Image.makeFromEncoded(it).toComposeImageBitmap() }
+    val settings = WebAppSettingsStore()
+    val picker = BrowserUploadMediaPicker()
     val session = BrowserShellSession(http)
     val keys = AccountKeyWorkflow(BrowserAccountKeyVault(), session, ShellRegistrationApi(http), createPlatformMessageCrypto(), true)
     ComposeViewport(requireNotNull(document.body)) {
-        AuthenticatedApp(session, keys) { navigator, signedIn ->
+        AuthenticatedApp(session, keys, http, baseUrl, settings, picker, images, canPickProfileVideo = true, currentTimeMillis = { browserTimeMillis().toLong() }) { navigator, signedIn ->
             val activeSession = rememberUpdatedState(signedIn)
             val initialHash = remember { window.location.hash }
-            val detailPushed = remember { mutableStateOf(false) }
+            val history = remember { BrowserRouteHistory() }
             LaunchedEffect(navigator) {
                 var firstDestination = true
                 navigator.currentBackStackEntryFlow.collect { entry ->
-                    val hash = when {
-                        entry.destination.hasRoute<AppRoute.Main>() -> "#home"
-                        entry.destination.hasRoute<AppRoute.Profile>() -> "#account"
-                        entry.destination.hasRoute<AppRoute.Login>() -> "#login"
-                        entry.destination.hasRoute<AppRoute.Register>() -> "#register"
-                        else -> return@collect
-                    }
-                    if (firstDestination && hash == "#home" && initialHash == "#account") {
-                        firstDestination = false
-                        navigator.navigate(AppRoute.Profile()) { launchSingleTop = true }
-                        return@collect
-                    }
-                    if (firstDestination && hash == "#login" && initialHash == "#register") {
-                        firstDestination = false
-                        navigator.navigate(AppRoute.Register) { launchSingleTop = true }
-                        return@collect
-                    }
-                    firstDestination = false
-                    if (window.location.hash != hash) {
-                        when {
-                            hash == "#account" || hash == "#register" -> {
-                                detailPushed.value = true
-                                window.history.pushState(null, "", hash)
-                            }
-                            detailPushed.value && (
-                                hash == "#home" && window.location.hash == "#account" ||
-                                    hash == "#login" && window.location.hash == "#register"
-                                ) ->
-                                window.history.back()
-                            else -> {
-                                detailPushed.value = false
+                    val destination = entry.browserRoute() ?: return@collect
+                    val hash = destination.hash
+                    if (destination.route == AppRoute.Main || destination.route == AppRoute.Login) {
+                        if (firstDestination) {
+                            firstDestination = false
+                            val restored = restoreRoute(initialHash, destination.route == AppRoute.Main)
+                            window.history.replaceState(null, "", hash)
+                            history.reset(entry, hash)
+                            if (restored != null) navigator.navigate(restored)
+                        } else {
+                            val previousIndex = history.indexOf(entry)
+                            if (previousIndex >= 0) history.show(previousIndex)
+                            else {
                                 window.history.replaceState(null, "", hash)
+                                history.reset(entry, hash)
                             }
                         }
+                    } else {
+                        val previousIndex = history.indexOf(entry)
+                        if (previousIndex >= 0) history.show(previousIndex)
+                        else history.push(entry, hash)
                     }
                 }
             }
             DisposableEffect(navigator) {
                 val onHistoryChange: (Event) -> Unit = {
-                    val current = navigator.currentDestination
-                    when {
-                        current == null || current.hasRoute<AppRoute.Splash>() -> Unit
-                        !activeSession.value && window.location.hash == "#register" && !current.hasRoute<AppRoute.Register>() ->
-                            navigator.navigate(AppRoute.Register) { launchSingleTop = true }
-                        !activeSession.value && current.hasRoute<AppRoute.Register>() && window.location.hash == "#login" ->
-                            navigator.popBackStack()
-                        !activeSession.value && window.location.hash != "#register" ->
-                            window.history.replaceState(null, "", "#login")
-                        window.location.hash == "#account" && !current.hasRoute<AppRoute.Profile>() ->
-                            navigator.navigate(AppRoute.Profile()) { launchSingleTop = true }
-                        window.location.hash != "#account" && current.hasRoute<AppRoute.Profile>() ->
-                            navigator.popBackStack()
+                    val hash = window.location.hash
+                    val current = navigator.currentBackStackEntry
+                    if (current != null && !current.destination.hasRoute<AppRoute.Splash>()) {
+                        val target = history.previousIndex(hash)
+                        if (target != null && target < history.index) {
+                            val steps = history.index - target
+                            history.index = target
+                            repeat(steps) { navigator.popBackStack() }
+                        } else if (current.browserRoute()?.hash != hash) {
+                            val restored = restoreRoute(hash, activeSession.value)
+                            if (restored != null) {
+                                // The browser already created this history entry.
+                                history.acceptNextHash = hash
+                                navigator.navigate(restored) { launchSingleTop = true }
+                            } else if (!activeSession.value) {
+                                window.history.replaceState(null, "", "#login")
+                            }
+                        }
                     }
                 }
                 window.addEventListener("popstate", onHistoryChange)
                 onDispose { window.removeEventListener("popstate", onHistoryChange) }
             }
         }
+    }
+}
+
+@JsFun("() => Date.now()")
+private external fun browserTimeMillis(): Double
+
+private data class BrowserRoute(val route: AppRoute, val hash: String)
+
+private class BrowserRouteHistory {
+    private val entries = mutableListOf<Pair<NavBackStackEntry, String>>()
+    var index = 0
+    var acceptNextHash: String? = null
+
+    fun reset(entry: NavBackStackEntry, hash: String) {
+        entries.clear()
+        entries.add(entry to hash)
+        index = 0
+        acceptNextHash = null
+    }
+
+    fun indexOf(entry: NavBackStackEntry) = entries.indexOfLast { it.first === entry }
+
+    fun previousIndex(hash: String): Int? =
+        (index - 1 downTo 0).firstOrNull { entries[it].second == hash }
+
+    fun show(target: Int) {
+        val steps = target - index
+        index = target
+        if (steps != 0 && window.location.hash != entries[target].second) window.history.go(steps)
+    }
+
+    fun push(entry: NavBackStackEntry, hash: String) {
+        entries.subList(index + 1, entries.size).clear()
+        entries.add(entry to hash)
+        index = entries.lastIndex
+        if (acceptNextHash != hash) window.history.pushState(null, "", hash)
+        acceptNextHash = null
+    }
+}
+
+private fun NavBackStackEntry.browserRoute(): BrowserRoute? {
+    val route = when {
+        destination.hasRoute<AppRoute.Main>() -> AppRoute.Main
+        destination.hasRoute<AppRoute.Login>() -> AppRoute.Login
+        destination.hasRoute<AppRoute.Register>() -> AppRoute.Register
+        destination.hasRoute<AppRoute.Search>() -> AppRoute.Search
+        destination.hasRoute<AppRoute.ActivityNotification>() -> AppRoute.ActivityNotification
+        destination.hasRoute<AppRoute.Profile>() -> toRoute<AppRoute.Profile>()
+        destination.hasRoute<AppRoute.EditProfile>() -> AppRoute.EditProfile
+        destination.hasRoute<AppRoute.ProfileSettings>() -> AppRoute.ProfileSettings
+        destination.hasRoute<AppRoute.BlockList>() -> AppRoute.BlockList
+        destination.hasRoute<AppRoute.Referral>() -> AppRoute.Referral
+        destination.hasRoute<AppRoute.AboutUs>() -> AppRoute.AboutUs
+        destination.hasRoute<AppRoute.ProfileFollowList>() -> toRoute<AppRoute.ProfileFollowList>()
+        destination.hasRoute<AppRoute.SharedPostDetails>() -> toRoute<AppRoute.SharedPostDetails>()
+        else -> return null
+    }
+    val hash = when (route) {
+        AppRoute.Main -> "#home"
+        AppRoute.Login -> "#login"
+        AppRoute.Register -> "#register"
+        AppRoute.Search -> "#search"
+        AppRoute.ActivityNotification -> "#activity"
+        is AppRoute.Profile -> route.username?.let { "#profile/${it.encodeURLPathPart()}" } ?: "#account"
+        AppRoute.EditProfile -> "#edit-profile"
+        AppRoute.ProfileSettings -> "#settings"
+        AppRoute.BlockList -> "#blocks"
+        AppRoute.Referral -> "#referral"
+        AppRoute.AboutUs -> "#about"
+        is AppRoute.ProfileFollowList -> {
+            val list = if (route.showFollowers) "followers" else "following"
+            "#$list/${route.username.encodeURLPathPart()}"
+        }
+        is AppRoute.SharedPostDetails -> "#post/${route.postId}"
+        else -> return null
+    }
+    return BrowserRoute(route, hash)
+}
+
+private fun restoreRoute(hash: String, signedIn: Boolean): AppRoute? {
+    if (!signedIn) return AppRoute.Register.takeIf { hash == "#register" }
+    val section = hash.substringBefore('/')
+    val argument = runCatching { hash.substringAfter('/', "").decodeURLPart() }.getOrDefault("")
+    return when (section) {
+        "#account" -> AppRoute.Profile()
+        "#profile" -> argument.takeIf { it.isNotBlank() }?.let { AppRoute.Profile(it) }
+        "#post" -> argument.toLongOrNull()?.takeIf { it > 0 }?.let { AppRoute.SharedPostDetails(it) }
+        "#followers", "#following" -> argument.takeIf { it.isNotBlank() }?.let {
+            AppRoute.ProfileFollowList(it, showFollowers = section == "#followers")
+        }
+        "#search" -> AppRoute.Search
+        "#activity" -> AppRoute.ActivityNotification
+        "#edit-profile" -> AppRoute.EditProfile
+        "#settings" -> AppRoute.ProfileSettings
+        "#blocks" -> AppRoute.BlockList
+        "#referral" -> AppRoute.Referral
+        "#about" -> AppRoute.AboutUs
+        else -> null
     }
 }

@@ -60,6 +60,13 @@ internal class DesktopShellSession(
         return username
     }
 
+    override fun featureAccessToken(): String = accessToken.orEmpty()
+
+    override suspend fun renewFeatureAccessToken(previous: String): String = refreshLock.withLock {
+        if (accessToken.orEmpty() == previous) restore()
+        accessToken.orEmpty()
+    }
+
     override suspend fun signOut() {
         clearSession()
     }

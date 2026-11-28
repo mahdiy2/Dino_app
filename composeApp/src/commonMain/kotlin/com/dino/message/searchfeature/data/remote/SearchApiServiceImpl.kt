@@ -32,10 +32,10 @@ class SearchApiServiceImpl constructor(
             callAPI = {
                 httpClient.get(SearchRoute.SearchUsers(query = query, page = page, limit = limit).url) {
                     contentType(ContentType.Application.Json)
+                    appendTokenToHeader(sPrefManager.getToken())
                 }
             },
-            callRefreshTokenAPI = this::getToken,
-            needToUpdateToken = false
+            callRefreshTokenAPI = this::getToken
         )
 
     override suspend fun searchPosts(

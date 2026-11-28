@@ -20,6 +20,7 @@ class BrowserUploadMediaPicker : UploadMediaPicker {
             picked = { blob, id, name, reportedMime, size ->
                 val mime = resolveMediaFileMimeType(name, reportedMime)
                 if (size > Int.MAX_VALUE) {
+                    revokeMediaPreview(id)
                     onResult(Result.failure(IllegalArgumentException("Selected file is too large to read")))
                 } else {
                     readBrowserMedia(
@@ -38,10 +39,16 @@ class BrowserUploadMediaPicker : UploadMediaPicker {
                                     sizeBytes = sizeBytes,
                                     thumbnailJpeg = thumbnail?.toByteArray(),
                                 ),
-                                release = { bytes = null },
+                                release = {
+                                    bytes = null
+                                    revokeMediaPreview(id)
+                                },
                             )))
                         },
-                        failed = { onResult(Result.failure(IllegalStateException(it))) },
+                        failed = {
+                            revokeMediaPreview(id)
+                            onResult(Result.failure(IllegalStateException(it)))
+                        },
                     )
                 }
             },
@@ -74,7 +81,6 @@ private external fun byteAt(bytes: JsAny, index: Int): Int
         input.remove();
         if (file) {
             const id = URL.createObjectURL(file);
-            URL.revokeObjectURL(id);
             picked(file, id, file.name, file.type, file.size);
         } else {
             cancelled();
@@ -159,3 +165,6 @@ private external fun readBrowserMedia(
     ready: (JsAny, Double, JsAny?) -> Unit,
     failed: (String) -> Unit,
 )
+
+@JsFun("(url) => URL.revokeObjectURL(url)")
+private external fun revokeMediaPreview(url: String)

@@ -67,11 +67,11 @@ Sync Gradle, select **Run Linux Desktop** or **Run Web** from the
 run configuration dropdown, and press **Run**. The web configuration starts
 a local development server. Chrome can open the URL printed in the Run panel.
 
-Both launchers open SecMessage's shared sign-in and account shell. Use an
-existing backend account or register and save the generated private-key
-backup. The Android app still provides the full feature set.
+Both launchers open SecMessage's shared sign-in and feed. Use an existing
+backend account or register and save the generated private-key backup. From
+the feed you can open search, activity, and your account.
 
-In the account screen, import a matching Android-format key backup or confirm
+In account settings, import a matching Android-format key backup or confirm
 a replacement if the old key is lost. Replacing the key can make older
 messages unreadable. Chrome keeps encrypted account keys in an IndexedDB
 vault. Save the vault passphrase separately from the account password and
@@ -84,14 +84,16 @@ owner-only local master key. The development host exposes Secret Service
 over D-Bus. This implementation still uses the encrypted-file adapter.
 
 Linux uses `APP_BASE_URL` from the Run configuration environment, or
-`http://127.0.0.1:5000/` by default. The web development server proxies the session, key, and registration
-endpoints to port 5000 on loopback. For local Chrome sign-in,
+`http://127.0.0.1:5000/` by default. The web development server proxies
+the session, account, feed, search, activity, and media requests to port 5000
+on loopback. Set `APP_BASE_URL` in the web Run configuration to use a different
+local backend port. For local Chrome sign-in,
 start the backend with `WEB_SESSION_ORIGIN=http://127.0.0.1:8080` and
 `WEB_SESSION_LOCAL_HTTP=1`, then open that exact URL. Use the printed port
 if 8080 is occupied and set the backend origin to match.
 
-For production, serve the Wasm distribution and `/api/auth/web-session`
-through one HTTPS origin. Set `WEB_SESSION_ORIGIN` to that exact origin
+For production, serve the Wasm distribution and its `/api/` and `/media/`
+requests through one HTTPS origin. Set `WEB_SESSION_ORIGIN` to that exact origin
 and leave `WEB_SESSION_LOCAL_HTTP` unset. The backend creates the
 `web_sessions` table via its normal database startup. Browser session
 cookies expire after 24 hours. Signing out revokes the server session.

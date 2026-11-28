@@ -12,6 +12,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
@@ -24,6 +25,7 @@ import com.dino.message.composeapp.generated.resources.Res
 import com.dino.message.composeapp.generated.resources.back
 import com.dino.message.composeapp.generated.resources.clear
 import com.dino.message.composeapp.generated.resources.search_placeholder
+import com.dino.message.composeapp.generated.resources.retry
 import com.dino.message.corefeature.presentation.icons.AppIcons
 import com.dino.message.searchfeature.domain.model.SearchTab
 import com.dino.message.searchfeature.domain.model.SearchUser
@@ -48,6 +50,7 @@ fun SearchContent(
     onBack: () -> Unit,
     onUserClick: (String) -> Unit,
     postContent: @Composable (Post) -> Unit,
+    onRetry: (() -> Unit)? = null,
 ) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -86,6 +89,9 @@ fun SearchContent(
     ) { innerPadding ->
         Column(Modifier.fillMaxSize().padding(innerPadding)) {
             SearchTabRow(selectedTab, onTabChange)
+            if (error != null && onRetry != null) {
+                TextButton(onClick = onRetry) { Text(stringResource(Res.string.retry)) }
+            }
             SearchResultsList(
                 selectedTab = selectedTab,
                 users = users,

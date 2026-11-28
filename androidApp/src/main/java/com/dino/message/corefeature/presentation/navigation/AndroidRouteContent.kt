@@ -17,9 +17,11 @@ import com.dino.message.profilefeature.presentation.screen.AboutUsScreen
 import com.dino.message.profilefeature.presentation.screen.BlockListScreen
 import com.dino.message.profilefeature.presentation.screen.DeletePostBottomSheetScreen
 import com.dino.message.profilefeature.presentation.screen.EditProfileScreen
+import com.dino.message.corefeature.data.upload.rememberAndroidUploadMediaPicker
 import com.dino.message.profilefeature.presentation.screen.ProfileFollowListScreen
 import com.dino.message.profilefeature.presentation.screen.ProfileScreen
 import com.dino.message.profilefeature.presentation.screen.ProfileSettingsScreen
+import com.dino.message.profilefeature.presentation.screen.MediaSubmissionsDialog
 import com.dino.message.profilefeature.presentation.screen.ReferralScreen
 import com.dino.message.reportfeature.presentation.screen.ReportPostBottomSheetScreen
 import com.dino.message.searchfeature.presentation.screen.SearchScreen
@@ -60,8 +62,8 @@ fun AndroidRouteContent(navController: NavHostController, route: AppRoute) {
         is AppRoute.GroupMembers -> GroupMembersScreen(route.groupId, route.groupName)
         is AppRoute.AddGroupMembers -> AddGroupMembersScreen(route.groupId, route.groupName)
         is AppRoute.Profile -> ProfileScreen(route.username)
-        AppRoute.EditProfile -> EditProfileScreen()
-        AppRoute.ProfileSettings -> ProfileSettingsScreen()
+        AppRoute.EditProfile -> EditProfileScreen(rememberAndroidUploadMediaPicker())
+        AppRoute.ProfileSettings -> ProfileSettingsScreen(mediaSubmissions = { dismiss -> MediaSubmissionsDialog(dismiss) })
         AppRoute.BlockList -> BlockListScreen()
         AppRoute.AboutUs -> AboutUsScreen()
         AppRoute.Referral -> ReferralScreen()

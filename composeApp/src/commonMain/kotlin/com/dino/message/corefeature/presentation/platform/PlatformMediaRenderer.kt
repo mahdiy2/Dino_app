@@ -1,6 +1,12 @@
 package com.dino.message.corefeature.presentation.platform
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -16,6 +22,7 @@ data class PlatformImageOptions(
     val placeholderMemoryCacheKey: String? = null,
     val enableMemoryCache: Boolean = false,
     val enableDiskCache: Boolean = false,
+    val videoFrameMillis: Long? = null,
 )
 
 class PlatformMediaRenderer(
@@ -50,4 +57,23 @@ private val NoOpPlatformMediaRenderer = PlatformMediaRenderer(
 
 val LocalPlatformMediaRenderer = staticCompositionLocalOf<PlatformMediaRenderer> {
     NoOpPlatformMediaRenderer
+}
+
+@Composable
+fun SharedPlatformImage(
+    source: String,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Fit,
+    options: PlatformImageOptions = PlatformImageOptions(),
+    placeholder: @Composable () -> Unit = {},
+) {
+    val renderer = LocalPlatformMediaRenderer.current
+    var state by remember(source) { mutableStateOf(PlatformImageLoadState.Loading) }
+    Box(modifier) {
+        renderer.image(source, contentDescription, Modifier.fillMaxSize(), contentScale, options) {
+            state = it
+        }
+        if (state != PlatformImageLoadState.Success) placeholder()
+    }
 }

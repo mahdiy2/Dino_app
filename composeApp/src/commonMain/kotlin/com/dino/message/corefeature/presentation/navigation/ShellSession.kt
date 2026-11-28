@@ -14,6 +14,8 @@ import kotlinx.serialization.Serializable
 interface ShellSession {
     suspend fun restore(): String?
     suspend fun signIn(username: String, password: String): String
+    fun featureAccessToken(): String = ""
+    suspend fun renewFeatureAccessToken(previous: String): String = ""
     suspend fun signOut()
 }
 

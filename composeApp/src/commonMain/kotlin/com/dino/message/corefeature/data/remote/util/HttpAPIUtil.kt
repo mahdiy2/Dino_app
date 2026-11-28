@@ -40,6 +40,7 @@ class HttpAPIUtil constructor(
     internal val errorMessageProvider: NetworkErrorMessageProvider = DefaultNetworkErrorMessageProvider,
     @PublishedApi
     internal val appConfig: AppConfig,
+    private val renewFeatureSession: (suspend (String) -> String)? = null,
 ) {
 
 
@@ -236,7 +237,7 @@ class HttpAPIUtil constructor(
         if (needToUpdateToken) {
             submission?.requireCurrentAccount()
             val newToken = try {
-                callRefreshTokenAPI().trim()
+                (renewFeatureSession?.invoke(sPrefManager.getToken()) ?: callRefreshTokenAPI()).trim()
             } catch (e: RefreshTokenExpiredException) {
                 submission?.requireCurrentAccount()
                 clearAuthSessionAndRedirectToLogin()
