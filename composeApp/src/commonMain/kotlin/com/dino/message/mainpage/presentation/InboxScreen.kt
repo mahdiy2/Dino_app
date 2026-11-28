@@ -1,13 +1,9 @@
 package com.dino.message.mainpage.presentation
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,6 +16,9 @@ import androidx.compose.ui.unit.dp
 import com.dino.message.corefeature.presentation.navigation.AppRoute
 import com.dino.message.corefeature.presentation.resource.asComposeString
 import com.dino.message.corefeature.presentation.viewmodel.rememberStateHolder
+import com.dino.message.mainpage.domain.model.MessageList
+import com.dino.message.mainpage.presentation.component.inboxContacts
+import com.dino.message.mainpage.presentation.component.inboxGroups
 
 @Composable
 fun InboxScreen(onBack: () -> Unit) {
@@ -41,15 +40,20 @@ fun InboxScreen(onBack: () -> Unit) {
                 Text("No contacts")
             }
         }
-        items(state.contacts, key = { "contact-${it.username}" }) { contact ->
-            ListItem(
-                headlineContent = { Text(contact.name.orEmpty().ifBlank { contact.username }) },
-                supportingContent = { Text("@${contact.username}") },
-                modifier = Modifier.fillMaxWidth().clickable {
-                    holder.open(AppRoute.Chat(contact.username, contact.name, contact.badge, contact.profileImageUrl,
-                        contact.profileImageShape, contact.profileVideoUrl))
-                },
+        inboxContacts(state.contacts.map { contact ->
+            MessageList(
+                username = contact.username,
+                displayName = contact.name.orEmpty().ifBlank { contact.username },
+                badge = contact.badge,
+                time = contact.lastMessage?.timestamp.orEmpty(),
+                newMessage = contact.hasMessage,
+                profileImageUrl = contact.profileImageUrl,
+                profileImageShape = contact.profileImageShape,
+                profileVideoUrl = contact.profileVideoUrl,
             )
+        }) { contact ->
+            holder.open(AppRoute.Chat(contact.username, contact.displayName, contact.badge, contact.profileImageUrl,
+                contact.profileImageShape, contact.profileVideoUrl))
         }
         if (state.nextPage != null) {
             item { TextButton(onClick = holder::loadMore, enabled = !state.loading) { Text("Load more") } }
@@ -60,19 +64,8 @@ fun InboxScreen(onBack: () -> Unit) {
             state.groupError?.let { Text(it.asComposeString(), color = MaterialTheme.colorScheme.error) }
             if (!state.loading && state.groupError == null && state.groups.isEmpty()) Text("No groups")
         }
-        items(state.groups, key = { "group-${it.id}" }) { group ->
-            ListItem(
-                headlineContent = { Text(group.name) },
-                supportingContent = { Text("${group.memberCount} members") },
-                trailingContent = {
-                    TextButton(onClick = { holder.open(AppRoute.GroupMembers(group.id, group.name)) }) {
-                        Text("Members")
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().clickable {
-                    holder.open(AppRoute.GroupChat(group.id, group.name, group.isPublicRoom))
-                },
-            )
+        inboxGroups(state.groups) { group ->
+            holder.open(AppRoute.GroupChat(group.id, group.name, group.isPublicRoom))
         }
     }
 }

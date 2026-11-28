@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -68,8 +67,9 @@ import com.dino.message.corefeature.presentation.ui.theme.DPSmall
 import com.dino.message.corefeature.presentation.util.backIconModifier
 import com.dino.message.corefeature.presentation.platform.LocalPlatformUiEffect
 import com.dino.message.errorfeature.presentation.screen.ErrorScreen
-import com.dino.message.mainpage.presentation.component.GroupListItem
-import com.dino.message.mainpage.presentation.component.MessageListItems
+import com.dino.message.corefeature.presentation.util.getTimeAgo
+import com.dino.message.mainpage.presentation.component.inboxContacts
+import com.dino.message.mainpage.presentation.component.inboxGroups
 import com.dino.message.mainpage.presentation.viewmodel.MainScreenViewModel
 import com.dino.message.nointernetfeature.presentation.screen.NoInternetScreen
 import com.dino.message.threadfeature.presentation.component.NowPlayingTopBarRow
@@ -287,17 +287,7 @@ fun MainScreen() {
                                             )
                                         )
                                     }
-                                    items(viewModel.groupList) { group ->
-                                        if (group.isPublicRoom) return@items
-                                        GroupListItem(
-                                            groupName = group.name,
-                                            memberCount = group.memberCount,
-                                            newMessage = group.hasUnread,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            viewModel.navigateToGroupChatScreen(group)
-                                        }
-                                    }
+                                    inboxGroups(viewModel.groupList.filterNot { it.isPublicRoom }, viewModel::navigateToGroupChatScreen)
                                     item {
                                         Text(
                                             text = stringResource(R.string.contacts),
@@ -312,24 +302,12 @@ fun MainScreen() {
                                     }
                                 }
 
-                                items(
-                                    viewModel.contactList
-                                ) {
-                                    if (it != null)
-                                        MessageListItems(
-                                            displayName = it.displayName,
-                                            badge = it.badge,
-                                            time = it.time,
-                                            newMessage = it.newMessage,
-                                            profileImageUrl = it.profileImageUrl,
-                                            profileImageShape = it.profileImageShape,
-                                            profileVideoUrl = it.profileVideoUrl,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                        ) {
-                                            viewModel.navigateToChatScreen(it.username)
-                                        }
-                                }
+                                inboxContacts(
+                                    viewModel.contactList.filterNotNull(),
+                                    formatTime = { timestamp ->
+                                        getTimeAgo(timestamp).let { if (it == "now") it else "$it ago" }
+                                    },
+                                ) { viewModel.navigateToChatScreen(it.username) }
 
                                 if (isLoadingMore) {
                                     item {
@@ -390,7 +368,7 @@ fun MainScreen() {
                                     },
                                     value = viewModel.addUserTextField.value,
                                     onValueChange = {
-                                        viewModel.addUserTextField.value = it
+                                        viewModel.updateAddUserText(it)
                                     }
                                 )
 

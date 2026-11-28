@@ -1,5 +1,6 @@
 package com.dino.message.mainpage.presentation.viewmodel
 
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import com.dino.message.corefeature.domain.model.AppStringKey
@@ -28,8 +29,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
+import com.dino.message.corefeature.domain.system.AppClock
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import com.dino.message.corefeature.presentation.navigation.AppRoute
 
 class MainScreenViewModel constructor(
@@ -44,6 +49,8 @@ class MainScreenViewModel constructor(
     private val networkStatusProvider: NetworkStatusProvider,
     private val stringResolver: StringResolver,
     private val appLogger: AppLogger,
+    private val clock: AppClock,
+    private val payloadReader: InboxSocketPayloadReader,
 ) : ScopedStateHolder(),
     HaveUIEvent by HaveUIEventImpl(uiEventBus) {
 
@@ -55,18 +62,19 @@ class MainScreenViewModel constructor(
         private const val DELTA_EVENTS_BEFORE_FULL_REFRESH = 40
     }
 
-    var isError = mutableStateOf(false)
+    private val _isError = mutableStateOf(false)
+    val isError: State<Boolean> = _isError
 
     private val _isBottomSheetVisible = MutableStateFlow(false)
     val isBottomSheetVisible = _isBottomSheetVisible.asStateFlow()
 
     private val _addUserTextField = mutableStateOf("")
-    val addUserTextField = _addUserTextField
+    val addUserTextField: State<String> = _addUserTextField
 
-    private var _contactList = mutableStateListOf<MessageList?>(null)
-    val contactList = _contactList
+    private val _contactList = mutableStateListOf<MessageList?>(null)
+    val contactList: List<MessageList?> get() = _contactList
 
-    private var _groupList = mutableStateListOf<Group>()
+    private val _groupList = mutableStateListOf<Group>()
     val groupList: List<Group> get() = _groupList
 
     private val _isRefreshing = MutableStateFlow(false)
@@ -102,7 +110,7 @@ class MainScreenViewModel constructor(
     }
 
     private fun refreshFromServer(force: Boolean = false) {
-        val now = System.currentTimeMillis()
+        val now = clock.currentTimeMillis()
         val isStale = now - lastFullRefreshAtMs >= FULL_REFRESH_STALE_MS
         val shouldRefreshContacts = force || pendingReconnectRefresh || isStale
 
@@ -167,7 +175,7 @@ class MainScreenViewModel constructor(
                     totalContacts = paginated.total
                     _hasMore.value = paginated.hasMore
                     if (isRefresh) {
-                        lastFullRefreshAtMs = System.currentTimeMillis()
+                        lastFullRefreshAtMs = clock.currentTimeMillis()
                         pendingReconnectRefresh = false
                         pendingDeltaEvents = 0
                     }
@@ -225,7 +233,7 @@ class MainScreenViewModel constructor(
         appSocketManager.registerListener(SOCKET_OWNER, "contacts_updated") { args ->
             viewModelScope.launch {
                 try {
-                    val payload = extractPayloadArg(args) as? JSONObject ?: return@launch
+                    val payload = payloadReader.read(args) ?: return@launch
                     applyContactsDelta(payload)
                 } catch (e: Exception) {
                     appLogger.error(TAG, "contacts_updated handling error", e)
@@ -236,7 +244,7 @@ class MainScreenViewModel constructor(
         appSocketManager.registerListener(SOCKET_OWNER, "new_notification") { args ->
             viewModelScope.launch {
                 try {
-                    val payload = extractPayloadArg(args) as? JSONObject ?: return@launch
+                    val payload = payloadReader.read(args) ?: return@launch
                     val groupId = payload.optInt("group_id", -1)
                     if (groupId > 0) {
                         updateGroupUnreadIndicator(groupId = groupId, hasUnread = true)
@@ -250,7 +258,7 @@ class MainScreenViewModel constructor(
         appSocketManager.registerListener(SOCKET_OWNER, "pending_group_messages") { args ->
             viewModelScope.launch {
                 try {
-                    val payload = extractPayloadArg(args) as? JSONObject ?: return@launch
+                    val payload = payloadReader.read(args) ?: return@launch
                     val groupId = payload.optInt("group_id", -1)
                     if (groupId > 0) {
                         updateGroupUnreadIndicator(groupId = groupId, hasUnread = true)
@@ -264,8 +272,8 @@ class MainScreenViewModel constructor(
         appSocketManager.registerListener(SOCKET_OWNER, "user_status") { args ->
             viewModelScope.launch {
                 try {
-                    val payload = args.firstOrNull()
-                    if (payload is org.json.JSONObject) {
+                    val payload = payloadReader.read(args)
+                    if (payload != null) {
                         val username = payload.optString("username")
                         val online = payload.optBoolean("online", false)
                         val index = _contactList.indexOfFirst { it?.username == username }
@@ -303,7 +311,7 @@ class MainScreenViewModel constructor(
         }
     }
 
-    private fun applyContactsDelta(payload: JSONObject) {
+    private fun applyContactsDelta(payload: JsonObject) {
         val contactUsername = resolveContactUsername(payload)
         if (contactUsername.isBlank()) return
 
@@ -312,7 +320,7 @@ class MainScreenViewModel constructor(
         val existingIndex = _contactList.indexOfFirst { it?.username == contactUsername }
         val existingItem = if (existingIndex >= 0) _contactList[existingIndex] else null
 
-        val hasUnread = if (payload.has("has_unread")) {
+        val hasUnread = if (payload.containsKey("has_unread")) {
             payload.optBoolean("has_unread", existingItem?.newMessage == true)
         } else {
             inferLegacyUnreadState(payload, contactUsername, existingItem)
@@ -378,7 +386,7 @@ class MainScreenViewModel constructor(
         )
     }
 
-    private fun resolveContactUsername(payload: JSONObject): String {
+    private fun resolveContactUsername(payload: JsonObject): String {
         val directContact = payload.optString("contact").trim()
         if (directContact.isNotBlank()) return directContact
 
@@ -399,7 +407,7 @@ class MainScreenViewModel constructor(
     }
 
     private fun inferLegacyUnreadState(
-        payload: JSONObject,
+        payload: JsonObject,
         contactUsername: String,
         existingItem: MessageList?,
     ): Boolean {
@@ -416,24 +424,6 @@ class MainScreenViewModel constructor(
         if (index < 0) return
         val item = _contactList[index] ?: return
         _contactList[index] = item.copy(newMessage = false)
-    }
-
-    private fun extractPayloadArg(args: Array<out Any>): Any? {
-        for (arg in args) {
-            when (arg) {
-                is JSONObject, is JSONArray -> return arg
-                is String -> {
-                    val trimmed = arg.trim()
-                    if (!trimmed.startsWith("{")) continue
-                    return try {
-                        JSONObject(trimmed)
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
-            }
-        }
-        return args.firstOrNull()
     }
 
     fun isConnected(): Boolean = networkStatusProvider.isConnected()
@@ -500,6 +490,10 @@ class MainScreenViewModel constructor(
         _addUserTextField.value = ""
     }
 
+    fun updateAddUserText(value: String) {
+        _addUserTextField.value = value
+    }
+
     fun onAddNewUserBtnClicked(platformUiEffect: PlatformUiEffect) {
         addContact(
             contact = _addUserTextField.value,
@@ -520,3 +514,13 @@ class MainScreenViewModel constructor(
         super.clear()
     }
 }
+
+
+fun interface InboxSocketPayloadReader {
+    fun read(arguments: Array<out Any>): JsonObject?
+}
+
+private fun JsonObject.optString(name: String): String = (get(name) as? JsonPrimitive)?.contentOrNull.orEmpty()
+private fun JsonObject.optInt(name: String, default: Int): Int = (get(name) as? JsonPrimitive)?.intOrNull ?: default
+private fun JsonObject.optBoolean(name: String, default: Boolean): Boolean =
+    (get(name) as? JsonPrimitive)?.booleanOrNull ?: default

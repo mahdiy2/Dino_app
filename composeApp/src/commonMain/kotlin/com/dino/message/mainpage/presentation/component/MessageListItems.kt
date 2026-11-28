@@ -22,7 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.dino.message.corefeature.presentation.ui.theme.DPMedium
 import com.dino.message.corefeature.presentation.ui.theme.DPSmall
-import com.dino.message.corefeature.presentation.util.getTimeAgo
+import com.dino.message.corefeature.presentation.util.LocalRelativeTimeFormatter
 import com.dino.message.corefeature.presentation.component.UserBadgeIcon
 import com.dino.message.profilefeature.presentation.component.ProfileAvatarMedia
 
@@ -36,6 +36,7 @@ fun MessageListItems(
     profileImageUrl: String? = null,
     profileImageShape: String? = null,
     profileVideoUrl: String? = null,
+    formatTime: ((String) -> String)? = null,
     onClick: () -> Unit
 ) {
     Box(
@@ -106,9 +107,8 @@ fun MessageListItems(
             }
 
             if (time.isNotBlank()) {
-                val relative = getTimeAgo(time)
                 Text(
-                    text = if (relative == "now") relative else "$relative ago",
+                    text = formatTime?.invoke(time) ?: LocalRelativeTimeFormatter.current(time),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

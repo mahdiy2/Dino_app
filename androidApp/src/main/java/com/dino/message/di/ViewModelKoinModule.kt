@@ -43,6 +43,10 @@ import com.dino.message.mainpage.domain.usecase.GetContactsDeltaUseCase
 import com.dino.message.mainpage.domain.usecase.GetContactsUseCase
 import com.dino.message.mainpage.domain.usecase.GetDetailedContactsUseCase
 import com.dino.message.mainpage.presentation.viewmodel.MainScreenViewModel
+import com.dino.message.mainpage.presentation.viewmodel.InboxSocketPayloadReader
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import org.json.JSONObject
 import com.dino.message.profilefeature.domain.usecase.DeleteMyAccountUseCase
 import com.dino.message.profilefeature.domain.usecase.FollowUserUseCase
 import com.dino.message.profilefeature.domain.usecase.GetAboutUsUseCase
@@ -280,7 +284,29 @@ val viewModelModule = module {
             sPrefManager = get(),
         )
     }
-    factoryOf(::MainScreenViewModel)
+    factory<InboxSocketPayloadReader> {
+        InboxSocketPayloadReader { arguments ->
+            val payload = arguments.firstOrNull { it is JSONObject || it is String && it.trimStart().startsWith("{") }
+            payload?.let { runCatching { Json.parseToJsonElement(it.toString()) as? JsonObject }.getOrNull() }
+        }
+    }
+    factory {
+        MainScreenViewModel(
+            uiEventBus = get(),
+            addContactUseCase = get(),
+            getContactsUseCase = get(),
+            getContactsDeltaUseCase = get(),
+            getDetailedContactsUseCase = get(),
+            listGroupsUseCase = get(),
+            isTrackInPlaylistUseCase = get(),
+            appSocketManager = get(),
+            networkStatusProvider = get(),
+            stringResolver = get(),
+            appLogger = get(),
+            clock = get(),
+            payloadReader = get(),
+        )
+    }
     factoryOf(::AboutUsViewModel)
     factoryOf(::BlockListViewModel)
     factoryOf(::DeletePostBottomSheetViewModel)
