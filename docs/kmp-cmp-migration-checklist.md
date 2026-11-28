@@ -134,6 +134,25 @@ and preserves native bearer authentication.
   and Chrome. Cover legacy ciphertext, attachments, reconnect, auth refresh,
   offline resend, duplicate suppression, and session cleanup.
 
+Client commit `c998567` moves messaging repository mappings, delivery
+correlation helpers, and group creation and member-management screens and
+state holders into common code. Android retains its Room data through the
+shared native adapters. Backend commit `34ffb66` adds cookie authentication
+for messaging HTTP routes, with origin checks for writes and the inbox
+consume operation. Native bearer requests retain their existing format.
+
+Both architecture checks, the Android debug build and 56 unit tests,
+nine API 37 instrumentation tests, 82 macOS desktop tests, and 75
+Chrome/Wasm tests passed. Seven backend
+browser-session tests passed. The full 208-test backend run reproduced the
+baseline's seven failures and five errors, including the socket suite's
+invalid RSA public-key fixture during setup.
+
+The open items still require shared inbox and chat screens, attachment
+composition and viewing, Linux and Chrome launcher wiring, browser socket
+authentication and persistent history and attachment staging, and live
+three-target encrypted messaging verification.
+
 ### 5. Posts, stories, and media
 
 - [ ] Port post creation and editing, story viewing and editing, audio-post
