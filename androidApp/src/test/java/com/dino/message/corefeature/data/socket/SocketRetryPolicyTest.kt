@@ -1,5 +1,7 @@
 package com.dino.message.corefeature.data.socket
 
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,6 +42,15 @@ class AndroidSocketRetryPolicyTest {
             "group:42:msg-2",
             AndroidSocketRetryPolicy.autoDedupeKey("send_group_message", payload),
         )
+    }
+
+    @Test
+    fun `shared group payloads retain the Android dedupe key`() {
+        val payload = buildJsonObject {
+            put("group_id", 42)
+            put("client_message_id", "msg-2")
+        }
+        assertEquals("group:42:msg-2", AndroidSocketRetryPolicy.autoDedupeKey("send_group_message", payload))
     }
 
     @Test

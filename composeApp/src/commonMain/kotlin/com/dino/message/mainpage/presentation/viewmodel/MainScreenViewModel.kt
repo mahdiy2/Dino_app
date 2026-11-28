@@ -9,6 +9,7 @@ import com.dino.message.corefeature.domain.network.NetworkStatusProvider
 import com.dino.message.corefeature.domain.resource.StringResolver
 import com.dino.message.corefeature.domain.socket.RealtimeSocketEvents
 import com.dino.message.corefeature.domain.socket.RealtimeSocketGateway
+import com.dino.message.corefeature.domain.socket.RealtimeSocketPayloadReader
 import com.dino.message.corefeature.presentation.platform.PlatformUiEffect
 import com.dino.message.corefeature.domain.result.Resource
 import com.dino.message.corefeature.presentation.viewmodel.HaveUIEvent
@@ -50,7 +51,7 @@ class MainScreenViewModel constructor(
     private val stringResolver: StringResolver,
     private val appLogger: AppLogger,
     private val clock: AppClock,
-    private val payloadReader: InboxSocketPayloadReader,
+    private val payloadReader: RealtimeSocketPayloadReader,
 ) : ScopedStateHolder(),
     HaveUIEvent by HaveUIEventImpl(uiEventBus) {
 
@@ -515,10 +516,6 @@ class MainScreenViewModel constructor(
     }
 }
 
-
-fun interface InboxSocketPayloadReader {
-    fun read(arguments: Array<out Any>): JsonObject?
-}
 
 private fun JsonObject.optString(name: String): String = (get(name) as? JsonPrimitive)?.contentOrNull.orEmpty()
 private fun JsonObject.optInt(name: String, default: Int): Int = (get(name) as? JsonPrimitive)?.intOrNull ?: default

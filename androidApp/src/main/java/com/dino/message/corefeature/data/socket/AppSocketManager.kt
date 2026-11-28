@@ -23,6 +23,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import org.json.JSONObject
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
+import org.json.JSONArray
 
 private typealias EmitWithRetryResult = RealtimeSocketGateway.EmitWithRetryResult
 
@@ -270,7 +273,7 @@ class AppSocketManager constructor(
         if (activeSocket == null || !activeSocket.isConnected()) {
             return false
         }
-        activeSocket.emit(event, payload)
+        activeSocket.emit(event, payload.toAndroidSocketPayload())
         return true
     }
 
@@ -286,7 +289,7 @@ class AppSocketManager constructor(
         val enqueueResult = synchronized(lock) {
             val result = outboundRetryQueue.enqueue(
                 event = event,
-                payload = payload,
+                payload = payload.toAndroidSocketPayload(),
                 dedupeKey = dedupeKey,
             )
             when (result) {
@@ -679,4 +682,11 @@ class AppSocketManager constructor(
     private fun syncOutboundQueueCountLocked() {
         _queuedOutboundCount.value = outboundRetryQueue.size
     }
+}
+
+
+private fun Any?.toAndroidSocketPayload(): Any? = when (this) {
+    is JsonObject -> JSONObject(toString())
+    is JsonArray -> JSONArray(toString())
+    else -> this
 }

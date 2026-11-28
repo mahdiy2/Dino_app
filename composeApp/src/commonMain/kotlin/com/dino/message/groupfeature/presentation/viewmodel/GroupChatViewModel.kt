@@ -3,13 +3,12 @@
 package com.dino.message.groupfeature.presentation.viewmodel
 
 import com.dino.message.chatfeature.domain.model.MessageAttachment
+import com.dino.message.chatfeature.domain.model.MessageReaction
 import com.dino.message.corefeature.data.upload.MediaSubmissionOutbox
 import com.dino.message.corefeature.data.upload.MediaSubmissionCommand
-import com.dino.message.corefeature.data.upload.toSocketAttachment
 import com.dino.message.threadfeature.domain.model.CreatePostMedia
 import com.dino.message.chatfeature.domain.model.MessageDeliveryStatus
 import com.dino.message.chatfeature.domain.util.encodeMessageReactions
-import com.dino.message.chatfeature.domain.util.parseMessageReactionsFromPayload
 import com.dino.message.corefeature.domain.upload.ReadableMediaFile
 import com.dino.message.corefeature.domain.upload.PlatformMediaReference
 import com.dino.message.corefeature.domain.upload.PlatformMediaResolver
@@ -26,6 +25,7 @@ import com.dino.message.corefeature.domain.util.LocalHistoryPaging
 import com.dino.message.corefeature.domain.result.Resource
 import com.dino.message.corefeature.domain.socket.RealtimeSocketEvents
 import com.dino.message.corefeature.domain.socket.RealtimeSocketGateway
+import com.dino.message.corefeature.domain.socket.RealtimeSocketPayloadReader
 import com.dino.message.corefeature.presentation.viewmodel.HaveUIEvent
 import com.dino.message.corefeature.presentation.viewmodel.HaveUIEventImpl
 import com.dino.message.corefeature.presentation.util.UiEventBus
@@ -52,8 +52,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import org.json.JSONArray
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -65,6 +73,7 @@ class GroupChatViewModel constructor(
     private val spref: AuthSessionStore,
     private val getGroupDetailUseCase: GetGroupDetailUseCase,
     private val mediaOutbox: MediaSubmissionOutbox,
+    private val payloadReader: RealtimeSocketPayloadReader,
     private val uploadGroupAttachmentUseCase: UploadGroupAttachmentUseCase,
     private val saveGroupMessageUseCase: SaveGroupMessageUseCase,
     private val getGroupMessagesFromDbUseCase: GetGroupMessagesFromDbUseCase,
@@ -448,7 +457,7 @@ class GroupChatViewModel constructor(
     private fun markMessageAsSent(messageId: String?) {
         if (messageId.isNullOrBlank()) return
         val updated = _messageDeliveryStatuses.value.toMutableMap()
-        updated.putIfAbsent(messageId, MessageDeliveryStatus.SENT)
+        updated.getOrPut(messageId) { MessageDeliveryStatus.SENT }
         _messageDeliveryStatuses.value = updated
     }
 
@@ -489,9 +498,9 @@ class GroupChatViewModel constructor(
 
         appSocketManager.emit(
             "get_group_delivered_messages",
-            JSONObject().apply {
+            buildJsonObject {
                 put("group_id", groupId)
-                put("message_ids", JSONArray(outgoingIds))
+                put("message_ids", JsonArray(outgoingIds.map(::JsonPrimitive)))
             }
         )
     }
@@ -510,9 +519,9 @@ class GroupChatViewModel constructor(
 
         appSocketManager.emit(
             "get_group_seen_messages",
-            JSONObject().apply {
+            buildJsonObject {
                 put("group_id", groupId)
-                put("message_ids", JSONArray(pendingIds))
+                put("message_ids", JsonArray(pendingIds.map(::JsonPrimitive)))
             }
         )
     }
@@ -527,9 +536,9 @@ class GroupChatViewModel constructor(
 
         appSocketManager.emit(
             "get_group_deleted_messages",
-            JSONObject().apply {
+            buildJsonObject {
                 put("group_id", groupId)
-                put("message_ids", JSONArray(existingIds))
+                put("message_ids", JsonArray(existingIds.map(::JsonPrimitive)))
             }
         )
     }
@@ -759,9 +768,9 @@ class GroupChatViewModel constructor(
         return mapOf(currentUsername to directKey)
     }
 
-    private fun resolveEncryptedKeys(payload: JSONObject): Map<String, String>? {
+    private fun resolveEncryptedKeys(payload: JsonObject): Map<String, String>? {
         return resolveEncryptedKeys(
-            encryptedKeys = payload.optJSONObject("encrypted_keys").toEncryptedKeysMap(),
+            encryptedKeys = payload.optJsonObject("encrypted_keys").toEncryptedKeysMap(),
             encryptedKey = payload.optString("encrypted_key", "").ifBlank { null },
         )
     }
@@ -777,19 +786,13 @@ class GroupChatViewModel constructor(
         }
     }
 
-    private fun buildRecipientKeyRecordsJson(keys: Map<String, String>): JSONArray {
-        val records = JSONArray()
-        keys.entries
-            .sortedBy { it.key }
-            .forEach { entry ->
-                records.put(
-                    JSONObject().apply {
-                        put("recipient", entry.key)
-                        put("encrypted_key", entry.value)
-                    }
-                )
-            }
-        return records
+    private fun buildRecipientKeyRecordsJson(keys: Map<String, String>): JsonArray = buildJsonArray {
+        for ((username, key) in keys.entries.sortedBy { it.key }) {
+            add(buildJsonObject {
+                put("recipient", username)
+                put("encrypted_key", key)
+            })
+        }
     }
 
     private fun connectSocket() {
@@ -804,7 +807,7 @@ class GroupChatViewModel constructor(
 
     private fun joinGroupAndRequestStatusSync() {
         if (!appSocketManager.isConnected()) return
-        appSocketManager.emit("join_group", JSONObject().apply { put("group_id", groupId) })
+        appSocketManager.emit("join_group", buildJsonObject { put("group_id", groupId) })
         requestGroupOnlineUsersFromSocket()
         requestDeliveredStatuses()
         requestSeenStatuses()
@@ -837,7 +840,7 @@ class GroupChatViewModel constructor(
             viewModelScope.launch {
                 val payload = parseSocketPayload(args) ?: return@launch
                 if (payload.optInt("group_id", -1) != groupId) return@launch
-                applyOnlineUsersSnapshot(payload.optJSONArray("online_users"))
+                applyOnlineUsersSnapshot(payload.optJsonArray("online_users"))
             }
         }
 
@@ -860,23 +863,18 @@ class GroupChatViewModel constructor(
         appSocketManager.registerListener(socketOwner, "pending_group_messages") { args ->
             viewModelScope.launch {
                 try {
-                    val raw = extractPayloadArg(args)
-                    val obj = when (raw) {
-                        is JSONObject -> raw
-                        is String -> try { JSONObject(raw) } catch (_: Exception) { null }
-                        else -> null
-                    } ?: return@launch
+                    val obj = parseSocketPayload(args) ?: return@launch
 
                     val pendingGroupId = obj.optInt("group_id", -1)
                     if (pendingGroupId != groupId) return@launch
 
-                    val messagesArr: JSONArray = obj.optJSONArray("messages") ?: return@launch
-                    appLogger.debug(TAG, "Received ${messagesArr.length()} pending group messages for group $groupId")
+                    val messagesArr: JsonArray = obj.optJsonArray("messages") ?: return@launch
+                    appLogger.debug(TAG, "Received ${messagesArr.size} pending group messages for group $groupId")
 
                     val ackedIds = withContext(Dispatchers.Default) {
                         val processedIds = mutableListOf<String>()
-                        repeat(messagesArr.length()) { index ->
-                            val item = messagesArr.optJSONObject(index) ?: return@repeat
+                        repeat(messagesArr.size) { index ->
+                            val item = messagesArr.optJsonObject(index) ?: return@repeat
                             val messageId = item.optString("message_id", "")
                             if (messageId.isBlank() || !seenMessageLock.withLock { seenMessageIds.add(messageId) }) {
                                 if (messageId.isNotBlank()) processedIds.add(messageId)
@@ -894,12 +892,10 @@ class GroupChatViewModel constructor(
                                 encryptedKeys = resolvedEncryptedKeys,
                             )
 
-                            val attachmentObj = item.optJSONObject("attachment")
+                            val attachmentObj = item.optJsonObject("attachment")
 
                             val decryptedReplyPreview = run {
-                                val encReply = if (item.has("encrypted_reply_preview") && !item.isNull("encrypted_reply_preview"))
-                                    item.optString("encrypted_reply_preview", "").ifBlank { null }
-                                else null
+                                val encReply = item.optString("encrypted_reply_preview").ifBlank { null }
                                 if (encReply != null) {
                                     decryptGroupMessage(
                                         encryptedMessage = encReply,
@@ -920,10 +916,8 @@ class GroupChatViewModel constructor(
                                 attachmentMimeType = attachmentObj?.optString("mime_type"),
                                 attachmentFileName = attachmentObj?.optString("file_name"),
                                 attachmentSizeBytes = attachmentObj?.optLong("size_bytes"),
-                                replyToMessageId = if (item.has("reply_to_message_id") && !item.isNull("reply_to_message_id"))
-                                    item.optString("reply_to_message_id", "").ifBlank { null } else null,
-                                replyToSender = if (item.has("reply_to_sender") && !item.isNull("reply_to_sender"))
-                                    item.optString("reply_to_sender", "").ifBlank { null } else null,
+                                replyToMessageId = item.optString("reply_to_message_id").ifBlank { null },
+                                replyToSender = item.optString("reply_to_sender").ifBlank { null },
                                 replyPreview = decryptedReplyPreview,
                                 reactionsJson = encodeMessageReactions(parseMessageReactionsFromPayload(item)),
                             )
@@ -946,7 +940,7 @@ class GroupChatViewModel constructor(
         appSocketManager.registerListener(socketOwner, "new_group_message") { args ->
             viewModelScope.launch {
                 try {
-                    val payload = extractPayloadArg(args) as? JSONObject ?: return@launch
+                    val payload = parseSocketPayload(args) ?: return@launch
                     val messageId = payload.optString("message_id", "")
                     if (messageId.isBlank() || !seenMessageLock.withLock { seenMessageIds.add(messageId) }) return@launch
 
@@ -964,12 +958,10 @@ class GroupChatViewModel constructor(
                             encryptedKeys = resolvedEncryptedKeys,
                         )
 
-                        val attachmentObj = payload.optJSONObject("attachment")
+                        val attachmentObj = payload.optJsonObject("attachment")
 
                         val decryptedReplyPreview = run {
-                            val encReply = if (payload.has("encrypted_reply_preview") && !payload.isNull("encrypted_reply_preview"))
-                                payload.optString("encrypted_reply_preview", "").ifBlank { null }
-                            else null
+                            val encReply = payload.optString("encrypted_reply_preview").ifBlank { null }
                             if (encReply != null) {
                                 decryptGroupMessage(
                                     encryptedMessage = encReply,
@@ -992,10 +984,8 @@ class GroupChatViewModel constructor(
                             attachmentMimeType = attachmentObj?.optString("mime_type"),
                             attachmentFileName = attachmentObj?.optString("file_name"),
                             attachmentSizeBytes = attachmentObj?.optLong("size_bytes"),
-                            replyToMessageId = if (payload.has("reply_to_message_id") && !payload.isNull("reply_to_message_id"))
-                                payload.optString("reply_to_message_id", "").ifBlank { null } else null,
-                            replyToSender = if (payload.has("reply_to_sender") && !payload.isNull("reply_to_sender"))
-                                payload.optString("reply_to_sender", "").ifBlank { null } else null,
+                            replyToMessageId = payload.optString("reply_to_message_id").ifBlank { null },
+                            replyToSender = payload.optString("reply_to_sender").ifBlank { null },
                             replyPreview = decryptedReplyPreview,
                             reactionsJson = encodeMessageReactions(parseMessageReactionsFromPayload(payload)),
                         )
@@ -1075,8 +1065,8 @@ class GroupChatViewModel constructor(
             viewModelScope.launch {
                 val payload = parseSocketPayload(args) ?: return@launch
                 if (payload.optInt("group_id", -1) != groupId) return@launch
-                val messageIds = payload.optJSONArray("message_ids") ?: return@launch
-                for (index in 0 until messageIds.length()) {
+                val messageIds = payload.optJsonArray("message_ids") ?: return@launch
+                for (index in 0 until messageIds.size) {
                     val messageId = messageIds.optString(index, "").trim()
                     if (messageId.isNotBlank()) {
                         markMessageAsDelivered(messageId)
@@ -1089,8 +1079,8 @@ class GroupChatViewModel constructor(
             viewModelScope.launch {
                 val payload = parseSocketPayload(args) ?: return@launch
                 if (payload.optInt("group_id", -1) != groupId) return@launch
-                val messageIds = payload.optJSONArray("message_ids") ?: return@launch
-                for (index in 0 until messageIds.length()) {
+                val messageIds = payload.optJsonArray("message_ids") ?: return@launch
+                for (index in 0 until messageIds.size) {
                     val messageId = messageIds.optString(index, "").trim()
                     if (messageId.isNotBlank()) {
                         markMessageAsSeen(messageId)
@@ -1131,8 +1121,8 @@ class GroupChatViewModel constructor(
             viewModelScope.launch {
                 val payload = parseSocketPayload(args) ?: return@launch
                 if (payload.optInt("group_id", -1) != groupId) return@launch
-                val messageIds = payload.optJSONArray("message_ids") ?: return@launch
-                for (index in 0 until messageIds.length()) {
+                val messageIds = payload.optJsonArray("message_ids") ?: return@launch
+                for (index in 0 until messageIds.size) {
                     val messageId = messageIds.optString(index, "").trim()
                     if (messageId.isNotBlank()) {
                         groupRepository.deleteGroupMessageByMessageId(messageId)
@@ -1233,7 +1223,7 @@ class GroupChatViewModel constructor(
             val replyTo = _replyingTo.value
 
             val json = if (isPublicRoom) {
-                JSONObject().apply {
+                buildJsonObject {
                     put("group_id", groupId)
                     put("message", trimmed)
                     put("type", "text")
@@ -1249,7 +1239,7 @@ class GroupChatViewModel constructor(
                 }
             } else {
                 val (keySession, encryptedMessage) = encryptForGroup(trimmed) ?: return@launch
-                JSONObject().apply {
+                buildJsonObject {
                     put("group_id", groupId)
                     put("message", encryptedMessage)
                     put("group_key_ref", keySession.keyRef)
@@ -1332,9 +1322,12 @@ class GroupChatViewModel constructor(
                     is Resource.Loading -> _isUploading.value = true
                     is Resource.Success -> {
                         if (!queued) {
-                            prepared.put("attachment", res.data.toSocketAttachment())
-                            prepared.put("client_message_id", clientMessageId)
-                            emitGroupMessageWithRetry(prepared, clientMessageId)
+                            val payload = buildJsonObject {
+                                prepared.forEach { (key, value) -> put(key, value) }
+                                put("attachment", res.data.toJson())
+                                put("client_message_id", clientMessageId)
+                            }
+                            emitGroupMessageWithRetry(payload, clientMessageId)
                             if (_replyingTo.value == replyTo) clearReply()
                         }
                     }
@@ -1350,34 +1343,33 @@ class GroupChatViewModel constructor(
         }
     }
 
-    private suspend fun prepareGroupAttachmentMessage(mediaType: String, replyTo: GroupMessageEntity?): JSONObject? {
-        val prepared = JSONObject().apply {
+    private suspend fun prepareGroupAttachmentMessage(mediaType: String, replyTo: GroupMessageEntity?): JsonObject? {
+        val preview = replyTo?.content?.take(100)?.takeIf { it.isNotBlank() }
+        val encryption = if (isPublicRoom) null else encryptForGroup("") ?: return null
+        return buildJsonObject {
             put("group_id", groupId)
             put("type", mediaType)
             if (replyTo != null) {
                 put("reply_to_message_id", replyTo.messageId)
                 put("reply_to_sender", replyTo.sender)
             }
-        }
-        val preview = replyTo?.content?.take(100)?.takeIf { it.isNotBlank() }
-        if (isPublicRoom) {
-            prepared.put("message", "")
-            if (preview != null) prepared.put("encrypted_reply_preview", preview)
-            return prepared
-        }
-        val (keySession, encryptedMessage) = encryptForGroup("") ?: return null
-        return prepared.apply {
-            put("message", encryptedMessage)
-            put("group_key_ref", keySession.keyRef)
-            put("recipient_key_records", buildRecipientKeyRecordsJson(keySession.encryptedKeys))
-            if (preview != null) {
-                put("encrypted_reply_preview", messageCrypto.encryptWithAesKey(preview, keySession.rawAesKey))
+            if (encryption == null) {
+                put("message", "")
+                preview?.let { put("encrypted_reply_preview", it) }
+            } else {
+                val (keySession, encryptedMessage) = encryption
+                put("message", encryptedMessage)
+                put("group_key_ref", keySession.keyRef)
+                put("recipient_key_records", buildRecipientKeyRecordsJson(keySession.encryptedKeys))
+                preview?.let {
+                    put("encrypted_reply_preview", messageCrypto.encryptWithAesKey(it, keySession.rawAesKey))
+                }
             }
         }
     }
 
     private fun emitGroupMessageWithRetry(
-        payload: JSONObject,
+        payload: JsonObject,
         clientMessageId: String,
     ) {
         when (
@@ -1471,7 +1463,7 @@ class GroupChatViewModel constructor(
 
         val emitted = appSocketManager.emit(
             "delete_group_message_for_me",
-            JSONObject().apply {
+            buildJsonObject {
                 put("group_id", groupId)
                 put("message_id", message.messageId)
             }
@@ -1485,7 +1477,7 @@ class GroupChatViewModel constructor(
         deleteGroupMessageLocally(message)
         val emitted = appSocketManager.emit(
             event = "delete_group_message",
-            payload = JSONObject().apply {
+            payload = buildJsonObject {
                 put("group_id", groupId)
                 put("message_id", message.messageId)
             },
@@ -1500,7 +1492,7 @@ class GroupChatViewModel constructor(
         if (messageId.isBlank()) return@launch
         val emitted = appSocketManager.emit(
             "react_to_message",
-            JSONObject().apply {
+            buildJsonObject {
                 put("message_id", messageId)
                 put("emoji", emoji)
             }
@@ -1595,9 +1587,9 @@ class GroupChatViewModel constructor(
             appLogger.debug(TAG, "Skipping group ack for inactive group $groupId")
             return
         }
-        val payload = JSONObject().apply {
+        val payload = buildJsonObject {
             put("group_id", groupId)
-            put("message_ids", JSONArray(messageIds))
+            put("message_ids", JsonArray(messageIds.map(::JsonPrimitive)))
         }
         appSocketManager.emit("ack_group_messages", payload)
         appLogger.debug(TAG, "Sent group ack for ${messageIds.size} message(s)")
@@ -1609,9 +1601,9 @@ class GroupChatViewModel constructor(
             appLogger.debug(TAG, "Skipping group read for inactive group $groupId")
             return
         }
-        val payload = JSONObject().apply {
+        val payload = buildJsonObject {
             put("group_id", groupId)
-            put("message_ids", JSONArray(messageIds))
+            put("message_ids", JsonArray(messageIds.map(::JsonPrimitive)))
         }
         appSocketManager.emit("mark_read_group_messages", payload)
         appLogger.debug(TAG, "Sent group read for ${messageIds.size} message(s)")
@@ -1636,23 +1628,23 @@ class GroupChatViewModel constructor(
         if (!appSocketManager.isConnected()) return
         appSocketManager.emit(
             "get_group_online_users",
-            JSONObject().apply { put("group_id", groupId) }
+            buildJsonObject { put("group_id", groupId) }
         )
     }
 
-    private fun applyOnlineUsersSnapshot(onlineUsersArray: JSONArray?) {
+    private fun applyOnlineUsersSnapshot(onlineUsersArray: JsonArray?) {
         if (onlineUsersArray == null) return
         val parsedUsers = buildList {
-            for (index in 0 until onlineUsersArray.length()) {
-                val userJson = onlineUsersArray.optJSONObject(index) ?: continue
+            for (index in 0 until onlineUsersArray.size) {
+                val userJson = onlineUsersArray.optJsonObject(index) ?: continue
                 parseOnlineUser(userJson)?.let { add(it) }
             }
         }
         _onlineGroupUsers.value = normalizeOnlineUsers(parsedUsers)
     }
 
-    private fun applyOnlinePresenceDelta(payload: JSONObject) {
-        val userJson = payload.optJSONObject("user")
+    private fun applyOnlinePresenceDelta(payload: JsonObject) {
+        val userJson = payload.optJsonObject("user")
         val online = payload.optBoolean("online", false)
         val normalizedUsername = userJson
             ?.optString("username", "")
@@ -1671,7 +1663,7 @@ class GroupChatViewModel constructor(
         _onlineGroupUsers.value = normalizeOnlineUsers(updated.values)
     }
 
-    private fun parseOnlineUser(userJson: JSONObject?): GroupOnlineUser? {
+    private fun parseOnlineUser(userJson: JsonObject?): GroupOnlineUser? {
         if (userJson == null) return null
         val username = userJson.optString("username", "").trim()
         if (username.isBlank()) return null
@@ -1726,7 +1718,7 @@ class GroupChatViewModel constructor(
         if (!appSocketManager.isConnected()) return
         appSocketManager.emit(
             "group_typing",
-            JSONObject().apply {
+            buildJsonObject {
                 put("group_id", groupId)
                 put("is_typing", isTyping)
             }
@@ -1754,9 +1746,9 @@ class GroupChatViewModel constructor(
         }
     }
 
-    private fun handleIncomingGroupTyping(payload: JSONObject) {
+    private fun handleIncomingGroupTyping(payload: JsonObject) {
         val isTyping = payload.optBoolean("is_typing", false)
-        val userJson = payload.optJSONObject("user")
+        val userJson = payload.optJsonObject("user")
         val username = userJson
             ?.optString("username", "")
             ?.trim()
@@ -1800,7 +1792,7 @@ class GroupChatViewModel constructor(
         if (appSocketManager.isConnected()) {
             appSocketManager.emit(
                 "leave_group",
-                JSONObject().apply { put("group_id", groupId) }
+                buildJsonObject { put("group_id", groupId) }
             )
         }
         appSocketManager.unregisterOwner(socketOwner)
@@ -1854,55 +1846,20 @@ class GroupChatViewModel constructor(
         }
     }
 
-    private fun extractPayloadArg(args: Array<out Any>): Any? {
-        for (arg in args) {
-            if (arg is JSONObject || arg is org.json.JSONArray) return arg
-            if (arg is String && arg.startsWith("{")) return try { JSONObject(arg) } catch (_: Exception) { arg }
-        }
-        return args.firstOrNull()
-    }
+    private fun parseSocketPayload(args: Array<out Any>): JsonObject? = payloadReader.read(args)
 
-    private fun parseSocketPayload(args: Array<out Any>): JSONObject? {
-        val raw = extractPayloadArg(args) ?: return null
-        return when (raw) {
-            is JSONObject -> raw
-            is String -> runCatching { JSONObject(raw) }.getOrNull()
-            is Map<*, *> -> mapToJsonObject(raw)
-            else -> null
-        }
-    }
-
-    private fun mapToJsonObject(raw: Map<*, *>): JSONObject {
-        val json = JSONObject()
-        raw.forEach { (key, value) ->
-            val safeKey = key as? String ?: return@forEach
-            json.put(safeKey, convertToJsonCompatibleValue(value))
-        }
-        return json
-    }
-
-    private fun convertToJsonCompatibleValue(value: Any?): Any? {
-        return when (value) {
-            null -> JSONObject.NULL
-            is Map<*, *> -> mapToJsonObject(value)
-            is Iterable<*> -> JSONArray(value.map { convertToJsonCompatibleValue(it) })
-            is Array<*> -> JSONArray(value.map { convertToJsonCompatibleValue(it) })
-            else -> value
-        }
-    }
-
-    private fun payloadGroupIdsContainsCurrentGroup(payload: JSONObject): Boolean {
-        val groupIds = payload.optJSONArray("group_ids") ?: return false
-        for (index in 0 until groupIds.length()) {
+    private fun payloadGroupIdsContainsCurrentGroup(payload: JsonObject): Boolean {
+        val groupIds = payload.optJsonArray("group_ids") ?: return false
+        for (index in 0 until groupIds.size) {
             if (groupIds.optInt(index, -1) == groupId) return true
         }
         return false
     }
 
-    private fun JSONObject?.toEncryptedKeysMap(): Map<String, String>? {
+    private fun JsonObject?.toEncryptedKeysMap(): Map<String, String>? {
         if (this == null) return null
         val mapped = mutableMapOf<String, String>()
-        val keysIterator = keys()
+        val keysIterator = keys.iterator()
         while (keysIterator.hasNext()) {
             val username = keysIterator.next()
             val encryptedKey = optString(username, "")
@@ -1925,4 +1882,37 @@ class GroupChatViewModel constructor(
         disconnectSocket()
         super.clear()
     }
+}
+
+
+private fun JsonObject.optString(key: String, default: String = ""): String =
+    (get(key) as? JsonPrimitive)?.contentOrNull ?: default
+
+private fun JsonObject.optInt(key: String, default: Int): Int = (get(key) as? JsonPrimitive)?.intOrNull ?: default
+private fun JsonObject.optLong(key: String): Long = (get(key) as? JsonPrimitive)?.longOrNull ?: 0L
+private fun JsonObject.optBoolean(key: String, default: Boolean): Boolean =
+    optString(key).lowercase().toBooleanStrictOrNull() ?: default
+
+private fun JsonObject.optJsonObject(key: String): JsonObject? = get(key) as? JsonObject
+private fun JsonObject.optJsonArray(key: String): JsonArray? = get(key) as? JsonArray
+private fun JsonArray.optJsonObject(index: Int): JsonObject? = getOrNull(index) as? JsonObject
+private fun JsonArray.optInt(index: Int, default: Int): Int = (getOrNull(index) as? JsonPrimitive)?.intOrNull ?: default
+private fun JsonArray.optString(index: Int, default: String = ""): String =
+    (getOrNull(index) as? JsonPrimitive)?.contentOrNull ?: default
+
+private fun parseMessageReactionsFromPayload(payload: JsonObject): List<MessageReaction> =
+    payload.optJsonArray("reactions").orEmpty().mapNotNull { entry ->
+        val reaction = entry as? JsonObject ?: return@mapNotNull null
+        val username = reaction.optString("username").trim()
+        val emoji = reaction.optString("emoji").trim()
+        if (username.isBlank() || emoji.isBlank()) return@mapNotNull null
+        MessageReaction(username, emoji, reaction.optString("updated_at").ifBlank { null })
+    }
+
+private fun MessageAttachment.toJson(): JsonObject = buildJsonObject {
+    put("type", type)
+    url?.let { put("url", it) }
+    mimeType?.let { put("mime_type", it) }
+    fileName?.let { put("file_name", it) }
+    sizeBytes?.let { put("size_bytes", it) }
 }

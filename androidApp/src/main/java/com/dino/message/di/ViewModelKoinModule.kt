@@ -43,7 +43,7 @@ import com.dino.message.mainpage.domain.usecase.GetContactsDeltaUseCase
 import com.dino.message.mainpage.domain.usecase.GetContactsUseCase
 import com.dino.message.mainpage.domain.usecase.GetDetailedContactsUseCase
 import com.dino.message.mainpage.presentation.viewmodel.MainScreenViewModel
-import com.dino.message.mainpage.presentation.viewmodel.InboxSocketPayloadReader
+import com.dino.message.corefeature.domain.socket.RealtimeSocketPayloadReader
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.json.JSONObject
@@ -250,6 +250,7 @@ val viewModelModule = module {
     factory { (groupId: Int, groupName: String?, isPublicRoom: Boolean) ->
         GroupChatViewModel(
             mediaOutbox = get(),
+            payloadReader = get(),
             uiEventBus = get(),
             spref = get(),
             getGroupDetailUseCase = get(),
@@ -284,10 +285,16 @@ val viewModelModule = module {
             sPrefManager = get(),
         )
     }
-    factory<InboxSocketPayloadReader> {
-        InboxSocketPayloadReader { arguments ->
-            val payload = arguments.firstOrNull { it is JSONObject || it is String && it.trimStart().startsWith("{") }
-            payload?.let { runCatching { Json.parseToJsonElement(it.toString()) as? JsonObject }.getOrNull() }
+    factory<RealtimeSocketPayloadReader> {
+        RealtimeSocketPayloadReader { arguments ->
+            arguments.firstNotNullOfOrNull { argument ->
+                when (argument) {
+                    is JsonObject -> argument
+                    is JSONObject, is String -> runCatching { Json.parseToJsonElement(argument.toString()) as? JsonObject }.getOrNull()
+                    is Map<*, *> -> runCatching { Json.parseToJsonElement(JSONObject(argument).toString()) as? JsonObject }.getOrNull()
+                    else -> null
+                }
+            }
         }
     }
     factory {
