@@ -1,6 +1,5 @@
 package com.dino.message.corefeature.data.upload
 
-import com.dino.message.threadfeature.domain.model.CreatePostMedia
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -40,7 +39,3 @@ sealed interface MediaSubmissionCommand {
 
 @Serializable
 data class StoredMediaSubmission(val command: MediaSubmissionCommand, val files: List<StagedMedia>)
-
-internal fun stagedMetadata(media: CreatePostMedia, bytes: Long) = StagedMedia(
-    media.fileName, media.mimeType, bytes, media.file.metadata?.durationMs, media.trackTitle, media.trackArtist,
-)

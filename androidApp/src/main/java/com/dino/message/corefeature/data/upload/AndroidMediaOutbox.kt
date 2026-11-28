@@ -54,7 +54,7 @@ class AndroidMediaOutbox(
     private val work: MediaSubmissionWorkScheduler,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-) {
+) : MediaSubmissionOutbox {
     private val staging = Mutex()
 
     fun restore() {
@@ -78,13 +78,13 @@ class AndroidMediaOutbox(
         }
     }
 
-    fun <T> submit(
+    override fun <T> submit(
         command: MediaSubmissionCommand,
         media: List<CreatePostMedia>,
         serializer: KSerializer<T>,
-        operationId: String = UUID.randomUUID().toString(),
-        onQueued: (String) -> Unit = {},
-        legacy: (() -> Flow<Resource<T>>)? = null,
+        operationId: String,
+        onQueued: (String) -> Unit,
+        legacy: (() -> Flow<Resource<T>>)?,
     ): Flow<Resource<T>> = flow {
         if (legacy != null && withTimeoutOrNull(1_500) { replayCapability() } == false) {
             emitAll(legacy())

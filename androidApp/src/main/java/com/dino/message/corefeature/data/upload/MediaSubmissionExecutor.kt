@@ -34,10 +34,13 @@ class ApiMediaSubmissionExecutor(
                 removeProfileImage = command.removeImage,
                 removeProfileVideo = command.removeVideo,
             ))
-            is MediaSubmissionCommand.Post -> if (command.postId == null) {
-                encode(thread.createPost(command.text, media, command.followersOnly ?: false, command.quotedPostId))
-            } else {
-                encode(thread.editPost(command.postId, command.text, media, command.keepMediaIds, command.followersOnly))
+            is MediaSubmissionCommand.Post -> {
+                val postId = command.postId
+                if (postId == null) {
+                    encode(thread.createPost(command.text, media, command.followersOnly ?: false, command.quotedPostId))
+                } else {
+                    encode(thread.editPost(postId, command.text, media, command.keepMediaIds, command.followersOnly))
+                }
             }
             is MediaSubmissionCommand.Story -> encode(thread.uploadStory(media.single(), command.mentions))
         }

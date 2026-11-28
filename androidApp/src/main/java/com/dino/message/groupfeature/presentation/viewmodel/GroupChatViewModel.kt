@@ -1,7 +1,9 @@
+@file:OptIn(kotlin.time.ExperimentalTime::class, kotlin.uuid.ExperimentalUuidApi::class)
+
 package com.dino.message.groupfeature.presentation.viewmodel
 
 import com.dino.message.chatfeature.domain.model.MessageAttachment
-import com.dino.message.corefeature.data.upload.AndroidMediaOutbox
+import com.dino.message.corefeature.data.upload.MediaSubmissionOutbox
 import com.dino.message.corefeature.data.upload.MediaSubmissionCommand
 import com.dino.message.corefeature.data.upload.toSocketAttachment
 import com.dino.message.threadfeature.domain.model.CreatePostMedia
@@ -52,17 +54,17 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.json.JSONArray
-import java.time.Duration
-import java.time.Instant
-import java.util.Collections
-import java.util.UUID
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
 import com.dino.message.corefeature.presentation.navigation.AppRoute
 
 class GroupChatViewModel constructor(
     uiEventBus: UiEventBus,
     private val spref: AuthSessionStore,
     private val getGroupDetailUseCase: GetGroupDetailUseCase,
-    private val mediaOutbox: AndroidMediaOutbox,
+    private val mediaOutbox: MediaSubmissionOutbox,
     private val uploadGroupAttachmentUseCase: UploadGroupAttachmentUseCase,
     private val saveGroupMessageUseCase: SaveGroupMessageUseCase,
     private val getGroupMessagesFromDbUseCase: GetGroupMessagesFromDbUseCase,
@@ -89,7 +91,7 @@ class GroupChatViewModel constructor(
         private const val TAG = "GroupChatVM"
         private const val HISTORY_PAGE_SIZE = 50
         private const val LOCAL_DB_PAGE_SIZE = 100
-        private val HISTORY_STALE_AFTER: Duration = Duration.ofMinutes(2)
+        private val HISTORY_STALE_AFTER = 2.minutes
         private const val GROUP_DECRYPTION_FALLBACK = "Could not decrypt this message"
     }
 
@@ -178,7 +180,8 @@ class GroupChatViewModel constructor(
     private var mainThreadStallReported = false
 
     private val socketOwner = "GroupChatViewModel-$groupId"
-    private val seenMessageIds = Collections.synchronizedSet(mutableSetOf<String>())
+    private val seenMessageIds = mutableSetOf<String>()
+    private val seenMessageLock = Mutex()
     private val messagesMutex = Mutex()
     private val historyMutex = Mutex()
     private var groupHistoryCursorInitialized = false
@@ -276,7 +279,7 @@ class GroupChatViewModel constructor(
                         mapHistoryMessageToEntity(historyMessage)
                     }
                 }
-                seenMessageIds.addAll(mappedMessages.map { it.messageId })
+                seenMessageLock.withLock { seenMessageIds.addAll(mappedMessages.map { it.messageId }) }
                 if (mappedMessages.isNotEmpty()) {
                     groupRepository.upsertGroupMessagesByMessageId(mappedMessages)
                 }
@@ -309,7 +312,7 @@ class GroupChatViewModel constructor(
     private fun shouldRefreshLatestHistory(localMessages: List<GroupMessageEntity>): Boolean {
         val newestTimestamp = newestTimestampFromMessages(localMessages) ?: return true
         val newestInstant = runCatching { Instant.parse(newestTimestamp) }.getOrNull() ?: return true
-        val age = Duration.between(newestInstant, Instant.now())
+        val age = Clock.System.now() - newestInstant
         return age > HISTORY_STALE_AFTER
     }
 
@@ -362,8 +365,8 @@ class GroupChatViewModel constructor(
         return true
     }
 
-    private fun onGroupMessagesLoaded(dbMessages: List<GroupMessageEntity>) {
-        seenMessageIds.addAll(dbMessages.map { it.messageId })
+    private suspend fun onGroupMessagesLoaded(dbMessages: List<GroupMessageEntity>) {
+        seenMessageLock.withLock { seenMessageIds.addAll(dbMessages.map { it.messageId }) }
         syncOutgoingStatuses(dbMessages)
         requestDeliveredStatuses(dbMessages)
         requestSeenStatuses(dbMessages)
@@ -669,7 +672,7 @@ class GroupChatViewModel constructor(
         return try {
             val seeded = messageCrypto.encryptGroupMessage("", memberPublicKeys)
             GroupKeySession(
-                keyRef = UUID.randomUUID().toString(),
+                keyRef = Uuid.random().toString(),
                 memberFingerprint = fingerprint,
                 rawAesKey = seeded.rawAesKey.copyOf(),
                 encryptedKeys = seeded.encryptedKeys.toMap(),
@@ -731,7 +734,7 @@ class GroupChatViewModel constructor(
                 privateKey = messageCrypto.decodePrivateKey(privateKeyStr),
             )
         } catch (e: Exception) {
-            val signature = "${e::class.java.name}:${e.message.orEmpty()}"
+            val signature = "${e::class.simpleName}:${e.message.orEmpty()}"
             if (lastGroupDecryptFailureSignature != signature) {
                 appLogger.error(TAG, "Failed to decrypt group message", e)
                 lastGroupDecryptFailureSignature = signature
@@ -875,7 +878,7 @@ class GroupChatViewModel constructor(
                         repeat(messagesArr.length()) { index ->
                             val item = messagesArr.optJSONObject(index) ?: return@repeat
                             val messageId = item.optString("message_id", "")
-                            if (messageId.isBlank() || !seenMessageIds.add(messageId)) {
+                            if (messageId.isBlank() || !seenMessageLock.withLock { seenMessageIds.add(messageId) }) {
                                 if (messageId.isNotBlank()) processedIds.add(messageId)
                                 return@repeat
                             }
@@ -945,7 +948,7 @@ class GroupChatViewModel constructor(
                 try {
                     val payload = extractPayloadArg(args) as? JSONObject ?: return@launch
                     val messageId = payload.optString("message_id", "")
-                    if (messageId.isBlank() || !seenMessageIds.add(messageId)) return@launch
+                    if (messageId.isBlank() || !seenMessageLock.withLock { seenMessageIds.add(messageId) }) return@launch
 
                     val sender = payload.optString("from", "")
 
@@ -1226,7 +1229,7 @@ class GroupChatViewModel constructor(
         if (trimmed.isBlank()) return
 
         viewModelScope.launch {
-            val clientMessageId = UUID.randomUUID().toString()
+            val clientMessageId = Uuid.random().toString()
             val replyTo = _replyingTo.value
 
             val json = if (isPublicRoom) {
@@ -1310,7 +1313,7 @@ class GroupChatViewModel constructor(
         val uploadFile = resolveFile()
         try {
             stopTypingNow()
-            val clientMessageId = UUID.randomUUID().toString()
+            val clientMessageId = Uuid.random().toString()
             val replyTo = _replyingTo.value
             val prepared = prepareGroupAttachmentMessage(mediaType, replyTo) ?: return
             var queued = false

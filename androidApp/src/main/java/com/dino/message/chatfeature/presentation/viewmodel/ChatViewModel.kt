@@ -1,7 +1,9 @@
+@file:OptIn(kotlin.time.ExperimentalTime::class, kotlin.uuid.ExperimentalUuidApi::class)
+
 package com.dino.message.chatfeature.presentation.viewmodel
 
 import com.dino.message.chatfeature.domain.model.MessageAttachment
-import com.dino.message.corefeature.data.upload.AndroidMediaOutbox
+import com.dino.message.corefeature.data.upload.MediaSubmissionOutbox
 import com.dino.message.corefeature.data.upload.MediaSubmissionCommand
 import com.dino.message.corefeature.data.upload.toSocketAttachment
 import com.dino.message.threadfeature.domain.model.CreatePostMedia
@@ -47,12 +49,14 @@ import com.dino.message.chatfeature.domain.audio.MessageSoundPlayer
 import com.dino.message.chatfeature.domain.model.PrivateHistoryMessage
 import com.dino.message.chatfeature.presentation.component.PlatformAudioRecorder
 import com.dino.message.chatfeature.presentation.component.PlatformAudioRecorderFactory
-import java.util.UUID
-import java.time.Duration
-import java.time.Instant
-import java.time.format.DateTimeParseException
-import java.net.URI
-import kotlin.math.abs
+import kotlin.uuid.Uuid
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlin.time.Duration.Companion.milliseconds
+import io.ktor.http.Url
+import io.ktor.http.encodedPath
+import io.ktor.http.decodeURLPart
 import com.dino.message.chatfeature.domain.util.MessageDeduplicator
 import com.dino.message.chatfeature.domain.util.decodeMessageReactions
 import com.dino.message.chatfeature.domain.util.encodeMessageReactions
@@ -68,7 +72,7 @@ class ChatViewModel constructor(
     private val getMessageFromDBUseCase: GetMessageFromDBUseCase,
     private val saveMessageInDbUseCase: SaveMessageInDbUseCase,
     private val clearMessageFromDBUseCase: ClearMessageFromDBUseCase,
-    private val mediaOutbox: AndroidMediaOutbox,
+    private val mediaOutbox: MediaSubmissionOutbox,
     private val uploadAttachmentUseCase: UploadAttachmentUseCase,
     private val followUserUseCase: FollowUserUseCase,
     private val chatRepository: ChatRepository,
@@ -91,7 +95,7 @@ class ChatViewModel constructor(
         private const val TAG = "ChatViewModel"
         private const val HISTORY_PAGE_SIZE = 50
         private const val LOCAL_DB_PAGE_SIZE = 100
-        private val HISTORY_STALE_AFTER: Duration = Duration.ofMinutes(2)
+        private val HISTORY_STALE_AFTER = 2.minutes
         private const val PRIVATE_DECRYPTION_FALLBACK = "Could not decrypt this message"
         private const val SENT_MESSAGE_PLACEHOLDER = "Sent message"
     }
@@ -183,7 +187,8 @@ class ChatViewModel constructor(
     private val pendingSentMessageOrder = ArrayDeque<String>()
     private val pendingVisibleMessagesByClientId = linkedMapOf<String, MessageEntity>()
     private var latestDbMessages: List<MessageEntity> = emptyList()
-    private var lastPendingMessageTimestamp: Instant = Instant.EPOCH
+    private val epoch = Instant.fromEpochSeconds(0)
+    private var lastPendingMessageTimestamp: Instant = epoch
 
     private val messagesMutex = Mutex()
     private val historyMutex = Mutex()
@@ -330,7 +335,7 @@ class ChatViewModel constructor(
         clearMessageFromDBUseCase.execute(chatId).collect {
             latestDbMessages = emptyList()
             pendingVisibleMessagesByClientId.clear()
-            lastPendingMessageTimestamp = Instant.EPOCH
+            lastPendingMessageTimestamp = epoch
             _messageDeliveryStatuses.value = emptyMap()
             _messages.value = emptyList()
             privateHistoryCursorInitialized = false
@@ -426,7 +431,7 @@ class ChatViewModel constructor(
     private fun shouldRefreshLatestHistory(localMessages: List<MessageEntity>): Boolean {
         val newestTimestamp = newestTimestampFromMessages(localMessages) ?: return true
         val newestInstant = runCatching { Instant.parse(newestTimestamp) }.getOrNull() ?: return true
-        val age = Duration.between(newestInstant, Instant.now())
+        val age = Clock.System.now() - newestInstant
         return age > HISTORY_STALE_AFTER
     }
 
@@ -1880,7 +1885,7 @@ class ChatViewModel constructor(
         pushSocketDebugLog("Requested status for $chatId")
     }
 
-    private fun generateClientMessageId(): String = UUID.randomUUID().toString()
+    private fun generateClientMessageId(): String = Uuid.random().toString()
 
     private suspend fun encryptForCurrentUser(plainText: String): SenderEncryptedPayload? {
         if (plainText.isBlank()) return null
@@ -1949,11 +1954,11 @@ class ChatViewModel constructor(
     }
 
     private fun parseMessageTimestamp(value: String): Instant {
-        if (value.isBlank()) return Instant.EPOCH
+        if (value.isBlank()) return epoch
         return try {
             Instant.parse(value)
-        } catch (_: DateTimeParseException) {
-            Instant.EPOCH
+        } catch (_: IllegalArgumentException) {
+            epoch
         }
     }
 
@@ -1963,16 +1968,16 @@ class ChatViewModel constructor(
                 pendingVisibleMessagesByClientId.values.asSequence().map { parseMessageTimestamp(it.timestamp) }
             )
             .maxOrNull()
-            ?: Instant.EPOCH
+            ?: epoch
 
-        val now = Instant.now()
-        var candidate = if (latestKnownInstant.isAfter(now)) {
-            latestKnownInstant.plusMillis(1)
+        val now = Clock.System.now()
+        var candidate = if (latestKnownInstant > now) {
+            latestKnownInstant + 1.milliseconds
         } else {
             now
         }
-        if (!candidate.isAfter(lastPendingMessageTimestamp)) {
-            candidate = lastPendingMessageTimestamp.plusMillis(1)
+        if (candidate <= lastPendingMessageTimestamp) {
+            candidate = lastPendingMessageTimestamp + 1.milliseconds
         }
         lastPendingMessageTimestamp = candidate
         return candidate
@@ -2007,8 +2012,8 @@ class ChatViewModel constructor(
     }
 
     private fun timestampsAreClose(first: Instant, second: Instant): Boolean {
-        if (first == Instant.EPOCH || second == Instant.EPOCH) return false
-        return abs(Duration.between(first, second).seconds) <= 180
+        if (first == epoch || second == epoch) return false
+        return (second - first).absoluteValue.inWholeSeconds <= 180
     }
 
     private fun resolvePendingVisibleMessagesFromDb(dbMessages: List<MessageEntity>) {
@@ -2157,10 +2162,8 @@ class ChatViewModel constructor(
             ?: return null
 
         return runCatching {
-            URI(storyLink)
-                .path
-                ?.split('/')
-                .orEmpty()
+            Url(storyLink).encodedPath.decodeURLPart()
+                .split('/')
                 .filter { it.isNotBlank() }
                 .lastOrNull()
                 ?.toLongOrNull()

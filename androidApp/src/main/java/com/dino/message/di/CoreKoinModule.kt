@@ -2,6 +2,7 @@ package com.dino.message.di
 
 import androidx.room.Room
 import com.dino.message.corefeature.data.upload.AndroidMediaOutbox
+import com.dino.message.corefeature.data.upload.MediaSubmissionOutbox
 import com.dino.message.corefeature.data.upload.ApiMediaSubmissionExecutor
 import com.dino.message.corefeature.data.upload.UploadedAttachmentTransport
 import com.dino.message.corefeature.data.upload.WorkManagerMediaSubmissionScheduler
@@ -239,6 +240,7 @@ val coreModule = module {
             work = WorkManagerMediaSubmissionScheduler(androidContext()),
         )
     }
+    single<MediaSubmissionOutbox> { get<AndroidMediaOutbox>() }
     single { AppLifecycleBackgroundTaskScheduler(androidContext()) }
     single<BackgroundTaskScheduler> { get<AppLifecycleBackgroundTaskScheduler>() }
     single<BackgroundTaskRegistry> { get<AppLifecycleBackgroundTaskScheduler>() }
