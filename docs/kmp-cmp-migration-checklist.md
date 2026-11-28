@@ -102,8 +102,8 @@ and preserves native bearer authentication.
   tests with notification permission granted. The Android launcher exercised
   the live feed, post details, search, reporting, blocking, activity reply
   and follow-back, post navigation from activity, and owner deletion.
-- The desktop JVM suite passed 82 tests on macOS. The desktop launcher
-  also ran on Debian 13 ARM64 under Xvfb with native Linux runtime libraries.
+- The desktop JVM suite passed 82 tests each on macOS and Debian 13 ARM64.
+  The native Linux Gradle launcher opened the app under Xvfb.
   Against the disposable backend it loaded the feed and search, saved a
   profile edit, and displayed a reply from the Chrome account in activity.
 - Chrome 158 passed 75 Wasm tests. The launcher exercised sign-in, session
