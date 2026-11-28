@@ -3,7 +3,8 @@ package com.dino.message.chatfeature.presentation.component
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -17,6 +18,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import com.dino.message.chatfeature.domain.model.MessageDeliveryStatus
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
@@ -31,6 +34,7 @@ import com.dino.message.corefeature.presentation.viewmodel.rememberStateHolder
 internal fun ConversationHistoryScreen(
     route: AppRoute.Screen,
     title: String,
+    username: String,
     privateKey: String?,
     publicKey: String?,
     picker: UploadMediaPicker,
@@ -46,7 +50,18 @@ internal fun ConversationHistoryScreen(
     LaunchedEffect(holder) { holder.observeMessages(route) }
     LaunchedEffect(holder) { holder.messageChanges.collect { holder.refreshFromRealtime(privateKey) } }
 
-    LazyColumn(Modifier.fillMaxSize().padding(16.dp)) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(holder, state.connected, privateKey != null) {
+        if (!state.connected) return@LaunchedEffect
+        snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.mapNotNull {
+                (it.key as? String)?.takeIf { key -> key.startsWith("message:") }?.removePrefix("message:")
+            }.toSet()
+        }.collect { ids ->
+            holder.synchronizeReceipts(ids, privateKey != null || (route as? AppRoute.GroupChat)?.isPublicRoom == true)
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp), state = listState) {
         item {
             TextButton(onClick = onBack) { Text("Back") }
             Text(title, style = MaterialTheme.typography.headlineMedium)
@@ -62,9 +77,17 @@ internal fun ConversationHistoryScreen(
             state.error?.let { Text(it.asComposeString(), color = MaterialTheme.colorScheme.error) }
             if (!state.loading && state.error == null && state.rows.isEmpty()) Text("No messages")
         }
-        items(state.rows) { message ->
+        itemsIndexed(state.rows, key = { index, message -> message.row.id?.let { "message:$it" } ?: "local:$index" }) { _, message ->
             Text("@${message.row.sender}", style = MaterialTheme.typography.labelMedium)
             message.text?.let { Text(it) }
+            if (message.row.sender == username && message.row.id != null) {
+                val status = when (state.delivery[message.row.id]) {
+                    MessageDeliveryStatus.SEEN -> "Read"
+                    MessageDeliveryStatus.DELIVERED -> "Delivered"
+                    else -> "Sent"
+                }
+                Text(status, style = MaterialTheme.typography.labelSmall)
+            }
             message.row.attachment?.let { attachment ->
                 val url = attachment.url
                 if (url != null && attachment.type == "image") {

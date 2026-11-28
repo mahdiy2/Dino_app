@@ -1,6 +1,7 @@
 package com.dino.message.chatfeature.presentation.viewmodel
 
 import com.dino.message.chatfeature.domain.model.MessageAttachment
+import com.dino.message.chatfeature.domain.model.MessageDeliveryStatus
 import com.dino.message.corefeature.data.socket.SharedRealtimeGateway
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -31,6 +32,7 @@ internal class ConversationHistoryStateHolder(
     private val events: UiEventBus,
     private val readCache: (suspend () -> Page?)? = null,
     private val writeCache: (suspend (Page) -> Unit)? = null,
+    private val receipts: ConversationReceipts? = null,
     private val gateway: SharedRealtimeGateway? = null,
     private val sendMessage: (suspend (String, String, ReadableMediaFile?) -> SharedRealtimeGateway.SendResult)? = null,
 ) : ScopedStateHolder() {
@@ -55,6 +57,8 @@ internal class ConversationHistoryStateHolder(
         val error: StringResourceContent? = null,
         val showingCachedHistory: Boolean = false,
         val pickingAttachment: Boolean = false,
+        val connected: Boolean = false,
+        val delivery: Map<String, MessageDeliveryStatus> = emptyMap(),
         val attachmentName: String? = null,
         val sending: Boolean = false,
         val sendStatus: String? = null,
@@ -82,8 +86,21 @@ internal class ConversationHistoryStateHolder(
             for (event in events) {
                 connection.registerListener(owner, event) { changes.tryEmit(Unit) }
             }
+            receipts?.events?.forEach { event ->
+                connection.registerListener(owner, event) { arguments ->
+                    val (status, ids) = receipts.decode(event, arguments.firstOrNull())
+                        ?: return@registerListener
+                    mutableState.update { current ->
+                        val updates = ids.filter { current.delivery[it] != MessageDeliveryStatus.SEEN }
+                        current.copy(delivery = current.delivery + updates.associateWith { status })
+                    }
+                }
+            }
             connection.connectionState.collect { state ->
-                if (state == SharedRealtimeGateway.State.CONNECTED) {
+                val connected = state == SharedRealtimeGateway.State.CONNECTED
+                if (!connected) receipts?.resetConnection()
+                mutableState.update { it.copy(connected = connected) }
+                if (connected) {
                     if (route is AppRoute.GroupChat) {
                         connection.send("join_group", kotlinx.serialization.json.buildJsonObject {
                             put("group_id", kotlinx.serialization.json.JsonPrimitive(route.groupId))
@@ -97,6 +114,11 @@ internal class ConversationHistoryStateHolder(
                 connection.unregisterOwner(owner)
             }
         }
+    }
+
+    suspend fun synchronizeReceipts(visibleIds: Set<String>, readable: Boolean) {
+        if (!state.value.connected || visibleIds.isEmpty()) return
+        receipts?.synchronize(state.value.rows.map { it.row }.filter { it.id in visibleIds }, readable)
     }
 
     fun pickAttachment(picker: UploadMediaPicker) {

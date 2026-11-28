@@ -59,10 +59,10 @@ internal fun SignedInFeatureContent(
         AppRoute.Main, AppRoute.Thread -> SignedInFeed(username)
         AppRoute.Inbox -> InboxScreen(goBack)
         is AppRoute.Chat -> ConversationHistoryScreen(
-            route, route.displayName ?: route.chatId, messagingKey?.privateKey, messagingKey?.publicKey, picker, goBack, accountSettings,
+            route, route.displayName ?: route.chatId, username, messagingKey?.privateKey, messagingKey?.publicKey, picker, goBack, accountSettings,
         )
         is AppRoute.GroupChat -> ConversationHistoryScreen(
-            route, route.groupName ?: "Group", messagingKey?.privateKey, messagingKey?.publicKey, picker, goBack, accountSettings,
+            route, route.groupName ?: "Group", username, messagingKey?.privateKey, messagingKey?.publicKey, picker, goBack, accountSettings,
         )
         AppRoute.CreateGroup -> CreateGroupScreen()
         is AppRoute.GroupMembers -> GroupMembersScreen(route.groupId, route.groupName)

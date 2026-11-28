@@ -10,6 +10,7 @@ import com.dino.message.chatfeature.data.remote.ChatApiServiceImpl
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryStateHolder
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryCache
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationSender
+import com.dino.message.chatfeature.presentation.viewmodel.ConversationReceipts
 import com.dino.message.corefeature.data.socket.SharedRealtimeGateway
 import com.dino.message.corefeature.data.socket.SocketOutboundQueueStore
 import com.dino.message.corefeature.data.socket.createSharedRealtimeGateway
@@ -242,6 +243,7 @@ internal class SignedInFeatures(
             events = events,
             readCache = if (historyCache == null) null else ({ historyCache.read(username, conversation) }),
             writeCache = if (historyCache == null) null else ({ page -> historyCache.write(username, conversation, page) }),
+            receipts = realtime?.let { ConversationReceipts(route, username, it) },
             gateway = realtime,
             sendMessage = realtime?.let { gateway ->
                 val sender = ConversationSender(chats, groups, createPlatformMessageCrypto(), gateway)
