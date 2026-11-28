@@ -185,10 +185,16 @@ verified account and conversation isolation. Backend commits `7eaf210` and
 architecture checks, the Android debug build and unit tests, desktop JVM
 and Chrome/Wasm suites, and 11 backend session tests passed.
 
-Remaining work includes sharing Android's private and group conversation
-state holders, and completing live encrypted messaging, attachments, and
-recovery verification on Android and Chrome. Native Linux and Windows
-runtime testing is deferred at the user's request.
+Client commits `c8ac036`, `d225808`, and `023051d` move the Android
+private and group conversation state holders and upload contracts into
+common Kotlin. Android retains the native socket transport and WorkManager
+upload worker. Both architecture checks, Android debug build and unit tests,
+desktop JVM and Chrome/Wasm suites, and nine API 37 Android instrumentation
+tests passed during this migration.
+
+Remaining acceptance includes live encrypted messaging, attachments, and
+recovery on Android and Chrome. Native Linux and Windows runtime testing is
+deferred at the user's request.
 
 ### 5. Posts, stories, and media
 
