@@ -329,11 +329,13 @@ fun createSharedRealtimeGateway(
     store: SocketOutboundQueueStore,
     scope: CoroutineScope,
     currentTimeMillis: () -> Long,
+    browserSession: Boolean = false,
 ): SharedRealtimeGateway {
     val lifecycle = checkNotNull(scope.coroutineContext[Job]) { "Realtime requires a lifecycle scope" }
     val client = HttpClient { install(WebSockets) }
     lifecycle.invokeOnCompletion { client.close() }
-    return SharedRealtimeGateway(session::getUsername, session::getToken, store, scope, currentTimeMillis) {
-        KtorSocketIoConnection(client, baseUrl)
+    val credential = if (browserSession) ({ "browser-session" }) else session::getToken
+    return SharedRealtimeGateway(session::getUsername, credential, store, scope, currentTimeMillis) {
+        KtorSocketIoConnection(client, baseUrl, browserSession = browserSession)
     }
 }

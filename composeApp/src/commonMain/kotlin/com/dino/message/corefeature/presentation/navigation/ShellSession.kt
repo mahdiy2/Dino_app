@@ -14,6 +14,7 @@ import kotlinx.serialization.Serializable
 interface ShellSession {
     suspend fun restore(): String?
     suspend fun signIn(username: String, password: String): String
+    val usesBrowserCookie: Boolean get() = false
     fun featureAccessToken(): String = ""
     suspend fun renewFeatureAccessToken(previous: String): String = ""
     suspend fun signOut()
@@ -28,6 +29,7 @@ internal data class ShellCredentials(val username: String, val password: String)
 private data class BrowserIdentity(val username: String? = null)
 
 internal class BrowserShellSession(private val http: HttpClient) : ShellSession, AccountKeyApi {
+    override val usesBrowserCookie = true
     override suspend fun restore() = http.get(PATH).let {
         check(it.status.isSuccess()) { "Could not check your session." }
         it.body<BrowserIdentity>().username

@@ -37,6 +37,7 @@ internal class KtorSocketIoConnection(
     baseUrl: String,
     private val pollingOnly: Boolean = false,
     private val allowPollingFallback: Boolean = true,
+    private val browserSession: Boolean = false,
 ) : SocketIoConnection {
     private val endpoint = URLBuilder(baseUrl).apply {
         require(protocol == URLProtocol.HTTP || protocol == URLProtocol.HTTPS)
@@ -64,7 +65,7 @@ internal class KtorSocketIoConnection(
         onPacket: suspend (SocketIoPacketCodec.IncomingPacket) -> Unit,
     ) {
         var opened = false
-        if (!pollingOnly) try {
+        if (!pollingOnly && !browserSession) try {
             val websocketUrl = URLBuilder(endpoint).apply {
                 protocol = if (protocol == URLProtocol.HTTPS) URLProtocol.WSS else URLProtocol.WS
                 parameters.append("EIO", "4")
@@ -87,10 +88,12 @@ internal class KtorSocketIoConnection(
                 val response = client.post(endpoint) {
                     parameter("EIO", "4")
                     parameter("transport", "polling")
+                    if (browserSession) parameter("web_session", "1")
                     parameter("sid", checkNotNull(sid))
                     contentType(ContentType.Text.Plain)
                     setBody(packet)
                 }
+                if (browserSession && response.status.value == 401) throw BrowserSocketSessionExpired()
                 check(response.status.isSuccess() && response.bodyAsText() == "OK") {
                     "Engine.IO polling POST failed"
                 }
@@ -101,17 +104,23 @@ internal class KtorSocketIoConnection(
                 val response = client.get(endpoint) {
                     parameter("EIO", "4")
                     parameter("transport", "polling")
+                    if (browserSession) parameter("web_session", "1")
                     sid?.let { parameter("sid", it) }
                 }
+                if (browserSession && response.status.value == 401) throw BrowserSocketSessionExpired()
                 check(response.status.isSuccess()) { "Engine.IO polling GET failed" }
                 response.bodyAsText().split('\u001e')
             }, postPacket, { sid = it }, onPacket)
+        } catch (_: BrowserSocketSessionExpired) {
+            onPacket(SocketIoPacketCodec.IncomingPacket.ConnectError("Browser session expired"))
         } finally {
             if (sid != null) withContext(NonCancellable) {
                 withTimeoutOrNull(1_000) { runCatching { postPacket("1") } }
             }
         }
     }
+
+    private class BrowserSocketSessionExpired : Exception()
 
     private suspend fun exchange(
         token: String,
@@ -139,7 +148,7 @@ internal class KtorSocketIoConnection(
                             timeoutMs = interval + timeout
                             onOpen(handshake.getValue("sid").jsonPrimitive.content)
                             opened = true
-                            transmit(SocketIoPacketCodec.connectPacket(token))
+                            transmit(SocketIoPacketCodec.connectPacket(if (browserSession) "" else token))
                         }
                         is SocketIoPacketCodec.IncomingPacket.Ping ->
                             transmit(SocketIoPacketCodec.pongPacket(packet.payload))

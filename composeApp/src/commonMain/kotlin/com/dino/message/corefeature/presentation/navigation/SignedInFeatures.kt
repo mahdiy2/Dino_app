@@ -116,7 +116,7 @@ internal class SignedInFeatures(
     private val groups = GroupApiServiceImpl(http, auth, api, strings, clock, logger, codec)
     private val messagingScope = MainScope()
     private val realtime = outboundQueue?.let {
-        createSharedRealtimeGateway(baseUrl, auth, it, messagingScope, currentTimeMillis)
+        createSharedRealtimeGateway(baseUrl, auth, it, messagingScope, currentTimeMillis, session.usesBrowserCookie)
     }
 
     fun startMessaging() {

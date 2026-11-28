@@ -12,6 +12,7 @@ import androidx.navigation.toRoute
 import io.ktor.http.decodeURLPart
 import io.ktor.http.encodeURLPathPart
 import com.dino.message.corefeature.data.remote.createAppHttpClient
+import com.dino.message.corefeature.data.socket.IndexedDbSocketOutboundQueueStore
 import com.dino.message.corefeature.presentation.platform.createHttpImageRenderer
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import org.jetbrains.skia.Image
@@ -39,9 +40,10 @@ fun main() {
     val settings = WebAppSettingsStore()
     val picker = BrowserUploadMediaPicker()
     val session = BrowserShellSession(http)
+    val outboundQueue = IndexedDbSocketOutboundQueueStore()
     val keys = AccountKeyWorkflow(BrowserAccountKeyVault(), session, ShellRegistrationApi(http), createPlatformMessageCrypto(), true)
     ComposeViewport(requireNotNull(document.body)) {
-        AuthenticatedApp(session, keys, http, baseUrl, settings, picker, images, canPickProfileVideo = true, currentTimeMillis = { browserTimeMillis().toLong() }) { navigator, signedIn ->
+        AuthenticatedApp(session, keys, http, baseUrl, settings, picker, images, canPickProfileVideo = true, currentTimeMillis = { browserTimeMillis().toLong() }, outboundQueue = outboundQueue) { navigator, signedIn ->
             val activeSession = rememberUpdatedState(signedIn)
             val initialHash = remember { window.location.hash }
             val history = remember { BrowserRouteHistory() }
