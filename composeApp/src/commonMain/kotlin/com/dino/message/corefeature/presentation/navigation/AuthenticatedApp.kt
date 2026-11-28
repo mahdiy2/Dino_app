@@ -139,9 +139,10 @@ private class SessionHolder(
 
     fun restore() = update { session.restore() }
     fun signIn(username: String, password: String) = update { session.signIn(username, password) }
-    fun endFeatureSession() {
+    fun endFeatureSession(clearFeatures: suspend () -> Unit) {
         update {
             session.signOut()
+            clearFeatures()
             null
         }
     }

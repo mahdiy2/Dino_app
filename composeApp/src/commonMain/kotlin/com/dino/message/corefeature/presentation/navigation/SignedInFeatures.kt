@@ -18,6 +18,7 @@ import com.dino.message.corefeature.data.socket.SocketOutboundQueueStore
 import com.dino.message.corefeature.data.upload.MediaReplayRequest
 import com.dino.message.corefeature.data.socket.createSharedRealtimeGateway
 import com.dino.message.corefeature.domain.upload.ReadableMediaFile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -85,7 +86,7 @@ internal class SignedInFeatures(
     private val share: ReferralShareLauncher,
     currentTimeMillis: () -> Long,
     private val onSessionExpired: () -> Unit,
-    private val endSession: suspend () -> Unit,
+    private val endSession: (suspend () -> Unit) -> Unit,
     outboundQueue: SocketOutboundQueueStore?,
     private val historyCache: ConversationHistoryCache?,
     private val attachmentStage: AttachmentStageStorage?,
@@ -112,7 +113,7 @@ internal class SignedInFeatures(
     }
     private val api = HttpAPIUtil(auth, CommonNetworkExceptionClassifier, logger, events, appConfig = config,
         renewFeatureSession = { previous ->
-            session.renewFeatureAccessToken(previous).also { if (it.isBlank()) onSessionExpired() }
+            session.renewFeatureAccessToken(previous).also { if (it.isBlank()) expireSession() }
         })
     private val codec = KmpBase64Codec()
     private val thread = ThreadRepositoryImpl(
@@ -135,7 +136,7 @@ internal class SignedInFeatures(
                 if (state == SharedRealtimeGateway.State.AUTH_REJECTED) {
                     val previous = session.featureAccessToken()
                     val refreshed = session.renewFeatureAccessToken(previous)
-                    if (refreshed.isBlank()) onSessionExpired()
+                    if (refreshed.isBlank()) expireSession()
                     else if (refreshed != previous) gateway.connect()
                 }
             }
@@ -143,6 +144,21 @@ internal class SignedInFeatures(
     }
 
     fun close() = messagingScope.cancel()
+
+    private suspend fun expireSession() {
+        clearMessagingSession()
+        onSessionExpired()
+    }
+
+    private suspend fun clearMessagingSession() {
+        try {
+            realtime?.disconnect(clearListeners = true)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            logger.error("Messaging", "Could not clear the signed-out account's message queue", error)
+        }
+    }
 
     private val profiles = ProfileRepositoryImpl(ProfileApiServiceImpl(http, auth, api, clock, logger, codec))
     private val search = SearchRepositoryImpl(SearchApiServiceImpl(http, auth, api))
@@ -189,7 +205,10 @@ internal class SignedInFeatures(
                 strings, events, auth, GetFollowersUseCase(profiles), GetFollowingUseCase(profiles),
                 RemoveFollowerUseCase(profiles), unfollow,
             )
-            ProfileSettingsViewModel::class -> ProfileSettingsViewModel(strings, events, DeleteMyAccountUseCase(profiles), endSession, settings, endSessionNavigates = true)
+            ProfileSettingsViewModel::class -> ProfileSettingsViewModel(
+                strings, events, DeleteMyAccountUseCase(profiles), { endSession(::clearMessagingSession) },
+                settings, endSessionNavigates = true,
+            )
             BlockListViewModel::class -> BlockListViewModel(
                 strings, events, GetBlockedUsersUseCase(profiles), UnblockUserUseCase(profiles),
             )

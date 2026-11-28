@@ -55,7 +55,8 @@ internal class KtorSocketIoConnection(
             true
         } catch (error: CancellationException) {
             throw error
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
+            // Browser fetch can reject with a JavaScript error.
             false
         }
     }

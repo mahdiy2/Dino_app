@@ -203,7 +203,7 @@ class SharedRealtimeGateway internal constructor(
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 // A failed network attempt goes through the same reconnect path as a closed stream.
             }
             if (rejected || disconnected) return
