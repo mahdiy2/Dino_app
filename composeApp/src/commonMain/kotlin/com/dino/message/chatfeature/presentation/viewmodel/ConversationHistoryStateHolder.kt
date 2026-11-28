@@ -12,6 +12,9 @@ import com.dino.message.corefeature.domain.crypto.MessageCrypto
 import com.dino.message.corefeature.domain.crypto.RsaPrivateKey
 import com.dino.message.corefeature.domain.model.StringResourceContent
 import com.dino.message.corefeature.domain.result.Resource
+import com.dino.message.corefeature.domain.upload.ReadableMediaFile
+import com.dino.message.corefeature.domain.upload.UploadMediaCategory
+import com.dino.message.corefeature.domain.upload.UploadMediaPicker
 import com.dino.message.corefeature.presentation.navigation.AppRoute
 import com.dino.message.corefeature.presentation.util.UIEvent
 import com.dino.message.corefeature.presentation.util.UiEventBus
@@ -29,7 +32,7 @@ internal class ConversationHistoryStateHolder(
     private val readCache: (suspend () -> Page?)? = null,
     private val writeCache: (suspend (Page) -> Unit)? = null,
     private val gateway: SharedRealtimeGateway? = null,
-    private val sendText: (suspend (String, String) -> SharedRealtimeGateway.SendResult)? = null,
+    private val sendMessage: (suspend (String, String, ReadableMediaFile?) -> SharedRealtimeGateway.SendResult)? = null,
 ) : ScopedStateHolder() {
     @Serializable
     data class Row(
@@ -51,6 +54,8 @@ internal class ConversationHistoryStateHolder(
         val loading: Boolean = false,
         val error: StringResourceContent? = null,
         val showingCachedHistory: Boolean = false,
+        val pickingAttachment: Boolean = false,
+        val attachmentName: String? = null,
         val sending: Boolean = false,
         val sendStatus: String? = null,
     )
@@ -58,7 +63,9 @@ internal class ConversationHistoryStateHolder(
     private val mutableState = MutableStateFlow(State())
     val state = mutableState.asStateFlow()
 
-    val canSend = sendText != null
+    val canSend = sendMessage != null
+    private var attachment: ReadableMediaFile? = null
+    private var disposed = false
     private val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val messageChanges = changes.asSharedFlow()
 
@@ -92,26 +99,57 @@ internal class ConversationHistoryStateHolder(
         }
     }
 
+    fun pickAttachment(picker: UploadMediaPicker) {
+        if (disposed || state.value.sending || state.value.pickingAttachment) return
+        mutableState.update { it.copy(pickingAttachment = true, sendStatus = null) }
+        picker.pick(UploadMediaCategory.entries.toSet()) { result ->
+            result.onSuccess { picked ->
+                if (disposed) picked?.release()
+                else if (picked != null) {
+                    releaseAttachment()
+                    attachment = picked
+                    mutableState.update { it.copy(attachmentName = picked.handle.displayName) }
+                }
+            }.onFailure {
+                if (!disposed) mutableState.update { it.copy(sendStatus = "Could not open the attachment.") }
+            }
+            if (!disposed) mutableState.update { it.copy(pickingAttachment = false) }
+        }
+    }
+
+    fun removeAttachment() {
+        if (!state.value.sending) releaseAttachment()
+    }
+
+    private fun releaseAttachment() {
+        attachment?.release()
+        attachment = null
+        mutableState.update { it.copy(attachmentName = null) }
+    }
+
     fun send(body: String, publicKey: String, onAccepted: () -> Unit) {
-        val operation = sendText ?: return
+        val operation = sendMessage ?: return
         val text = body.trim()
-        if (text.isEmpty() || state.value.sending) return
+        if ((text.isEmpty() && attachment == null) || state.value.sending || state.value.pickingAttachment) return
         mutableState.update { it.copy(sending = true, sendStatus = null) }
         scope.launch {
             try {
-                val result = operation(text, publicKey)
+                val result = operation(text, publicKey, attachment)
                 val accepted = result in listOf(
                     SharedRealtimeGateway.SendResult.QUEUED, SharedRealtimeGateway.SendResult.SENT,
                     SharedRealtimeGateway.SendResult.ALREADY_QUEUED,
                 )
-                if (accepted) onAccepted()
+                if (accepted) {
+                    releaseAttachment()
+                    onAccepted()
+                }
                 mutableState.update {
                     it.copy(sendStatus = if (accepted) "Message queued for delivery." else "Could not queue message. Try again.")
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                mutableState.update { it.copy(sendStatus = "Could not encrypt or queue message. Try again.") }
+                mutableState.update { it.copy(sendStatus = "Could not send the message. Check the connection and try again.") }
             } finally {
                 mutableState.update { it.copy(sending = false) }
             }
@@ -124,7 +162,9 @@ internal class ConversationHistoryStateHolder(
     }
 
     override fun clear() {
+        disposed = true
         super.clear()
+        releaseAttachment()
         mutableState.value = State()
     }
 

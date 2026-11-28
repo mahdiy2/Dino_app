@@ -18,9 +18,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import com.dino.message.chatfeature.domain.model.MessageAttachment
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryStateHolder
+import com.dino.message.corefeature.domain.upload.UploadMediaPicker
 import com.dino.message.corefeature.presentation.navigation.AppRoute
 import com.dino.message.corefeature.presentation.resource.asComposeString
 import com.dino.message.corefeature.presentation.viewmodel.rememberStateHolder
@@ -31,11 +33,13 @@ internal fun ConversationHistoryScreen(
     title: String,
     privateKey: String?,
     publicKey: String?,
+    picker: UploadMediaPicker,
     onBack: () -> Unit,
     unlock: @Composable () -> Unit,
 ) {
     val holder = rememberStateHolder(ConversationHistoryStateHolder::class, route, privateKey, parameters = listOf(route))
     val state by holder.state.collectAsState()
+    val uriHandler = LocalUriHandler.current
     var preview by remember(holder) { mutableStateOf<MessageAttachment?>(null) }
     var draft by remember(holder) { mutableStateOf("") }
     LaunchedEffect(holder) { holder.load(privateKey, restore = true) }
@@ -62,8 +66,13 @@ internal fun ConversationHistoryScreen(
             Text("@${message.row.sender}", style = MaterialTheme.typography.labelMedium)
             message.text?.let { Text(it) }
             message.row.attachment?.let { attachment ->
-                if (attachment.url != null && attachment.type in setOf("image", "video")) {
-                    TextButton(onClick = { preview = attachment }) { Text("View ${attachment.type}") }
+                val url = attachment.url
+                if (url != null && attachment.type == "image") {
+                    TextButton(onClick = { preview = attachment }) { Text("View image") }
+                } else if (url != null && attachment.type in setOf("voice", "video") &&
+                    (url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true))
+                ) {
+                    TextButton(onClick = { uriHandler.openUri(url) }) { Text(if (attachment.type == "voice") "Open audio" else "Open video") }
                 }
             }
         }
@@ -84,14 +93,24 @@ internal fun ConversationHistoryScreen(
                     label = { Text("Message") },
                 )
                 TextButton(
+                    onClick = { holder.pickAttachment(picker) },
+                    enabled = !state.sending && !state.pickingAttachment,
+                ) { Text("Attach file") }
+                state.attachmentName?.let { name ->
+                    Text(name)
+                    TextButton(onClick = holder::removeAttachment, enabled = !state.sending) {
+                        Text("Remove attachment")
+                    }
+                }
+                TextButton(
                     onClick = { holder.send(draft, publicKey) { draft = "" } },
-                    enabled = !state.sending && draft.isNotBlank(),
+                    enabled = !state.sending && !state.pickingAttachment && (draft.isNotBlank() || state.attachmentName != null),
                 ) { Text("Send") }
                 state.sendStatus?.let { Text(it) }
             }
         }
     }
     preview?.let { attachment ->
-        ChatMediaViewerDialog(attachment.url.orEmpty(), attachment.type == "video", onDismiss = { preview = null })
+        ChatMediaViewerDialog(attachment.url.orEmpty(), isVideo = false, onDismiss = { preview = null })
     }
 }

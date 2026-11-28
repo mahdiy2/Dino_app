@@ -9,10 +9,11 @@ import com.dino.message.activitynotificationfeature.presentation.viewmodel.Activ
 import com.dino.message.chatfeature.data.remote.ChatApiServiceImpl
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryStateHolder
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryCache
-import com.dino.message.chatfeature.presentation.viewmodel.ConversationTextSender
+import com.dino.message.chatfeature.presentation.viewmodel.ConversationSender
 import com.dino.message.corefeature.data.socket.SharedRealtimeGateway
 import com.dino.message.corefeature.data.socket.SocketOutboundQueueStore
 import com.dino.message.corefeature.data.socket.createSharedRealtimeGateway
+import com.dino.message.corefeature.domain.upload.ReadableMediaFile
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -242,9 +243,10 @@ internal class SignedInFeatures(
             readCache = if (historyCache == null) null else ({ historyCache.read(username, conversation) }),
             writeCache = if (historyCache == null) null else ({ page -> historyCache.write(username, conversation, page) }),
             gateway = realtime,
-            sendText = realtime?.let { gateway ->
-                val sender = ConversationTextSender(chats, groups, createPlatformMessageCrypto(), gateway)
-                val send: suspend (String, String) -> SharedRealtimeGateway.SendResult = { body, key -> sender.send(route, body, key) }
+            sendMessage = realtime?.let { gateway ->
+                val sender = ConversationSender(chats, groups, createPlatformMessageCrypto(), gateway)
+                val send: suspend (String, String, ReadableMediaFile?) -> SharedRealtimeGateway.SendResult =
+                    { body, key, file -> sender.send(route, body, key, file) }
                 send
             },
         )
