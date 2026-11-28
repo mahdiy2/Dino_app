@@ -28,7 +28,7 @@ class AndroidIntentDeepLinkHandler : AppDeepLinkHandler<Intent> {
     }
 
     private fun parseGroupChat(intent: Intent): AppDeepLinkCommand? {
-        val data = intent.data
+        val data = intent.data?.takeIf { it.scheme == "secmessage" && it.host == "group" }
         val deepLinkGroupId = data?.lastPathSegment?.toIntOrNull() ?: -1
         val deepLinkGroupName = data?.getQueryParameter(QUERY_GROUP_NAME)
         val groupId = if (deepLinkGroupId > 0) {
@@ -39,6 +39,7 @@ class AndroidIntentDeepLinkHandler : AppDeepLinkHandler<Intent> {
         if (groupId <= 0) return null
 
         val groupName = deepLinkGroupName ?: intent.getStringExtra(EXTRA_OPEN_GROUP_NAME)
+        if (data != null) intent.data = null
         intent.removeExtra(EXTRA_OPEN_GROUP_ID)
         intent.removeExtra(EXTRA_OPEN_GROUP_NAME)
         return AppDeepLinkCommand(

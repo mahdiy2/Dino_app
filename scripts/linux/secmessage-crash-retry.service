@@ -1,0 +1,8 @@
+[Unit]
+Description=Send pending SecMessage crash reports
+
+[Service]
+Type=oneshot
+EnvironmentFile=-%h/.config/secmessage/background.env
+ExecStart=%h/.local/opt/secmessage/bin/composeApp --retry-crash-logs
+TimeoutStartSec=60

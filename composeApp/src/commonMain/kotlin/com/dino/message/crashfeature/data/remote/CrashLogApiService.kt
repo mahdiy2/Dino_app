@@ -9,19 +9,24 @@ import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
 
 class CrashLogApiService constructor(
     private val httpClient: HttpClient,
-    private val sPrefManager: AuthSessionStore,
+    private val sPrefManager: AuthSessionStore? = null,
 ) {
     suspend fun uploadCrashLog(payload: CrashLogUploadRequest): Boolean {
-        return runCatching {
+        return try {
             val response = httpClient.post(CrashLogRoute.UploadCrashLog.url) {
                 contentType(ContentType.Application.Json)
-                appendTokenToHeader(sPrefManager.getToken())
+                sPrefManager?.let { appendTokenToHeader(it.getToken()) }
                 setBody(payload)
             }
             response.status.isSuccess()
-        }.getOrDefault(false)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
     }
 }

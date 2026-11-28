@@ -240,40 +240,18 @@ class CrashReporter constructor(
         if (!isFlushing.compareAndSet(false, true)) return false
 
         try {
-            while (true) {
-                val pendingLogs = crashLogDao.getOldestPending(maxBatchSize)
-                if (pendingLogs.isEmpty()) {
-                    return true
-                }
-
-                val sentIds = mutableListOf<Long>()
-                var failedLogId: Long? = null
-
-                for (pendingLog in pendingLogs) {
-                    val sent = crashLogApiService.uploadCrashLog(
-                        payload = crashLogBuilder.toUploadRequest(pendingLog),
-                    )
-
-                    if (sent) {
-                        sentIds += pendingLog.id
-                    } else {
-                        failedLogId = pendingLog.id
-                        break
-                    }
-                }
-
-                if (sentIds.isNotEmpty()) {
-                    crashLogDao.deleteByIds(sentIds)
-                }
-
-                if (failedLogId != null) {
-                    crashLogDao.markFailed(
-                        ids = listOf(failedLogId),
-                        error = "upload_failed",
-                    )
+            val pendingLogs = crashLogDao.getOldestPending(maxBatchSize)
+            for (pendingLog in pendingLogs) {
+                val sent = crashLogApiService.uploadCrashLog(
+                    payload = crashLogBuilder.toUploadRequest(pendingLog),
+                )
+                if (!sent) {
+                    crashLogDao.markFailed(ids = listOf(pendingLog.id), error = "upload_failed")
                     return false
                 }
+                crashLogDao.deleteByIds(listOf(pendingLog.id))
             }
+            return crashLogDao.getOldestPending(limit = 1).isEmpty()
         } finally {
             isFlushing.set(false)
         }

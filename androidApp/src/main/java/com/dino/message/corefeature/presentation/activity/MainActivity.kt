@@ -56,6 +56,8 @@ import com.dino.message.corefeature.presentation.viewmodel.rememberStateHolder
 import com.dino.message.threadfeature.presentation.music.MusicPlaybackManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 import org.koin.android.ext.android.inject
 
 class MainActivity : ComponentActivity() {
@@ -74,6 +76,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        pendingRoute.value = savedInstanceState?.getString(PENDING_NOTIFICATION_ROUTE)?.let { route ->
+            try {
+                Json.decodeFromString<AppRoute>(route)
+            } catch (_: SerializationException) {
+                null
+            }
+        }
+        if (savedInstanceState == null) handleDeepLink(intent)
         connectNotificationSocket()
 
         requestPostNotificationsPermissionIfNeeded()
@@ -129,7 +139,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        handleDeepLink(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        pendingRoute.value?.let { route ->
+            outState.putString(PENDING_NOTIFICATION_ROUTE, Json.encodeToString<AppRoute>(route))
+        }
+        super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -201,6 +217,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val PENDING_NOTIFICATION_ROUTE = "pending_notification_route"
         private const val POST_NOTIFICATIONS_REQUEST_CODE = 1001
     }
 }
