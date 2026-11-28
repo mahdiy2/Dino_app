@@ -23,6 +23,7 @@ data class PlatformImageOptions(
     val enableMemoryCache: Boolean = false,
     val enableDiskCache: Boolean = false,
     val videoFrameMillis: Long? = null,
+    val crossfade: Boolean = false,
 )
 
 class PlatformMediaRenderer(

@@ -23,6 +23,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
+import com.dino.message.chatfeature.presentation.component.AndroidChatVoiceBubble
+import com.dino.message.chatfeature.presentation.component.LocalChatTextDirection
+import com.dino.message.chatfeature.presentation.component.LocalChatVoiceBubble
+import com.dino.message.corefeature.presentation.util.rememberLayoutDirection
 import com.dino.message.corefeature.domain.model.AppLanguage
 import com.dino.message.corefeature.presentation.util.toLayoutDirection
 import com.dino.message.corefeature.domain.model.toLocale
@@ -108,6 +112,8 @@ class MainActivity : ComponentActivity() {
                         LocalPlatformUiEffect provides platformUiEffect,
                         LocalPlatformBackHandler provides platformBackHandler,
                         LocalPlatformMediaRenderer provides platformMediaRenderer,
+                        LocalChatTextDirection provides { text -> rememberLayoutDirection(text) },
+                        LocalChatVoiceBubble provides { url, sent -> AndroidChatVoiceBubble(url, sent) },
                         LocalRelativeTimeFormatter provides ::getRelativeTimeLabel,
                         LocalThreadPostMedia provides AndroidThreadPostMedia,
                         LocalLayoutDirection provides appLanguage.value.toLayoutDirection()

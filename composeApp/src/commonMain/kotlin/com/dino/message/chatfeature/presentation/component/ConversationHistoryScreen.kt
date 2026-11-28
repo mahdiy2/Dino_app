@@ -78,25 +78,29 @@ internal fun ConversationHistoryScreen(
         }
         itemsIndexed(state.rows, key = { index, message -> message.row.id?.let { "message:$it" } ?: "local:$index" }) { _, message ->
             Text("@${message.row.sender}", style = MaterialTheme.typography.labelMedium)
-            message.text?.let { Text(it) }
-            if (message.row.sender == username && message.row.id != null) {
-                val status = when (state.delivery[message.row.id]) {
-                    MessageDeliveryStatus.SEEN -> "Read"
-                    MessageDeliveryStatus.DELIVERED -> "Delivered"
-                    else -> "Sent"
-                }
-                Text(status, style = MaterialTheme.typography.labelSmall)
+            val attachment = message.row.attachment
+            val url = attachment?.url
+            val sent = message.row.sender == username
+            val openAttachment: (() -> Unit)? = when {
+                attachment == null || url == null -> null
+                attachment.type == "image" -> ({ preview = attachment })
+                attachment.type == "video" &&
+                    (url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)) ->
+                    ({ uriHandler.openUri(url) })
+                else -> null
             }
-            message.row.attachment?.let { attachment ->
-                val url = attachment.url
-                if (url != null && attachment.type == "image") {
-                    TextButton(onClick = { preview = attachment }) { Text("View image") }
-                } else if (url != null && attachment.type in setOf("voice", "video") &&
-                    (url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true))
-                ) {
-                    TextButton(onClick = { uriHandler.openUri(url) }) { Text(if (attachment.type == "voice") "Open audio" else "Open video") }
-                }
-            }
+            ChatContainer(
+                text = message.text.orEmpty(),
+                sent = sent,
+                messageType = attachment?.type ?: "text",
+                attachmentType = attachment?.type,
+                attachmentUrl = url,
+                attachmentMimeType = attachment?.mimeType,
+                attachmentFileName = attachment?.fileName,
+                deliveryStatus = if (sent) state.delivery[message.row.id] ?: MessageDeliveryStatus.SENT else null,
+                onAttachmentClick = openAttachment,
+                onPostShareClick = { postId -> holder.open(AppRoute.SharedPostDetails(postId)) },
+            )
         }
         if (state.cursor != null) {
             item {

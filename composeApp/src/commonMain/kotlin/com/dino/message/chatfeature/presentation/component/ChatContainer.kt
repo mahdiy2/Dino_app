@@ -1,7 +1,5 @@
 package com.dino.message.chatfeature.presentation.component
 
-import android.media.MediaPlayer
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,17 +23,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.LayoutDirection
+import com.dino.message.corefeature.presentation.platform.PlatformImageOptions
+import com.dino.message.corefeature.presentation.platform.SharedPlatformImage
+import com.dino.message.corefeature.presentation.util.rememberSharedLayoutDirection
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,25 +46,31 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dino.message.chatfeature.domain.model.MessageDeliveryStatus
 import com.dino.message.chatfeature.domain.model.MessageReaction
-import com.dino.message.corefeature.presentation.platform.PlatformAsyncImage
-import com.dino.message.corefeature.presentation.platform.PlatformImageRequestOptions
-import com.dino.message.corefeature.presentation.platform.rememberPlatformImageRequest
 import com.dino.message.corefeature.presentation.ui.theme.DPMedium
 import com.dino.message.corefeature.presentation.ui.theme.DPSmall
 import com.dino.message.corefeature.presentation.util.decodePostShareMessage
-import com.dino.message.corefeature.presentation.util.rememberLayoutDirection
-import com.dino.message.threadfeature.presentation.music.MusicPlaybackManager
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
-import kotlinx.coroutines.delay
 import com.dino.message.corefeature.presentation.icons.AppIcons
+
+val LocalChatTextDirection = staticCompositionLocalOf<@Composable (String) -> LayoutDirection> {
+    { rememberSharedLayoutDirection(it) }
+}
+
+val LocalChatVoiceBubble = staticCompositionLocalOf<@Composable (String?, Boolean) -> Unit> {
+    { url, _ ->
+        val uriHandler = LocalUriHandler.current
+        if (url != null && (url.startsWith("https://", true) || url.startsWith("http://", true))) {
+            TextButton(onClick = { uriHandler.openUri(url) }) { Text("Open audio") }
+        }
+    }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -240,9 +245,9 @@ fun ChatContainer(
                         onClick = onAttachmentClick
                     )
 
-                    "voice" -> VoiceBubble(
-                        attachmentUrl = attachmentUrl,
-                        sent = sent
+                    "voice" -> LocalChatVoiceBubble.current(
+                        attachmentUrl,
+                        sent
                     )
 
                     "post" -> PostShareBubble(
@@ -253,7 +258,7 @@ fun ChatContainer(
 
                     else -> {
                         if (text.isNotBlank()) {
-                            CompositionLocalProvider(LocalLayoutDirection provides rememberLayoutDirection(text)) {
+                            CompositionLocalProvider(LocalLayoutDirection provides LocalChatTextDirection.current(text)) {
                                 Text(
                                     text = text,
                                     style = MaterialTheme.typography.bodyLarge
@@ -355,11 +360,9 @@ private fun StoryReferencePreviewCard(
                 .fillMaxWidth()
                 .height(148.dp)
         ) {
-            PlatformAsyncImage(
-                model = rememberPlatformImageRequest(
-                    data = mediaUrl,
-                    options = PlatformImageRequestOptions(crossfade = true)
-                ),
+            SharedPlatformImage(
+                source = mediaUrl,
+                options = PlatformImageOptions(crossfade = true),
                 contentDescription = "Story preview",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
@@ -416,7 +419,7 @@ private fun TextWithDeliveryStatus(
     deliveryStatus: MessageDeliveryStatus?,
 ) {
     if (!sent) {
-        CompositionLocalProvider(LocalLayoutDirection provides rememberLayoutDirection(text)) {
+        CompositionLocalProvider(LocalLayoutDirection provides LocalChatTextDirection.current(text)) {
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodyLarge
@@ -425,7 +428,7 @@ private fun TextWithDeliveryStatus(
         return
     }
 
-    val textDirection = rememberLayoutDirection(text)
+    val textDirection = LocalChatTextDirection.current(text)
     val statusReservedWidth = if (deliveryStatus != null) 22.dp else 0.dp
     CompositionLocalProvider(LocalLayoutDirection provides textDirection) {
         Box {
@@ -569,11 +572,9 @@ private fun ImageBubble(
                 )
                 .clickable { onClick?.invoke() }
         ) {
-            PlatformAsyncImage(
-                model = rememberPlatformImageRequest(
-                    data = attachmentUrl,
-                    options = PlatformImageRequestOptions(crossfade = true)
-                ),
+            SharedPlatformImage(
+                source = attachmentUrl,
+                options = PlatformImageOptions(crossfade = true),
                 contentDescription = attachmentFileName ?: "Image",
                 modifier = Modifier
                     .fillMaxWidth()
@@ -596,7 +597,7 @@ private fun ImageBubble(
     }
     if (text.isNotBlank()) {
         Spacer(modifier = Modifier.height(DPSmall))
-        CompositionLocalProvider(LocalLayoutDirection provides rememberLayoutDirection(text)) {
+        CompositionLocalProvider(LocalLayoutDirection provides LocalChatTextDirection.current(text)) {
             Text(text = text, style = MaterialTheme.typography.bodyLarge)
         }
     }
@@ -669,134 +670,8 @@ private fun VideoBubble(
     }
     if (text.isNotBlank()) {
         Spacer(modifier = Modifier.height(DPSmall))
-        CompositionLocalProvider(LocalLayoutDirection provides rememberLayoutDirection(text)) {
+        CompositionLocalProvider(LocalLayoutDirection provides LocalChatTextDirection.current(text)) {
             Text(text = text, style = MaterialTheme.typography.bodyLarge)
-        }
-    }
-}
-
-@Composable
-private fun VoiceBubble(
-    attachmentUrl: String?,
-    sent: Boolean
-) {
-    if (attachmentUrl.isNullOrBlank()) return
-    val context = LocalContext.current
-
-    var isPlaying by remember { mutableStateOf(false) }
-    var progress by remember { mutableFloatStateOf(0f) }
-    var durationMs by remember { mutableStateOf(0) }
-    var currentMs by remember { mutableStateOf(0) }
-    val mediaPlayer = remember { MediaPlayer() }
-    var isPrepared by remember { mutableStateOf(false) }
-    var hasError by remember { mutableStateOf(false) }
-
-    DisposableEffect(attachmentUrl) {
-        try {
-            mediaPlayer.reset()
-            mediaPlayer.setDataSource(attachmentUrl)
-            mediaPlayer.setOnPreparedListener {
-                durationMs = it.duration
-                isPrepared = true
-            }
-            mediaPlayer.setOnCompletionListener {
-                isPlaying = false
-                progress = 0f
-                currentMs = 0
-            }
-            mediaPlayer.setOnErrorListener { _, _, _ ->
-                hasError = true
-                isPlaying = false
-                true
-            }
-            mediaPlayer.prepareAsync()
-        } catch (_: Exception) {
-            hasError = true
-        }
-        onDispose {
-            try {
-                mediaPlayer.release()
-            } catch (_: Exception) { }
-        }
-    }
-
-    LaunchedEffect(isPlaying) {
-        while (isPlaying && isPrepared) {
-            try {
-                currentMs = mediaPlayer.currentPosition
-                progress = if (durationMs > 0) currentMs.toFloat() / durationMs else 0f
-            } catch (_: Exception) { }
-            delay(100)
-        }
-    }
-
-    val animatedProgress by animateFloatAsState(
-        targetValue = progress,
-        label = "voice_progress"
-    )
-
-    val totalSec = durationMs / 1000
-    val curSec = currentMs / 1000
-    val displaySec = if (isPlaying) curSec else totalSec
-    val timeLabel = "%d:%02d".format(displaySec / 60, displaySec % 60)
-
-    val accentColor = if (sent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .widthIn(min = 190.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-                color = accentColor.copy(alpha = 0.08f),
-                shape = RoundedCornerShape(14.dp)
-            )
-            .padding(horizontal = 6.dp, vertical = 5.dp)
-    ) {
-        IconButton(
-            onClick = {
-                if (hasError || !isPrepared) return@IconButton
-                if (isPlaying) {
-                    mediaPlayer.pause()
-                    isPlaying = false
-                } else {
-                    MusicPlaybackManager.pauseForCompetingAudio()
-                    mediaPlayer.start()
-                    isPlaying = true
-                }
-            },
-            modifier = Modifier.size(38.dp),
-            colors = IconButtonDefaults.iconButtonColors(
-                containerColor = accentColor
-            )
-        ) {
-            Icon(
-                imageVector = if (isPlaying) AppIcons.Pause else AppIcons.PlayArrow,
-                contentDescription = if (isPlaying) "Pause" else "Play",
-                tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-
-        Spacer(Modifier.width(10.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            LinearProgressIndicator(
-                progress = { animatedProgress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(999.dp)),
-                color = accentColor,
-                trackColor = accentColor.copy(alpha = 0.2f),
-                drawStopIndicator = {}
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = if (hasError) "Error" else timeLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f)
-            )
         }
     }
 }
