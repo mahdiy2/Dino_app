@@ -14,7 +14,11 @@ internal class IndexedDbConversationHistoryCache(
         access(account, conversation, null)?.let { Json.decodeFromString<Page>(it) }
 
     override suspend fun write(account: String, conversation: String, page: Page) {
-        val encryptedPage = page.copy(rows = page.rows.filterNot { it.plaintext }.take(200))
+        val encryptedRows = page.rows.filterNot { it.plaintext }
+        val encryptedPage = page.copy(
+            rows = encryptedRows.sortedBy { it.timestamp }.takeLast(200),
+            nextCursor = page.nextCursor.takeIf { encryptedRows.size <= 200 },
+        )
         access(account, conversation, Json.encodeToString(encryptedPage))
     }
 

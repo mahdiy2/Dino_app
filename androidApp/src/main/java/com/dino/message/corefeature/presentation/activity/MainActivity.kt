@@ -26,6 +26,8 @@ import androidx.navigation.compose.rememberNavController
 import com.dino.message.chatfeature.presentation.component.AndroidChatVoiceBubble
 import com.dino.message.chatfeature.presentation.component.LocalChatTextDirection
 import com.dino.message.chatfeature.presentation.component.LocalChatVoiceBubble
+import com.dino.message.chatfeature.presentation.component.LocalConversationListPlatform
+import com.dino.message.chatfeature.presentation.component.rememberAndroidConversationListPlatform
 import com.dino.message.corefeature.presentation.util.rememberLayoutDirection
 import com.dino.message.corefeature.domain.model.AppLanguage
 import com.dino.message.corefeature.presentation.util.toLayoutDirection
@@ -97,6 +99,7 @@ class MainActivity : ComponentActivity() {
                 val platformUiEffect = rememberAndroidPlatformUiEffect()
                 val platformBackHandler = rememberAndroidPlatformBackHandler()
                 val platformMediaRenderer = rememberAndroidPlatformMediaRenderer()
+                val conversationListPlatform = rememberAndroidConversationListPlatform()
 
                 val navController = rememberNavController()
                 LaunchedEffect(navController) { routeNotificationIntents(navController) }
@@ -112,6 +115,7 @@ class MainActivity : ComponentActivity() {
                         LocalPlatformUiEffect provides platformUiEffect,
                         LocalPlatformBackHandler provides platformBackHandler,
                         LocalPlatformMediaRenderer provides platformMediaRenderer,
+                        LocalConversationListPlatform provides conversationListPlatform,
                         LocalChatTextDirection provides { text -> rememberLayoutDirection(text) },
                         LocalChatVoiceBubble provides { url, sent -> AndroidChatVoiceBubble(url, sent) },
                         LocalRelativeTimeFormatter provides ::getRelativeTimeLabel,

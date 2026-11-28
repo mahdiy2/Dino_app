@@ -1,9 +1,11 @@
 package com.dino.message.chatfeature.presentation.component
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -15,13 +17,17 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import com.dino.message.chatfeature.domain.model.MessageDeliveryStatus
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
-import com.dino.message.chatfeature.domain.model.MessageAttachment
+import com.dino.message.chatfeature.domain.model.MessageEntity
+import com.dino.message.chatfeature.domain.util.encodeMessageReactions
+import com.dino.message.groupfeature.domain.model.GroupMessageEntity
+import com.dino.message.groupfeature.presentation.component.GroupChatSurface
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryStateHolder
 import com.dino.message.corefeature.domain.upload.UploadMediaPicker
 import com.dino.message.corefeature.domain.upload.UploadMediaCategory
@@ -43,96 +49,127 @@ internal fun ConversationHistoryScreen(
     val holder = rememberStateHolder(ConversationHistoryStateHolder::class, route, privateKey, parameters = listOf(route))
     val state by holder.state.collectAsState()
     val uriHandler = LocalUriHandler.current
-    var preview by remember(holder) { mutableStateOf<MessageAttachment?>(null) }
+    var preview by remember(holder) { mutableStateOf<String?>(null) }
     var draft by remember(holder) { mutableStateOf("") }
     LaunchedEffect(holder) { holder.load(privateKey, restore = true) }
     LaunchedEffect(holder) { holder.observeMessages(route) }
     LaunchedEffect(holder) { holder.messageChanges.collect { holder.refreshFromRealtime(privateKey) } }
 
     val listState = rememberLazyListState()
+    val idsByKey = remember(state.rows, route) {
+        state.rows.mapNotNull { message ->
+            message.row.id?.let { id -> (if (route is AppRoute.Chat) "msg:$id" else id) to id }
+        }.toMap()
+    }
+    val currentKeys by rememberUpdatedState(idsByKey)
     LaunchedEffect(holder, state.connected, privateKey != null) {
         if (!state.connected) return@LaunchedEffect
-        snapshotFlow {
-            listState.layoutInfo.visibleItemsInfo.mapNotNull {
-                (it.key as? String)?.takeIf { key -> key.startsWith("message:") }?.removePrefix("message:")
-            }.toSet()
-        }.collect { ids ->
-            holder.synchronizeReceipts(ids, privateKey != null || (route as? AppRoute.GroupChat)?.isPublicRoom == true)
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { currentKeys[it.key] }.toSet() }
+            .collect { ids ->
+                holder.synchronizeReceipts(ids, privateKey != null || (route as? AppRoute.GroupChat)?.isPublicRoom == true)
+            }
+    }
+
+    fun openAttachment(type: String?, url: String?) {
+        if (url == null) return
+        if (type == "image") preview = url
+        else if (type == "video" && (url.startsWith("https://", true) || url.startsWith("http://", true))) {
+            uriHandler.openUri(url)
         }
     }
-    LazyColumn(Modifier.fillMaxSize().padding(16.dp), state = listState) {
-        item {
+    val rows = remember(state.rows) { state.rows.sortedByDescending { it.row.timestamp } }
+    val statuses = remember(rows, username, state.delivery) {
+        rows.filter { it.row.sender == username }.mapNotNull { it.row.id }
+            .associateWith { state.delivery[it] ?: MessageDeliveryStatus.SENT }
+    }
+    val loadOlder = if (state.cursor == null) null else ({ holder.load(privateKey, older = true) })
+    val openPost: (Long) -> Unit = { holder.open(AppRoute.SharedPostDetails(it)) }
+
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Text(title, style = MaterialTheme.typography.headlineMedium)
+        Row {
             TextButton(onClick = onBack) { Text("Back") }
-            Text(title, style = MaterialTheme.typography.headlineMedium)
             if (route is AppRoute.GroupChat) {
                 TextButton(onClick = { holder.open(AppRoute.GroupMembers(route.groupId, route.groupName)) }) {
                     Text("Members")
                 }
             }
-            if (privateKey == null) unlock()
             TextButton(onClick = { holder.load(privateKey) }, enabled = !state.loading) { Text("Refresh") }
-            if (state.loading) CircularProgressIndicator()
-            if (state.showingCachedHistory) Text("Showing saved messages")
-            state.error?.let { Text(it.asComposeString(), color = MaterialTheme.colorScheme.error) }
-            if (!state.loading && state.error == null && state.rows.isEmpty()) Text("No messages")
-        }
-        itemsIndexed(state.rows, key = { index, message -> message.row.id?.let { "message:$it" } ?: "local:$index" }) { _, message ->
-            Text("@${message.row.sender}", style = MaterialTheme.typography.labelMedium)
-            val attachment = message.row.attachment
-            val url = attachment?.url
-            val sent = message.row.sender == username
-            val openAttachment: (() -> Unit)? = when {
-                attachment == null || url == null -> null
-                attachment.type == "image" -> ({ preview = attachment })
-                attachment.type == "video" &&
-                    (url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)) ->
-                    ({ uriHandler.openUri(url) })
-                else -> null
+            if (loadOlder != null) {
+                TextButton(onClick = loadOlder, enabled = !state.loading) { Text("Load older messages") }
             }
-            ChatContainer(
-                text = message.text.orEmpty(),
-                sent = sent,
-                messageType = attachment?.type ?: "text",
-                attachmentType = attachment?.type,
-                attachmentUrl = url,
-                attachmentMimeType = attachment?.mimeType,
-                attachmentFileName = attachment?.fileName,
-                deliveryStatus = if (sent) state.delivery[message.row.id] ?: MessageDeliveryStatus.SENT else null,
-                onAttachmentClick = openAttachment,
-                onPostShareClick = { postId -> holder.open(AppRoute.SharedPostDetails(postId)) },
-            )
         }
-        if (state.cursor != null) {
-            item {
-                TextButton(onClick = { holder.load(privateKey, older = true) }, enabled = !state.loading) {
-                    Text("Load older messages")
-                }
+        if (privateKey == null) unlock()
+        if (state.loading) CircularProgressIndicator()
+        if (state.showingCachedHistory) Text("Showing saved messages")
+        state.error?.let { Text(it.asComposeString(), color = MaterialTheme.colorScheme.error) }
+        if (!state.loading && state.error == null && state.rows.isEmpty()) Text("No messages")
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (route) {
+                is AppRoute.Chat -> ChatSurface(
+                    state = listState,
+                    items = remember(rows, route, username) {
+                        rows.mapIndexed { index, message ->
+                            val row = message.row
+                            MessageEntity(
+                                id = index + 1, messageId = row.id, chatId = route.chatId,
+                                senderOrReceiver = if (row.sender == username) username else route.chatId,
+                                content = message.text.orEmpty(), timestamp = row.timestamp, messageType = row.type,
+                                attachmentType = row.attachment?.type, attachmentUrl = row.attachment?.url,
+                                attachmentMimeType = row.attachment?.mimeType, attachmentFileName = row.attachment?.fileName,
+                                reactionsJson = encodeMessageReactions(row.reactions),
+                            )
+                        }
+                    },
+                    sender = route.chatId,
+                    messageDeliveryStatuses = statuses,
+                    onAttachmentClick = { openAttachment(it.attachmentType, it.attachmentUrl) },
+                    onPostShareClick = openPost,
+                )
+                is AppRoute.GroupChat -> GroupChatSurface(
+                    state = listState,
+                    items = remember(rows, route) {
+                        rows.mapIndexed { index, message ->
+                            val row = message.row
+                            GroupMessageEntity(
+                                id = index + 1, messageId = row.id.orEmpty(), groupId = route.groupId,
+                                sender = row.sender, content = message.text.orEmpty(), timestamp = row.timestamp,
+                                messageType = row.type, attachmentType = row.attachment?.type, attachmentUrl = row.attachment?.url,
+                                attachmentMimeType = row.attachment?.mimeType, attachmentFileName = row.attachment?.fileName,
+                                reactionsJson = encodeMessageReactions(row.reactions),
+                            )
+                        }
+                    },
+                    currentUsername = username,
+                    messageDeliveryStatuses = statuses,
+                    onAttachmentClick = { openAttachment(it.attachmentType, it.attachmentUrl) },
+                    onPostShareClick = openPost,
+                )
+                else -> Unit
             }
         }
         if (holder.canSend && publicKey != null) {
-            item {
-                state.attachmentName?.let { name ->
-                    Text(name)
-                    TextButton(onClick = holder::removeAttachment, enabled = !state.sending) {
-                        Text("Remove attachment")
-                    }
+            state.attachmentName?.let { name ->
+                Text(name)
+                TextButton(onClick = holder::removeAttachment, enabled = !state.sending) {
+                    Text("Remove attachment")
                 }
-                ChatScreenBottomAppBar(
-                    draftText = draft,
-                    onInputTextChanged = { draft = it },
-                    onSendClicked = { text -> holder.send(text, publicKey) { draft = "" } },
-                    onPickImage = { holder.pickAttachment(picker, UploadMediaCategory.Image) },
-                    onPickVideo = { holder.pickAttachment(picker, UploadMediaCategory.Video) },
-                    onPickAudio = { holder.pickAttachment(picker, UploadMediaCategory.Audio) },
-                    attachmentReady = state.attachmentName != null,
-                    showVoiceControl = false,
-                    enabled = !state.sending && !state.pickingAttachment,
-                )
-                state.sendStatus?.let { Text(it) }
             }
+            ChatScreenBottomAppBar(
+                draftText = draft,
+                onInputTextChanged = { draft = it },
+                onSendClicked = { text -> holder.send(text, publicKey) { draft = "" } },
+                onPickImage = { holder.pickAttachment(picker, UploadMediaCategory.Image) },
+                onPickVideo = { holder.pickAttachment(picker, UploadMediaCategory.Video) },
+                onPickAudio = { holder.pickAttachment(picker, UploadMediaCategory.Audio) },
+                attachmentReady = state.attachmentName != null,
+                showVoiceControl = false,
+                enabled = !state.sending && !state.pickingAttachment,
+            )
+            state.sendStatus?.let { Text(it) }
         }
     }
-    preview?.let { attachment ->
-        ChatMediaViewerDialog(attachment.url.orEmpty(), isVideo = false, onDismiss = { preview = null })
+    preview?.let { url ->
+        ChatMediaViewerDialog(url, isVideo = false, onDismiss = { preview = null })
     }
 }

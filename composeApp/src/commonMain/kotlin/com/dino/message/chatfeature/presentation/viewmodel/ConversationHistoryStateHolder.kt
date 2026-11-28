@@ -2,6 +2,7 @@ package com.dino.message.chatfeature.presentation.viewmodel
 
 import com.dino.message.chatfeature.domain.model.MessageAttachment
 import com.dino.message.chatfeature.domain.model.MessageDeliveryStatus
+import com.dino.message.chatfeature.domain.model.MessageReaction
 import com.dino.message.corefeature.data.socket.SharedRealtimeGateway
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -45,6 +46,8 @@ internal class ConversationHistoryStateHolder(
         val encryptedKey: String?,
         val plaintext: Boolean,
         val attachment: MessageAttachment?,
+        val type: String = "text",
+        val reactions: List<MessageReaction> = emptyList(),
     )
 
     @Serializable
@@ -216,7 +219,7 @@ internal class ConversationHistoryStateHolder(
                 when (val result = fetch(previous.cursor.takeIf { older })) {
                     is Resource.Success -> {
                         val rows = display(result.data.rows)
-                        val merged = (if (older) previous.rows + rows else rows).distinctBy { it.row.id ?: it.row }
+                        val merged = (if (older) rows + previous.rows else rows).distinctBy { it.row.id ?: it.row }
                         val nextCursor = result.data.nextCursor
                         mutableState.update {
                             it.copy(rows = merged, cursor = nextCursor, showingCachedHistory = false)

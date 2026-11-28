@@ -223,7 +223,7 @@ internal class SignedInFeatures(
                         ConversationHistoryStateHolder.Page(page.messages.map { row ->
                             ConversationHistoryStateHolder.Row(
                                 row.messageId, row.from, row.timestamp, row.message, row.encryptedKey,
-                                isPlaintextStoryMessage(row.attachment?.type, row.encryptedKey), row.attachment,
+                                isPlaintextStoryMessage(row.attachment?.type, row.encryptedKey), row.attachment, row.type, row.reactions,
                             )
                         }, page.nextBefore.takeIf { page.hasMore })
                     }
@@ -232,7 +232,7 @@ internal class SignedInFeatures(
                             ConversationHistoryStateHolder.Row(
                                 row.messageId, row.from, row.timestamp, row.message,
                                 row.encryptedKeys?.get(auth.getUsername()) ?: row.encryptedKey,
-                                row.encryptionMode == "none", row.attachment,
+                                row.encryptionMode == "none", row.attachment, row.type, row.reactions,
                             )
                         }, page.nextBefore.takeIf { page.hasMore })
                     }

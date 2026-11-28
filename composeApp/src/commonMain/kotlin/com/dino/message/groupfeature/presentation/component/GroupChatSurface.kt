@@ -1,6 +1,5 @@
 package com.dino.message.groupfeature.presentation.component
 
-import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,13 +22,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.dino.message.DinoOrderApplication
 import com.dino.message.chatfeature.presentation.component.ChatContainer
+import com.dino.message.chatfeature.presentation.component.LocalConversationListPlatform
 import com.dino.message.chatfeature.presentation.component.MessageReactionSummaryRow
 import com.dino.message.chatfeature.presentation.component.SwipeToReply
 import com.dino.message.chatfeature.domain.model.MessageDeliveryStatus
@@ -41,7 +39,6 @@ import com.dino.message.groupfeature.domain.model.GroupMessageEntity
 import com.dino.message.profilefeature.presentation.component.ProfileAvatarMedia
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-private const val GROUP_CHAT_SURFACE_TAG = "GroupChatSurface"
 
 @Composable
 fun GroupChatSurface(
@@ -79,18 +76,10 @@ fun GroupChatSurface(
     }
     val renderItems = sanitizedItems.first
     val duplicateKeys = sanitizedItems.second
-    val crashReporter = (LocalContext.current.applicationContext as? DinoOrderApplication)?.crashReporter
-
-    LaunchedEffect(duplicateKeys) {
+    val platform = LocalConversationListPlatform.current
+    LaunchedEffect(duplicateKeys, platform) {
         if (duplicateKeys.isNotEmpty()) {
-            Log.w(
-                GROUP_CHAT_SURFACE_TAG,
-                "Dropped ${duplicateKeys.size} duplicate group message key(s)"
-            )
-            crashReporter?.addBreadcrumb(
-                category = "ui_list_keys",
-                message = "group_chat dup=${duplicateKeys.size} total=${items.size} unique=${renderItems.size}"
-            )
+            platform.reportDuplicateKeys("group_chat", duplicateKeys.size, items.size, renderItems.size)
         }
     }
 

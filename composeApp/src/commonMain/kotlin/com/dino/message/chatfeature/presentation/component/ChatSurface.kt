@@ -1,6 +1,5 @@
 package com.dino.message.chatfeature.presentation.component
 
-import android.util.Log
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
@@ -26,25 +25,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.dino.message.DinoOrderApplication
 import com.dino.message.chatfeature.domain.model.MessageDeliveryStatus
 import com.dino.message.chatfeature.domain.model.MessageEntity
 import com.dino.message.chatfeature.domain.util.decodeMessageReactions
 import com.dino.message.corefeature.presentation.ui.theme.DPMedium
 import com.dino.message.corefeature.presentation.ui.theme.DPSmall
-import com.dino.message.corefeature.presentation.util.parseServerInstant
 import kotlinx.coroutines.flow.distinctUntilChanged
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
-private const val CHAT_SURFACE_TAG = "ChatSurface"
-private val chatDateLabelFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -80,18 +71,10 @@ fun ChatSurface(
     }
     val renderItems = sanitizedItems.first
     val duplicateKeys = sanitizedItems.second
-    val crashReporter = (LocalContext.current.applicationContext as? DinoOrderApplication)?.crashReporter
-
-    LaunchedEffect(duplicateKeys) {
+    val platform = LocalConversationListPlatform.current
+    LaunchedEffect(duplicateKeys, platform) {
         if (duplicateKeys.isNotEmpty()) {
-            Log.w(
-                CHAT_SURFACE_TAG,
-                "Dropped ${duplicateKeys.size} duplicate chat message key(s)"
-            )
-            crashReporter?.addBreadcrumb(
-                category = "ui_list_keys",
-                message = "chat dup=${duplicateKeys.size} total=${items.size} unique=${renderItems.size}"
-            )
+            platform.reportDuplicateKeys("chat", duplicateKeys.size, items.size, renderItems.size)
         }
     }
 
@@ -129,23 +112,21 @@ fun ChatSurface(
                 }
             }
     }
-    val decoratedItems = remember(renderItems, sender) {
+    val decoratedItems = remember(renderItems, sender, platform) {
         buildList(renderItems.size) {
             renderItems.forEachIndexed { index, message ->
                 val olderMessage = renderItems.getOrNull(index + 1)
-                val dateLabel = dateSeparatorLabelForBoundary(
-                    newerTimestamp = message.timestamp,
-                    olderTimestamp = olderMessage?.timestamp
-                )
-                if (dateLabel != null) {
-                    add(ChatListEntry.DateHeader("date:${message.timestamp}:${message.id}", dateLabel))
+                val date = platform.dateKey(message.timestamp)
+                val olderDate = platform.dateKey(olderMessage?.timestamp)
+                if (date != null && date != olderDate) {
+                    add(ChatListEntry.DateHeader("date:${message.timestamp}:${message.id}", platform.dateLabel(date)))
                 }
 
                 val isMine = message.senderOrReceiver != sender
                 val groupedWithPrevious = olderMessage?.let { previous ->
                     val previousIsMine = previous.senderOrReceiver != sender
                     previousIsMine == isMine &&
-                        isSameLocalDay(previous.timestamp, message.timestamp)
+                        date != null && olderDate == date
                 } ?: false
                 val bottomPadding = if (groupedWithPrevious) 2.dp else DPMedium
                 add(
@@ -315,37 +296,4 @@ private fun DateSeparatorChip(
             )
         }
     }
-}
-
-private fun dateSeparatorLabelForBoundary(
-    newerTimestamp: String?,
-    olderTimestamp: String?
-): String? {
-    val newerDate = timestampToLocalDate(newerTimestamp) ?: return null
-    val olderDate = timestampToLocalDate(olderTimestamp)
-    if (olderDate == newerDate) return null
-    return humanizedDateLabel(newerDate)
-}
-
-private fun humanizedDateLabel(date: LocalDate): String {
-    val today = LocalDate.now()
-    return when (date) {
-        today -> "Today"
-        today.minusDays(1) -> "Yesterday"
-        else -> date.format(chatDateLabelFormatter)
-    }
-}
-
-private fun isSameLocalDay(
-    firstTimestamp: String?,
-    secondTimestamp: String?
-): Boolean {
-    val first = timestampToLocalDate(firstTimestamp) ?: return false
-    val second = timestampToLocalDate(secondTimestamp) ?: return false
-    return first == second
-}
-
-private fun timestampToLocalDate(timestamp: String?): LocalDate? {
-    val instant = parseServerInstant(timestamp) ?: return null
-    return instant.atZone(ZoneId.systemDefault()).toLocalDate()
 }
