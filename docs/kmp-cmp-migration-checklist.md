@@ -329,8 +329,10 @@ Android completion are in `b505ee7`.
   `sender` or numeric `groupId` where needed. An optional `eventId` sets the
   notification replacement tag. Run `node --test scripts/verify-browser-notifications.cjs`
   to check the handler. A Chrome 158 DevTools-dispatched push posted the
-  generic notification after the app tab closed. Subscription registration
-  and end-to-end delivery through the backend and push provider remain open.
+  generic notification after the app tab closed. Backend commit `ef4899d`
+  adds the browser-session subscription API and revokes subscriptions at
+  logout or session replacement. All 14 browser-session tests passed.
+  Chrome opt-in and end-to-end delivery through the push provider remain open.
 - Native Linux runtime checks remain deferred. Linux desktop notifications
   and iOS APNs and background scheduling remain open.
   The checked-in iOS target hits the Room 2.8.4 ABI mismatch with Kotlin
