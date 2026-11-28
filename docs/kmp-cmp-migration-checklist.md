@@ -148,7 +148,7 @@ viewer and helpers. Nine API 37 Android instrumentation tests passed
 after the repository and group-management migration.
 
 Backend commit `530f43a` repairs the RSA and public-room expiry test fixtures.
-All 45 socket tests and eight browser-session tests pass. The full 253-test
+All 45 socket tests and nine browser-session tests pass. The full 253-test
 backend run retains seven failures and four errors already present in the
 baseline.
 
@@ -159,10 +159,20 @@ sessions. The Chrome launcher restored inbox, private and group history,
 and group member routes against a disposable backend. The smoke test
 verified the live route requests and fixture group listing.
 
-The open items still require the full shared conversation and attachment
-composer on all three launchers, realtime delivery and acknowledgements,
-browser socket authentication, persistent browser history and attachment
-staging, and live three-target encrypted send and recovery verification.
+Client commits `93fe4fc` and `9d37d80` add acknowledgement-based outbox
+retention and encrypted text composition through the desktop Room outbox.
+Client commit `217db23` connects Chrome through its IndexedDB outbox, and
+backend commit `598c21c` binds browser socket polling to the session cookie.
+The normal Chrome launcher connected and returned to sign-in after server
+revocation. Client commit `f237a72` adds account-scoped browser history with
+ciphertext persistence. The browser test verified reopening the store and
+isolation by account and conversation. Both architecture checks, desktop JVM
+tests on macOS, and Chrome/Wasm tests passed for the history changes.
+
+Remaining work includes full shared Android conversation integration,
+attachment composition and staging, delivery and read state integration,
+and live encrypted send and recovery verification on Android and Chrome.
+Native Linux and Windows runtime testing is deferred at the user's request.
 
 ### 5. Posts, stories, and media
 
