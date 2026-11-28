@@ -64,6 +64,17 @@ class SharedRealtimeGatewayTest {
         runCurrent()
         assertEquals(listOf<List<Any?>>(listOf(payload)), received)
         assertEquals(listOf<Pair<String, Any?>>("send_message" to payload), active.sent)
+        assertEquals(1, store.rows.size)
+        advanceTimeBy(7_000)
+        runCurrent()
+        assertEquals(listOf<Pair<String, Any?>>("send_message" to payload, "send_message" to payload), active.sent)
+        val wrongAck = Json.parseToJsonElement("""{"to":"carol","client_message_id":"id","message_id":"saved"}""")
+        active.packets.send(IncomingPacket.Event("message_sent", listOf(wrongAck)))
+        runCurrent()
+        assertEquals(1, store.rows.size)
+        val ack = Json.parseToJsonElement("""{"to":"bob","client_message_id":"id","message_id":"saved"}""")
+        active.packets.send(IncomingPacket.Event("message_sent", listOf(ack)))
+        runCurrent()
         assertTrue(store.rows.isEmpty())
 
         active.packets.send(IncomingPacket.EngineClose)
@@ -71,6 +82,38 @@ class SharedRealtimeGatewayTest {
         advanceTimeBy(1_000)
         runCurrent()
         assertEquals(listOf("new", "new"), active.tokens)
+    }
+
+    @Test
+    fun connectedGroupSendsRemainDurableAndCanBeAcknowledgedOutOfOrder() = runTest {
+        val store = MemoryStore()
+        val connection = FakeConnection()
+        val gateway = SharedRealtimeGateway({ "alice" }, { "token" }, store, backgroundScope,
+            { testScheduler.currentTime }) { connection }
+        gateway.connect()
+        runCurrent()
+        connection.packets.send(IncomingPacket.Connected)
+        runCurrent()
+
+        val first = Json.parseToJsonElement("""{"group_id":1,"client_message_id":"first"}""")
+        val second = Json.parseToJsonElement("""{"group_id":1,"client_message_id":"second"}""")
+        assertEquals(SendResult.QUEUED, gateway.send("send_group_message", first))
+        assertEquals(SendResult.QUEUED, gateway.send("send_group_message", second))
+        assertEquals(2, store.rows.size)
+        advanceTimeBy(2)
+        runCurrent()
+        assertEquals(listOf<Pair<String, Any?>>(
+            "send_group_message" to first, "send_group_message" to second,
+        ), connection.sent)
+        assertEquals(2, store.rows.size)
+
+        val ack = Json.parseToJsonElement("""{"group_id":1,"client_message_id":"second","message_id":"saved"}""")
+        connection.packets.send(IncomingPacket.Event("group_message_sent", listOf(ack)))
+        runCurrent()
+        assertEquals(1, store.rows.size)
+        assertEquals(first, SocketOutboundPayloadCodec.decodeValue(
+            store.rows.values.single().payloadType, store.rows.values.single().payloadBody,
+        ))
     }
 
     @Test

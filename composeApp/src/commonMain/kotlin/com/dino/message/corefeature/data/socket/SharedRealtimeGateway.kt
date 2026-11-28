@@ -18,6 +18,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -46,6 +48,7 @@ class SharedRealtimeGateway internal constructor(
     private var owner: String? = null
     private var enabled = false
     private val awaitingDeletion = mutableSetOf<String>()
+    private val awaitingMessageAcks = mutableMapOf<String, SocketOutboundRetryQueue.QueueItem>()
     private var token: String? = null
     private var connection: SocketIoConnection? = null
     private var connectionJob: Job? = null
@@ -84,6 +87,7 @@ class SharedRealtimeGateway internal constructor(
                 store.getAll().filter { it.ownerUsername == account }.forEach { store.deleteByQueueId(it.queueId) }
             }
             owner = null
+            awaitingDeletion.clear()
             queue.clear()
             count.value = 0
         }
@@ -95,8 +99,9 @@ class SharedRealtimeGateway internal constructor(
             if (!storageCall { connectLocked(false) }.success) return@withLock SendResult.STORAGE_FAILED
             val account = owner ?: return@withLock SendResult.DISCONNECTED
             if (token == null) return@withLock SendResult.DISCONNECTED
-            if (sendConnected(event, payload)) return@withLock SendResult.SENT
-            val key = dedupeKey ?: SocketRetryPolicy.autoDedupeKey(event, payload as? JsonObject)
+            val messageAckKey = messageAckKey(event, payload)
+            if (messageAckKey == null && sendConnected(event, payload)) return@withLock SendResult.SENT
+            val key = messageAckKey ?: dedupeKey ?: SocketRetryPolicy.autoDedupeKey(event, payload as? JsonObject)
             if (key == null && !SocketRetryPolicy.requiresRetry(event)) return@withLock SendResult.DISCONNECTED
             when (val result = queue.enqueue(event, payload, key)) {
                 SocketOutboundRetryQueue.EnqueueResult.AlreadyQueued -> SendResult.ALREADY_QUEUED
@@ -133,6 +138,7 @@ class SharedRealtimeGateway internal constructor(
         val accountChanged = account != owner
         if (accountChanged || credential != token || force) retireLocked()
         if (accountChanged) {
+            awaitingDeletion.clear()
             val items = if (account == null) emptyList() else store.getAll()
                 .filter { it.ownerUsername == account }
                 .mapNotNull { row ->
@@ -161,6 +167,7 @@ class SharedRealtimeGateway internal constructor(
     }
 
     private fun retireLocked() {
+        resetMessageAckWaits()
         connection = null
         token = null
         connectionJob?.cancel()
@@ -213,7 +220,14 @@ class SharedRealtimeGateway internal constructor(
     private suspend fun notify(target: SocketIoConnection, event: String, args: List<Any?>, next: State? = null) {
         val callbacks = lock.withLock {
             if (connection !== target) return
-            next?.let { state.value = it }
+            next?.let {
+                state.value = it
+                if (it != State.CONNECTED) resetMessageAckWaits()
+            }
+            val acknowledged = receivedMessageAckKey(event, args.firstOrNull())?.let {
+                awaitingMessageAcks.remove(it)
+            }
+            if (acknowledged != null) awaitingDeletion.add(acknowledged.queueId)
             wake.trySend(Unit)
             listeners.filterKeys { it.second == event }.values.toList()
         }
@@ -227,22 +241,37 @@ class SharedRealtimeGateway internal constructor(
     private suspend fun flushLocked(): Long? {
         if (!enabled) return null
         if (!storageCall { connectLocked(false) }.success) return 1_000
+        awaitingDeletion.firstOrNull()?.let { return removeDeliveredLocked(it) }
+
         val wait = queue.millisUntilNextReady() ?: return null
         if (wait > 0) return wait
         if (state.value != State.CONNECTED) return null
         val item = queue.peekReady() ?: return 1
-        if (item.queueId in awaitingDeletion || sendConnected(item.event, item.payload)) {
+        val ackKey = messageAckKey(item.event, item.payload)
+        val sent = sendConnected(item.event, item.payload)
+        if (sent && ackKey != null) {
+            awaitingMessageAcks[ackKey] = item
+            queue.restoreItem(item.copy(nextAttemptAtMs = now() + 7_000))
+            return 1
+        }
+        if (sent) {
             awaitingDeletion.add(item.queueId)
-            if (!storageCall { store.deleteByQueueId(item.queueId) }.success) return 1_000
-            awaitingDeletion.remove(item.queueId)
-            queue.markSuccess(item.queueId)
+            return removeDeliveredLocked(item.queueId)
         } else {
             val persisted = when (val failure = queue.markFailure(item.queueId)) {
                 is SocketOutboundRetryQueue.FailureResult.RetryScheduled -> storageCall {
                     store.updateRetryState(item.queueId, failure.item.attempts, failure.item.nextAttemptAtMs)
                 }.success
-                is SocketOutboundRetryQueue.FailureResult.Dropped ->
-                    storageCall { store.deleteByQueueId(item.queueId) }.success
+                is SocketOutboundRetryQueue.FailureResult.Dropped -> {
+                    if (ackKey != null) {
+                        // A transport failure has no server outcome. Keep the durable message pending.
+                        val nextAttempt = now() + 15_000
+                        queue.restoreItem(item.copy(nextAttemptAtMs = nextAttempt))
+                        storageCall { store.updateRetryState(item.queueId, item.attempts, nextAttempt) }.success
+                    } else {
+                        storageCall { store.deleteByQueueId(item.queueId) }.success
+                    }
+                }
                 null -> true
             }
             if (!persisted) {
@@ -252,6 +281,34 @@ class SharedRealtimeGateway internal constructor(
         }
         count.value = queue.size
         return 1
+    }
+
+    private suspend fun removeDeliveredLocked(queueId: String): Long {
+        if (!storageCall { store.deleteByQueueId(queueId) }.success) return 1_000
+        awaitingDeletion.remove(queueId)
+        queue.markSuccess(queueId)
+        count.value = queue.size
+        return 1
+    }
+
+    private fun resetMessageAckWaits() {
+        awaitingMessageAcks.values.forEach { queue.restoreItem(it.copy(nextAttemptAtMs = now())) }
+        awaitingMessageAcks.clear()
+    }
+
+    private fun messageAckKey(event: String, payload: Any?): String? = when (event) {
+        "send_message", "send_group_message" -> SocketRetryPolicy.autoDedupeKey(event, payload as? JsonObject)
+        else -> null
+    }
+
+    private fun receivedMessageAckKey(event: String, payload: Any?): String? {
+        val acknowledgment = payload as? JsonObject ?: return null
+        if ((acknowledgment["message_id"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) return null
+        return when (event) {
+            "message_sent" -> messageAckKey("send_message", acknowledgment)
+            "group_message_sent" -> messageAckKey("send_group_message", acknowledgment)
+            else -> null
+        }
     }
 
     private fun dedupePrefix(account: String): String = "${account.length}:$account:"
