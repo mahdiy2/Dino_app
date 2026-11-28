@@ -1,6 +1,7 @@
 package com.dino.message.corefeature.data.upload
 
 import com.dino.message.chatfeature.domain.model.MessageAttachment
+import com.dino.message.chatfeature.data.remote.dto.MessageAttachment as UploadedAttachmentDto
 import com.dino.message.corefeature.data.spref.SPrefManager
 import com.dino.message.corefeature.data.spref.SecureKeyValueStore
 import com.dino.message.corefeature.domain.model.asStringResourceContent
@@ -94,7 +95,14 @@ class AndroidMediaOutboxTest {
         }
         val outbox = outbox(db, session, work, this, MediaSubmissionExecutor { _, _ ->
             uploads++
-            Resource.Success(Json.encodeToString(MessageAttachment("image", "https://example.test/photo")))
+            Resource.Success(Json.encodeToString(UploadedAttachmentDto(
+                type = "image",
+                url = "https://example.test/photo",
+                mimeType = "image/jpeg",
+                fileName = "photo.jpg",
+                sizeBytes = 7,
+                objectName = "attachments/photo.jpg",
+            )))
         }, transport) { true }
         outbox.restore()
         val observer = launch {
@@ -110,6 +118,8 @@ class AndroidMediaOutboxTest {
         assertEquals(1, uploads)
         assertEquals(deliveries[0], deliveries[1])
         assertTrue(deliveries.first().contains(OPERATION))
+        assertTrue(deliveries.first().contains(""""mime_type":"image/jpeg""""))
+        assertTrue(deliveries.first().contains(""""file_name":"photo.jpg""""))
 
         val pending = launch {
             outbox.submit(
