@@ -1,5 +1,7 @@
 package com.dino.message.preview
 
+import com.dino.message.corefeature.data.db.buildMessageDatabase
+import com.dino.message.corefeature.data.socket.RoomSocketOutboundQueueStore
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import com.dino.message.corefeature.data.remote.createAppHttpClient
@@ -14,6 +16,7 @@ import com.dino.message.corefeature.presentation.navigation.AccountKeyWorkflow
 import com.dino.message.corefeature.presentation.navigation.ShellRegistrationApi
 import com.dino.message.corefeature.data.crypto.createPlatformMessageCrypto
 import io.ktor.client.engine.cio.CIO
+import java.nio.file.Files
 import java.nio.file.Path
 
 fun main() {
@@ -28,13 +31,17 @@ fun main() {
     val settings = DesktopAppSettingsStore()
     val picker = DesktopUploadMediaPicker()
     val keys = AccountKeyWorkflow(DesktopAccountKeyVault(store), session, ShellRegistrationApi(http), createPlatformMessageCrypto(), false)
+    val messagingDirectory = Files.createDirectories(Path.of(dataDirectory, "secmessage"))
+    val database = buildMessageDatabase(messagingDirectory.resolve("messages.db").toString())
+    val outboundQueue = RoomSocketOutboundQueueStore(database.socketOutboundQueueDao())
     try {
         application {
             Window(onCloseRequest = ::exitApplication, title = "SecMessage") {
-                AuthenticatedApp(session, keys, http, baseUrl, settings, picker, images, currentTimeMillis = System::currentTimeMillis)
+                AuthenticatedApp(session, keys, http, baseUrl, settings, picker, images, currentTimeMillis = System::currentTimeMillis, outboundQueue = outboundQueue)
             }
         }
     } finally {
+        database.close()
         http.close()
     }
 }

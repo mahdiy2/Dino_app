@@ -6,6 +6,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,13 +30,17 @@ internal fun ConversationHistoryScreen(
     route: AppRoute.Screen,
     title: String,
     privateKey: String?,
+    publicKey: String?,
     onBack: () -> Unit,
     unlock: @Composable () -> Unit,
 ) {
     val holder = rememberStateHolder(ConversationHistoryStateHolder::class, route, privateKey, parameters = listOf(route))
     val state by holder.state.collectAsState()
     var preview by remember(holder) { mutableStateOf<MessageAttachment?>(null) }
+    var draft by remember(holder) { mutableStateOf("") }
     LaunchedEffect(holder) { holder.load(privateKey) }
+    LaunchedEffect(holder) { holder.observeMessages(route) }
+    LaunchedEffect(holder) { holder.messageChanges.collect { holder.load(privateKey) } }
 
     LazyColumn(Modifier.fillMaxSize().padding(16.dp)) {
         item {
@@ -65,6 +71,22 @@ internal fun ConversationHistoryScreen(
                 TextButton(onClick = { holder.load(privateKey, older = true) }, enabled = !state.loading) {
                     Text("Load older messages")
                 }
+            }
+        }
+        if (holder.canSend && publicKey != null) {
+            item {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !state.sending,
+                    label = { Text("Message") },
+                )
+                TextButton(
+                    onClick = { holder.send(draft, publicKey) { draft = "" } },
+                    enabled = !state.sending && draft.isNotBlank(),
+                ) { Text("Send") }
+                state.sendStatus?.let { Text(it) }
             }
         }
     }

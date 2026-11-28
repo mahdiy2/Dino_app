@@ -8,6 +8,13 @@ import com.dino.message.activitynotificationfeature.domain.usecase.MarkNotificat
 import com.dino.message.activitynotificationfeature.presentation.viewmodel.ActivityNotificationViewModel
 import com.dino.message.chatfeature.data.remote.ChatApiServiceImpl
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryStateHolder
+import com.dino.message.chatfeature.presentation.viewmodel.ConversationTextSender
+import com.dino.message.corefeature.data.socket.SharedRealtimeGateway
+import com.dino.message.corefeature.data.socket.SocketOutboundQueueStore
+import com.dino.message.corefeature.data.socket.createSharedRealtimeGateway
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import com.dino.message.corefeature.data.crypto.KmpBase64Codec
 import com.dino.message.corefeature.data.crypto.createPlatformMessageCrypto
 import com.dino.message.corefeature.domain.result.Resource
@@ -65,7 +72,7 @@ import kotlin.time.TimeSource
 internal class SignedInFeatures(
     http: HttpClient,
     baseUrl: String,
-    session: ShellSession,
+    private val session: ShellSession,
     username: String,
     private val settings: AppSettingsStore,
     private val events: UiEventBus,
@@ -73,6 +80,7 @@ internal class SignedInFeatures(
     currentTimeMillis: () -> Long,
     private val onSessionExpired: () -> Unit,
     private val endSession: suspend () -> Unit,
+    outboundQueue: SocketOutboundQueueStore?,
 ) : StateHolderFactory {
     private val sessionValues = SPrefManager(FeatureMemoryStore()).apply { setUsername(username) }
     private val auth = object : AuthSessionStore by sessionValues {
@@ -106,6 +114,28 @@ internal class SignedInFeatures(
     private val chats = ChatApiServiceImpl(http, auth, api, strings, clock, logger, codec)
     private val contacts = MainRepositoryImpl(MainApiServiceImpl(http, auth, api))
     private val groups = GroupApiServiceImpl(http, auth, api, strings, clock, logger, codec)
+    private val messagingScope = MainScope()
+    private val realtime = outboundQueue?.let {
+        createSharedRealtimeGateway(baseUrl, auth, it, messagingScope, currentTimeMillis)
+    }
+
+    fun startMessaging() {
+        val gateway = realtime ?: return
+        messagingScope.launch {
+            gateway.connect()
+            gateway.connectionState.collect { state ->
+                if (state == SharedRealtimeGateway.State.AUTH_REJECTED) {
+                    val previous = session.featureAccessToken()
+                    val refreshed = session.renewFeatureAccessToken(previous)
+                    if (refreshed.isBlank()) onSessionExpired()
+                    else if (refreshed != previous) gateway.connect()
+                }
+            }
+        }
+    }
+
+    fun close() = messagingScope.cancel()
+
     private val profiles = ProfileRepositoryImpl(ProfileApiServiceImpl(http, auth, api, clock, logger, codec))
     private val search = SearchRepositoryImpl(SearchApiServiceImpl(http, auth, api))
     private val reports = ReportRepositoryImpl(ReportApiServiceImpl(http, auth, api))
@@ -201,6 +231,12 @@ internal class SignedInFeatures(
         },
         crypto = createPlatformMessageCrypto(),
         events = events,
+        gateway = realtime,
+        sendText = realtime?.let { gateway ->
+            val sender = ConversationTextSender(chats, groups, createPlatformMessageCrypto(), gateway)
+            val send: suspend (String, String) -> SharedRealtimeGateway.SendResult = { body, key -> sender.send(route, body, key) }
+            send
+        },
     )
 
 }

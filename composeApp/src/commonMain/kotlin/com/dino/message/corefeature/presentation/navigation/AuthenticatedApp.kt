@@ -10,6 +10,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import com.dino.message.corefeature.data.socket.SocketOutboundQueueStore
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -55,6 +57,7 @@ internal fun AuthenticatedApp(
     mediaRenderer: PlatformMediaRenderer,
     canPickProfileVideo: Boolean = false,
     currentTimeMillis: () -> Long,
+    outboundQueue: SocketOutboundQueueStore? = null,
     bindNavigation: @Composable (androidx.navigation.NavHostController, Boolean) -> Unit = { _, _ -> },
 ) {
     val navigator = rememberNavController()
@@ -76,15 +79,19 @@ internal fun AuthenticatedApp(
                                     clipboard.value.setText(AnnotatedString(text))
                                 }
                             },
-                            currentTimeMillis, holder::restore, holder::endFeatureSession,
+                            currentTimeMillis, holder::restore, holder::endFeatureSession, outboundQueue,
                         )
                     }
+                }
+                DisposableEffect(featureFactory) {
+                    featureFactory?.startMessaging()
+                    onDispose { featureFactory?.close() }
                 }
                 AppShell(navigator, events, featureFactory ?: factory) { route ->
                     if (account != null && route != AppRoute.Splash && route != AppRoute.Login &&
                         route != AppRoute.Register) {
                         key(account) {
-                            SignedInFeatureContent(route, account, picker, canPickProfileVideo, holder::goBack, holder.messagingKey?.privateKey) {
+                            SignedInFeatureContent(route, account, picker, canPickProfileVideo, holder::goBack, holder.messagingKey) {
                                 Text("Signed in as @$account")
                                 holder.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                                 AccountKeyControls(keys, holder.messagingKey, holder::updateMessagingKey, holder::restore)

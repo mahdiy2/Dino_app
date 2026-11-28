@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.dino.message.activitynotificationfeature.presentation.screen.ActivityNotificationScreen
+import com.dino.message.authfeature.domain.model.AccountKeyRecord
 import com.dino.message.chatfeature.presentation.component.ConversationHistoryScreen
 import com.dino.message.corefeature.domain.upload.UploadMediaPicker
 import com.dino.message.corefeature.presentation.viewmodel.rememberStateHolder
@@ -51,17 +52,17 @@ internal fun SignedInFeatureContent(
     picker: UploadMediaPicker,
     canPickProfileVideo: Boolean,
     goBack: () -> Unit,
-    privateKey: String?,
+    messagingKey: AccountKeyRecord?,
     accountSettings: @Composable () -> Unit,
 ) {
     when (route) {
         AppRoute.Main, AppRoute.Thread -> SignedInFeed(username)
         AppRoute.Inbox -> InboxScreen(goBack)
         is AppRoute.Chat -> ConversationHistoryScreen(
-            route, route.displayName ?: route.chatId, privateKey, goBack, accountSettings,
+            route, route.displayName ?: route.chatId, messagingKey?.privateKey, messagingKey?.publicKey, goBack, accountSettings,
         )
         is AppRoute.GroupChat -> ConversationHistoryScreen(
-            route, route.groupName ?: "Group", privateKey, goBack, accountSettings,
+            route, route.groupName ?: "Group", messagingKey?.privateKey, messagingKey?.publicKey, goBack, accountSettings,
         )
         AppRoute.CreateGroup -> CreateGroupScreen()
         is AppRoute.GroupMembers -> GroupMembersScreen(route.groupId, route.groupName)
