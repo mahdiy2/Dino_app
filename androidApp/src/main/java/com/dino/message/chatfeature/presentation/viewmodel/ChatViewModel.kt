@@ -1453,7 +1453,8 @@ class ChatViewModel constructor(
                         val item = messages.optJSONObject(index) ?: return@repeat
                         val msgId = item.optString("message_id", "")
                         val ackableMessageId = PrivateAckScope.ackableMessageId(
-                            payload = item,
+                            sender = item.optString("from", ""),
+                            messageId = msgId,
                             chatId = chatId,
                             currentlyActiveChatId = activeChatState.activeChatId.value,
                         )
@@ -1497,7 +1498,8 @@ class ChatViewModel constructor(
                 }
                 val msgId = payload.optString("message_id", "")
                 val ackableMessageId = PrivateAckScope.ackableMessageId(
-                    payload = payload,
+                    sender = payload.optString("from", ""),
+                    messageId = msgId,
                     chatId = chatId,
                     currentlyActiveChatId = activeChatState.activeChatId.value,
                 )
