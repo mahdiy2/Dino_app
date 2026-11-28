@@ -7,7 +7,7 @@ platform shell supplying its own system integrations.
 | Target | Current state |
 | --- | --- |
 | Android | `:androidApp` launches the full app. Feed state, post details, search, accounts, and activity use shared code. Android supplies its existing story, playback, and messaging integrations. |
-| Linux desktop | The desktop launcher uses the shared sign-in, feed, search, account, and activity routes. Task 3 native Linux runtime verification is pending. |
+| Linux desktop | The desktop launcher uses the shared sign-in, feed, search, account, and activity routes. Task 3 was verified on Debian 13 ARM64. |
 | Chrome / Wasm | The Compose browser launcher opens the shared feed, search, account, and activity routes with a same-origin server session. |
 | iOS | Kotlin/Native targets and platform adapters exist. A full app shell and macOS verification are pending. |
 | macOS and Windows desktop | Runtime verification is deferred. Linux results apply to Linux. |
@@ -83,40 +83,42 @@ backend repository. Messaging screens remain under Task 4.
 
 ### 3. Feed, search, and account flows
 
-- [ ] Port the signed-in feed, thread and shared-post details, comments,
+- [x] Port the signed-in feed, thread and shared-post details, comments,
   reporting, and post deletion. Connect live user and post search to the
   backend and route real results to profiles and posts.
-- [ ] Port profiles and editing, followers and following, block list, settings,
+- [x] Port profiles and editing, followers and following, block list, settings,
   referrals, and About. Connect shared content to reusable state holders and
   preserve loading, empty, error, and retry behavior.
-- [ ] Wire the activity-notification list, unread state, replies, follow-back,
+- [x] Wire the activity-notification list, unread state, replies, follow-back,
   and destination routing into the shared shell.
 
-The Task 3 client changes are in `e01d2f3`. Browser-session authorization
-for the Task 3 APIs landed in backend commit `30f4524`. Native clients
-continue to use the existing bearer-token contracts.
+The Task 3 client implementation is in `e01d2f3` and the profile upload,
+shared feed block action, and Linux ARM64 fixes are in `c74b292`.
+Backend commit `30f4524` adds browser-session authorization for Task 3 APIs
+and preserves native bearer authentication.
 
-- On macOS 27.0 (Apple M4), both architecture checks passed. The isolated
-  Android debug build passed 56 unit tests and nine API 37 emulator
-  instrumentation tests with notification permission granted. The Android
-  launcher signed in and exercised the live feed, post details, and search.
-- The macOS desktop JVM suite passed 82 tests. Chrome 158 passed 75 Wasm
-  tests. The normal Chrome launcher exercised sign-in, session restoration,
-  feed, user and post search, browser back, post details, comment submission,
-  profile text editing, following and block lists, and activity mark-read
-  with two fixture accounts.
+- Both shared architecture checks passed on macOS. The isolated Android
+  debug build passed 56 unit tests and nine API 37 emulator instrumentation
+  tests with notification permission granted. The Android launcher exercised
+  the live feed, post details, search, reporting, blocking, activity reply
+  and follow-back, post navigation from activity, and owner deletion.
+- The desktop JVM suite passed 82 tests on macOS. The desktop launcher
+  also ran on Debian 13 ARM64 under Xvfb with native Linux runtime libraries.
+  Against the disposable backend it loaded the feed and search, saved a
+  profile edit, and displayed a reply from the Chrome account in activity.
+- Chrome 158 passed 75 Wasm tests. The launcher exercised sign-in, session
+  restoration, feed, user and post search, browser back, post details,
+  commenting, reporting, owner deletion, profile editing, following,
+  blocking and unblocking, and activity mark-read, reply, follow-back,
+  and destination routing with two fixture accounts. Profile image selection
+  was canceled and reopened, a rejected save was retried, and the uploaded
+  bytes were verified after reload using the object-storage fixture.
 - Eight focused backend tests passed on Python 3.12. Coverage included
   browser cookie identity, write-origin checks, expiry, revocation, native
-  bearer compatibility, a two-account feature workflow, and profile image
-  replacement with an object-storage fixture. The 207-test backend run
-  reproduced the unchanged baseline's seven failures and five errors.
-
-The checkboxes remain open pending native Linux runtime verification and
-full launcher coverage of mutations, including activity reply and follow-back.
-Chrome accepted the selected profile image in the headless picker smoke, but
-the run did not observe a save request. End-to-end profile uploads still need
-verification. The referral API remains disabled by the backend's existing
-feature flag.
+  bearer compatibility, a two-account workflow, and profile image replacement.
+  The 207-test backend run reproduced the unchanged baseline's seven failures
+  and five errors. The referral screen was exercised with the backend's
+  existing disabled feature flag.
 
 ### 4. Private and group messaging
 
