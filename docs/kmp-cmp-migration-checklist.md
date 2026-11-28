@@ -134,24 +134,28 @@ and preserves native bearer authentication.
   and Chrome. Cover legacy ciphertext, attachments, reconnect, auth refresh,
   offline resend, duplicate suppression, and session cleanup.
 
-Client commit `c998567` moves messaging repository mappings, delivery
-correlation helpers, and group creation and member-management screens and
-state holders into common code. Android retains its Room data through the
-shared native adapters. Backend commit `34ffb66` adds cookie authentication
-for messaging HTTP routes, with origin checks for writes and the inbox
-consume operation. Native bearer requests retain their existing format.
+Client commits `c998567` and `bc92604` move messaging repository mappings,
+message delivery and reaction helpers, the chat media viewer, and group
+creation and member-management screens and state holders into common code.
+Android retains its Room data, gallery save action, and video controls.
+Backend commit `34ffb66` adds cookie authentication for messaging HTTP routes,
+with origin checks for writes and the inbox consume operation. Native bearer
+requests retain their existing format.
 
-Both architecture checks, the Android debug build and 56 unit tests,
-nine API 37 instrumentation tests, 82 macOS desktop tests, and 75
-Chrome/Wasm tests passed. Seven backend
-browser-session tests passed. The full 208-test backend run reproduced the
-baseline's seven failures and five errors, including the socket suite's
-invalid RSA public-key fixture during setup.
+Both architecture checks, the Android debug build and 52 unit tests,
+86 macOS desktop tests, and 79 Chrome/Wasm tests passed for the shared
+viewer and helpers. Nine API 37 Android instrumentation tests passed
+after the repository and group-management migration.
+
+Backend commit `530f43a` repairs the RSA and public-room expiry test fixtures.
+All 45 socket tests and seven browser-session tests pass. The full 253-test
+backend run retains seven failures and four errors already present in the
+baseline.
 
 The open items still require shared inbox and chat screens, attachment
-composition and viewing, Linux and Chrome launcher wiring, browser socket
-authentication and persistent history and attachment staging, and live
-three-target encrypted messaging verification.
+composition, Linux and Chrome launcher wiring, browser socket authentication,
+persistent browser history and attachment staging, and live three-target
+encrypted messaging verification.
 
 ### 5. Posts, stories, and media
 
