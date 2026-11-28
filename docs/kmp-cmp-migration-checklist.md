@@ -233,16 +233,51 @@ JVM suite on macOS.
 
 ### 5. Posts, stories, and media
 
-- [ ] Port post creation and editing, story viewing and editing, audio-post
+- [x] Port post creation and editing, story viewing and editing, audio-post
   creation, music queues and playlists, and media playback screens. Connect
   them to the existing pickers, metadata readers, recording and playback
   adapters, and platform media renderers.
-- [ ] Integrate upload progress, cancellation, retries, and restart recovery
+- [x] Integrate upload progress, cancellation, retries, and restart recovery
   wherever supported. Verify private and group attachments, profile media,
   posts, and stories against the existing multipart and replay contracts.
-- [ ] Record platform capability limits and decide the supported fallback for
+- [x] Record platform capability limits and decide the supported fallback for
   permission denial, unsupported media, and interrupted uploads before
-  accepting each affected flow.
+  accepting each affected flow. See [media fallbacks](kmp-media-runtime.md#media-fallbacks).
+
+Verification (macOS host, disposable local backend):
+
+- Chrome used the development launcher to publish an image post. After an
+  intercepted successful response, retry reused the operation ID and the
+  server returned the original post ID. Chrome also published an image story
+  with a mention, opened the story viewer, published an audio post, saved it
+  to the playlist, and emitted a browser audio playback event. A separate
+  Chrome story edit applied zoom, a drawing stroke, and a text overlay.
+  The backend returned a portrait JPEG with the edits visible. A multipart
+  post edit retained the existing attachment and added a second one. A
+  profile image retry reused its replay key and returned the same profile.
+  Chrome retrieved the image from the backend. Posts, edited stories, and
+  profile media recovered after reload using their original replay keys and
+  server results. Canceling an in-flight post upload kept the draft and
+  allowed a retry with the same key. Private and group attachments recovered
+  after reload, received socket acknowledgments, and returned the original
+  file bytes.
+- The Android API 37 emulator staged an image post while offline. After
+  app restart and connectivity restoration, the backend recorded one post
+  and one receipt for the staged replay key. Denying photo access returned
+  to the draft. Granting access let the same screen open the photo picker.
+  Four Android instrumentation tests passed for Media3 playback, microphone
+  recording, video story export, and reopening persisted media submissions.
+- The Flask route suite verified multipart replay for private and group
+  attachments, profile media, new and edited posts, music posts, and stories.
+  The browser session suite verified media route identity and rejected writes
+  with a missing origin or mismatched account. Backend commit `9320e63`
+  applies the existing browser session middleware to these media routes.
+- Both shared architecture checks passed. The Android debug APK and Chrome
+  development bundle built successfully. Android passed 53 unit tests,
+  desktop JVM on macOS passed 92 tests, and Chrome/Wasm passed 84 tests.
+  The desktop suite reopened staged media and verified that the original
+  bytes and replay key survive without crossing accounts or upload types.
+  Native Linux launcher verification follows the Task 4 deferral.
 
 ### 6. Platform behavior and release verification
 

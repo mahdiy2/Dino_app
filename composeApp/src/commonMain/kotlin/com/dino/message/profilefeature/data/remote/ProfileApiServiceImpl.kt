@@ -1,6 +1,8 @@
 package com.dino.message.profilefeature.data.remote
 
 import com.dino.message.corefeature.data.upload.currentMediaReplayRequest
+import com.dino.message.corefeature.data.upload.currentMediaUploadProgress
+import com.dino.message.corefeature.data.upload.trackMediaUpload
 import com.dino.message.corefeature.data.remote.HaveRefreshTokenAPI
 import com.dino.message.corefeature.data.remote.HaveRefreshTokenAPIImpl
 import com.dino.message.corefeature.data.remote.util.HttpAPIUtil
@@ -98,6 +100,7 @@ class ProfileApiServiceImpl constructor(
         removeProfileVideo: Boolean,
     ): Resource<Profile> {
         val mediaReplay = currentMediaReplayRequest()
+        val uploadProgress = currentMediaUploadProgress()
         val sanitizedName = name?.trim()
         if (sanitizedName != null && sanitizedName.isEmpty()) {
             return Resource.Error(message = "Name must be a non-empty string".asStringResourceContent())
@@ -165,6 +168,7 @@ class ProfileApiServiceImpl constructor(
                             requestTimeoutMillis = PROFILE_MEDIA_UPLOAD_TIMEOUT_MS
                             socketTimeoutMillis = PROFILE_MEDIA_UPLOAD_TIMEOUT_MS
                         }
+                        trackMediaUpload(uploadProgress)
                         setBody(
                             MultiPartFormDataContent(
                                 formData {

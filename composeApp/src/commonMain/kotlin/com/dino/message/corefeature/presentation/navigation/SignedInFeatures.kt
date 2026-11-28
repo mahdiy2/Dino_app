@@ -1,5 +1,8 @@
 package com.dino.message.corefeature.presentation.navigation
 
+import com.dino.message.threadfeature.presentation.viewmodel.PostComposerStateHolder
+import com.dino.message.threadfeature.presentation.viewmodel.StoriesStateHolder
+import com.dino.message.threadfeature.presentation.viewmodel.PlaylistStateHolder
 import com.dino.message.activitynotificationfeature.data.remote.ActivityNotificationApiServiceImpl
 import com.dino.message.activitynotificationfeature.data.repository.ActivityNotificationRepositoryImpl
 import com.dino.message.activitynotificationfeature.domain.usecase.GetActivityNotificationsUseCase
@@ -15,9 +18,21 @@ import com.dino.message.chatfeature.presentation.viewmodel.ConversationSender
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationReceipts
 import com.dino.message.corefeature.data.socket.SharedRealtimeGateway
 import com.dino.message.corefeature.data.socket.SocketOutboundQueueStore
+import com.dino.message.corefeature.data.upload.ForegroundMediaReplay
+import com.dino.message.corefeature.data.upload.PendingFeatureMedia
+import com.dino.message.corefeature.data.upload.MediaSubmissionCommand
+import com.dino.message.corefeature.data.upload.mediaReplayCapability
+import com.dino.message.corefeature.domain.model.asStringResourceContent
+import com.dino.message.profilefeature.domain.model.ProfileUpdateImage
+import com.dino.message.threadfeature.domain.model.CreatePostMedia
+import kotlinx.coroutines.withContext
 import com.dino.message.corefeature.data.upload.MediaReplayRequest
 import com.dino.message.corefeature.data.socket.createSharedRealtimeGateway
 import com.dino.message.corefeature.domain.upload.ReadableMediaFile
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -77,7 +92,7 @@ import kotlin.reflect.KClass
 import kotlin.time.TimeSource
 
 internal class SignedInFeatures(
-    http: HttpClient,
+    private val http: HttpClient,
     baseUrl: String,
     private val session: ShellSession,
     private val username: String,
@@ -120,6 +135,48 @@ internal class SignedInFeatures(
         ThreadApiServiceImpl(http, auth, api, NoOpNetworkIssueReporter, strings,
             appClock = clock, appLogger = logger, base64Codec = codec),
     )
+    private fun createMediaReplay(id: String) = MediaReplayRequest(
+        id, session::featureAccessToken,
+        { token -> token.isNotBlank() || session.usesBrowserCookie },
+        expectedAccount = username,
+    )
+
+    val pendingMedia = attachmentStage?.let { PendingFeatureMedia(it, username) }
+
+    private fun foregroundReplay(slot: PendingFeatureMedia.Slot) =
+        ForegroundMediaReplay(http, pendingMedia, slot, ::createMediaReplay)
+
+    suspend fun resumeMedia(entry: PendingFeatureMedia.Entry): String? {
+        when (http.mediaReplayCapability()) {
+            false -> return "This server does not support recovering the upload."
+            null -> return "Could not check upload support. Check your connection and retry."
+            true -> Unit
+        }
+        val files = checkNotNull(pendingMedia).files(entry)
+        val result = withContext(createMediaReplay(entry.id)) {
+            when (val command = entry.submission.command) {
+                is MediaSubmissionCommand.Post -> if (command.postId == null) {
+                    thread.createPost(command.text, files, command.followersOnly == true, command.quotedPostId)
+                } else {
+                    thread.editPost(command.postId, command.text, files, command.keepMediaIds, command.followersOnly)
+                }
+                is MediaSubmissionCommand.Story -> thread.uploadStory(files.single(), command.mentions)
+                is MediaSubmissionCommand.Profile -> profiles.updateMyProfile(
+                    command.name, command.bio, command.shape,
+                    if (command.hasImage) ProfileUpdateImage(files.first().file) else null,
+                    if (command.hasVideo) ProfileUpdateImage(files.last().file) else null,
+                    command.removeImage, command.removeVideo,
+                )
+                else -> error("Unsupported pending upload")
+            }
+        }
+        return when (result) {
+            is Resource.Success -> null
+            is Resource.Error -> result.message.resolveWith(strings)
+            is Resource.Loading -> "Upload has not completed."
+        }
+    }
+
     private val chats = ChatApiServiceImpl(http, auth, api, strings, clock, logger, codec)
     private val contacts = MainRepositoryImpl(MainApiServiceImpl(http, auth, api))
     private val groups = GroupApiServiceImpl(http, auth, api, strings, clock, logger, codec)
@@ -188,7 +245,12 @@ internal class SignedInFeatures(
                 strings, events, parameters[0] as Int, parameters[1] as String?,
                 GetMutualFollowersUseCase(groups), GetGroupDetailUseCase(groups), AddGroupMembersUseCase(groups),
             )
-            FeedStateHolder::class -> FeedStateHolder(events, feed, unread, vote, strings, blockUser = BlockUserUseCase(thread))
+            PlaylistStateHolder::class -> PlaylistStateHolder(thread, strings)
+            StoriesStateHolder::class -> StoriesStateHolder(thread, strings, foregroundReplay(PendingFeatureMedia.Slot.Story))
+            PostComposerStateHolder::class -> PostComposerStateHolder(
+                thread, strings, parameters[0] as Long?, parameters[1] as Long?, parameters[2] as Boolean, foregroundReplay(PendingFeatureMedia.Slot.Post),
+            )
+            FeedStateHolder::class -> FeedStateHolder(events, feed, unread, vote, strings, blockUser = BlockUserUseCase(thread), addTrack = addTrack)
             SearchViewModel::class -> SearchViewModel(
                 strings, events, settings, SearchUsersUseCase(search), SearchPostsUseCase(search),
                 SearchAllUseCase(search), vote, addTrack,
@@ -206,7 +268,21 @@ internal class SignedInFeatures(
                 RemoveFollowerUseCase(profiles), unfollow,
             )
             ProfileSettingsViewModel::class -> ProfileSettingsViewModel(
-                strings, events, DeleteMyAccountUseCase(profiles), { endSession(::clearMessagingSession) },
+                strings, events, DeleteMyAccountUseCase(profiles), { endSession {
+                    clearMessagingSession()
+                    val storage = pendingMedia
+                    if (storage != null) {
+                        try {
+                            for (slot in PendingFeatureMedia.Slot.entries) {
+                                storage.read(slot)?.let { storage.remove(slot, it.id) }
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            logger.error("Media", "Could not clear pending uploads for the signed-out account", error)
+                        }
+                    }
+                } },
                 settings, endSessionNavigates = true,
             )
             BlockListViewModel::class -> BlockListViewModel(
@@ -226,7 +302,38 @@ internal class SignedInFeatures(
             DeletePostBottomSheetViewModel::class -> DeletePostBottomSheetViewModel(strings, events, DeletePostUseCase(thread))
             EditProfileViewModel::class -> {
                 val update = UpdateMyProfileUseCase(profiles)
-                EditProfileViewModel(strings, events, settings, myProfile, ProfileEditUploader { edit, _ -> edit.submitWith(update) }, clock)
+                val replay = foregroundReplay(PendingFeatureMedia.Slot.Profile)
+                val uploader = ProfileEditUploader { edit, _ ->
+                    flow {
+                        if (edit.image == null && edit.video == null) {
+                            emitAll(edit.submitWith(update))
+                        } else {
+                            val prepared = try {
+                                replay.prepare(
+                                    edit,
+                                    MediaSubmissionCommand.Profile(
+                                        edit.name, edit.bio, edit.shape, edit.image != null, edit.video != null,
+                                        edit.removeImage, edit.removeVideo,
+                                    ),
+                                    listOfNotNull(edit.image, edit.video).map { CreatePostMedia(it.file) },
+                                )
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                emit(Resource.Error((failure.message ?: "Could not prepare the upload. Try again.").asStringResourceContent()))
+                                return@flow
+                            }
+                            val submission = edit.copy(
+                                image = edit.image?.let { ProfileUpdateImage(prepared.files.first().file) },
+                                video = edit.video?.let { ProfileUpdateImage(prepared.files.last().file) },
+                            )
+                            emitAll(submission.submitWith(update).flowOn(prepared.context).onEach {
+                                if (it is Resource.Success) replay.completed()
+                            })
+                        }
+                    }
+                }
+                EditProfileViewModel(strings, events, settings, myProfile, uploader, clock)
             }
             else -> error("Unsupported signed-in state holder: ${holderClass.simpleName}")
         }
@@ -272,15 +379,7 @@ internal class SignedInFeatures(
             sendMessage = realtime?.let { gateway ->
                 val sender = ConversationSender(
                     chats, groups, createPlatformMessageCrypto(), gateway,
-                    attachmentReplay = attachmentStage?.let {
-                        { id ->
-                            MediaReplayRequest(
-                                id, session::featureAccessToken,
-                                { token -> token.isNotBlank() || session.usesBrowserCookie },
-                                expectedAccount = username,
-                            )
-                        }
-                    },
+                    attachmentReplay = attachmentStage?.let { ::createMediaReplay },
                 )
                 val send: suspend (String, String, String, ReadableMediaFile?) -> SharedRealtimeGateway.SendResult =
                     { id, body, key, file -> sender.send(route, id, body, key, file) }

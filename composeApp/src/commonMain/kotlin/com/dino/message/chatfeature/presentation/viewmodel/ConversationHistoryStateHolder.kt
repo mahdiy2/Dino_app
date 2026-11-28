@@ -1,5 +1,7 @@
 package com.dino.message.chatfeature.presentation.viewmodel
 
+import com.dino.message.corefeature.data.upload.MediaUploadProgress
+import kotlinx.coroutines.withContext
 import com.dino.message.chatfeature.domain.model.MessageAttachment
 import com.dino.message.chatfeature.domain.model.MessageDeliveryStatus
 import com.dino.message.chatfeature.domain.model.MessageReaction
@@ -69,6 +71,7 @@ internal class ConversationHistoryStateHolder(
         val pendingAttachment: Boolean = false,
         val attachmentName: String? = null,
         val sending: Boolean = false,
+        val uploadProgress: Float? = null,
         val sendStatus: String? = null,
     )
 
@@ -199,6 +202,12 @@ internal class ConversationHistoryStateHolder(
         }
     }
 
+    private var sendJob: Job? = null
+
+    fun cancelAttachmentUpload() {
+        if (attachment != null) sendJob?.cancel()
+    }
+
     @OptIn(ExperimentalUuidApi::class)
     fun send(body: String, publicKey: String, onAccepted: () -> Unit) {
         val operation = sendMessage ?: return
@@ -207,8 +216,8 @@ internal class ConversationHistoryStateHolder(
         val file = attachment
         if ((text.isEmpty() && file == null) || state.value.sending || state.value.pickingAttachment) return
         val id = pending?.id ?: Uuid.random().toString()
-        mutableState.update { it.copy(sending = true, sendStatus = null) }
-        scope.launch {
+        mutableState.update { it.copy(sending = true, sendStatus = null, uploadProgress = null) }
+        sendJob = scope.launch {
             try {
                 if (pending == null && file != null && attachmentStage != null) {
                     attachmentStage.save(id, text, file, publicKey)
@@ -220,7 +229,9 @@ internal class ConversationHistoryStateHolder(
                     mutableState.update { it.copy(sendStatus = "Attachment saved for retry when connected.") }
                     return@launch
                 }
-                val result = operation(id, text, publicKey, file)
+                val result = withContext(MediaUploadProgress { progress ->
+                    mutableState.update { it.copy(uploadProgress = progress) }
+                }) { operation(id, text, publicKey, file) }
                 val accepted = result in listOf(
                     SharedRealtimeGateway.SendResult.QUEUED, SharedRealtimeGateway.SendResult.SENT,
                     SharedRealtimeGateway.SendResult.ALREADY_QUEUED,
@@ -238,6 +249,9 @@ internal class ConversationHistoryStateHolder(
                     )
                 }
             } catch (cancelled: CancellationException) {
+                if (!disposed && file != null) mutableState.update {
+                    it.copy(sendStatus = "Upload canceled. Send again to retry.")
+                }
                 throw cancelled
             } catch (_: Exception) {
                 mutableState.update { it.copy(sendStatus = "Could not send the message. Check the connection and try again.") }
@@ -258,7 +272,11 @@ internal class ConversationHistoryStateHolder(
         historyKey = null
         historyLoad = null
         stagedAttachment = null
-        releaseAttachment()
+        val file = attachment
+        attachment = null
+        val job = sendJob
+        if (job == null) file?.release()
+        else job.invokeOnCompletion { file?.release() }
         mutableState.value = State()
     }
 

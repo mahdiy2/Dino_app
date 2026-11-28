@@ -1,6 +1,8 @@
 package com.dino.message.threadfeature.data.remote
 
 import com.dino.message.corefeature.data.upload.currentMediaReplayRequest
+import com.dino.message.corefeature.data.upload.currentMediaUploadProgress
+import com.dino.message.corefeature.data.upload.trackMediaUpload
 import com.dino.message.corefeature.data.remote.HaveRefreshTokenAPI
 import com.dino.message.corefeature.data.remote.HaveRefreshTokenAPIImpl
 import com.dino.message.corefeature.data.remote.NetworkIssueReporter
@@ -114,6 +116,7 @@ class ThreadApiServiceImpl constructor(
         quotedPostId: Long?
     ): Resource<CreatedPost> {
         val mediaReplay = currentMediaReplayRequest()
+        val uploadProgress = currentMediaUploadProgress()
         if (mediaFiles.size > MAX_MEDIA_FILES_PER_POST) {
             return Resource.Error(
                 message = AppStringKey.MaxMediaFilesAllowed.asStringResourceContent(MAX_MEDIA_FILES_PER_POST)
@@ -148,6 +151,7 @@ class ThreadApiServiceImpl constructor(
                             )
                         )
                     } else {
+                        trackMediaUpload(uploadProgress)
                         setBody(
                             MultiPartFormDataContent(
                                 formData {
@@ -230,6 +234,7 @@ class ThreadApiServiceImpl constructor(
         followersOnly: Boolean?
     ): Resource<DeleteContentResult> {
         val mediaReplay = currentMediaReplayRequest()
+        val uploadProgress = currentMediaUploadProgress()
         if (mediaFiles.size > MAX_MEDIA_FILES_PER_POST) {
             return Resource.Error(
                 message = AppStringKey.MaxMediaFilesAllowed.asStringResourceContent(MAX_MEDIA_FILES_PER_POST)
@@ -262,6 +267,7 @@ class ThreadApiServiceImpl constructor(
                             )
                         )
                     } else {
+                        trackMediaUpload(uploadProgress)
                         setBody(
                             MultiPartFormDataContent(
                                 formData {
@@ -508,6 +514,7 @@ class ThreadApiServiceImpl constructor(
         mentionUsernames: List<String>
     ): Resource<StoryUploadResult> {
         val mediaReplay = currentMediaReplayRequest()
+        val uploadProgress = currentMediaUploadProgress()
         validateStoryUpload(mediaFile, resolveStoryVideoDuration(mediaFile))?.let {
             return Resource.Error(message = it)
         }
@@ -523,6 +530,7 @@ class ThreadApiServiceImpl constructor(
                         requestTimeoutMillis = STORY_UPLOAD_REQUEST_TIMEOUT_MS
                         socketTimeoutMillis = STORY_UPLOAD_SOCKET_TIMEOUT_MS
                     }
+                    trackMediaUpload(uploadProgress)
                     setBody(
                         MultiPartFormDataContent(
                             formData {

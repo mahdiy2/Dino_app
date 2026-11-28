@@ -22,6 +22,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -56,6 +59,8 @@ class AndroidMediaOutbox(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : MediaSubmissionOutbox {
     private val staging = Mutex()
+    private val activeProgress = MutableStateFlow<Map<String, Float?>>(emptyMap())
+    val progress = activeProgress.asStateFlow()
 
     fun restore() {
         session.onMediaSubmissionSessionInvalidated = { invalidated ->
@@ -203,7 +208,15 @@ class AndroidMediaOutbox(
                 true -> Unit
             }
 
-            val upload = withContext(request) { executor.submit(stored.command, reopen(row.id, stored.files)) }
+            activeProgress.update { it + (row.id to null) }
+            val upload = try {
+                val progress = MediaUploadProgress { fraction ->
+                    activeProgress.update { it + (row.id to fraction) }
+                }
+                withContext(request + progress) { executor.submit(stored.command, reopen(row.id, stored.files)) }
+            } finally {
+                activeProgress.update { it - row.id }
+            }
             when (upload) {
                 is Resource.Error -> {
                     val code = request.lastStatus

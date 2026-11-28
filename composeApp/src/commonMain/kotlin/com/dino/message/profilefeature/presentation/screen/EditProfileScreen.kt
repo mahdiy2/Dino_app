@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -73,6 +74,7 @@ import com.dino.message.corefeature.domain.upload.UploadMediaCategory
 import com.dino.message.corefeature.domain.upload.UploadMediaPicker
 import com.dino.message.corefeature.presentation.platform.PlatformImageOptions
 import com.dino.message.corefeature.presentation.platform.SharedPlatformImage
+import com.dino.message.composeapp.generated.resources.cancel
 import com.dino.message.composeapp.generated.resources.retry
 import com.dino.message.composeapp.generated.resources.Res
 import com.dino.message.composeapp.generated.resources.back
@@ -132,6 +134,7 @@ fun EditProfileScreen(picker: UploadMediaPicker, canPickVideo: Boolean = true) {
     val canEdit by viewModel.canEdit.collectAsState()
     val pickingMedia by viewModel.pickingMedia.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
+    val uploadProgress by viewModel.uploadProgress.collectAsState()
     val queuedForUpload by viewModel.queuedForUpload.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
     val error by viewModel.error.collectAsState()
@@ -200,6 +203,12 @@ fun EditProfileScreen(picker: UploadMediaPicker, canPickVideo: Boolean = true) {
                 ),
                 verticalArrangement = Arrangement.spacedBy(DPLarge)
             ) {
+                if (isSaving && !queuedForUpload) item("saving") {
+                    val progress = uploadProgress
+                    if (progress == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = viewModel::cancelSave) { Text(stringResource(Res.string.cancel)) }
+                }
                 if (queuedForUpload) {
                     item { Text(stringResource(Res.string.media_submission_in_settings)) }
                 }

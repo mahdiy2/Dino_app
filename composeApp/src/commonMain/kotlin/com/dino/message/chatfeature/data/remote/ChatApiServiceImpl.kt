@@ -1,6 +1,8 @@
 package com.dino.message.chatfeature.data.remote
 
 import com.dino.message.corefeature.data.upload.currentMediaReplayRequest
+import com.dino.message.corefeature.data.upload.currentMediaUploadProgress
+import com.dino.message.corefeature.data.upload.trackMediaUpload
 import com.dino.message.chatfeature.data.remote.dto.InboxResponse
 import com.dino.message.chatfeature.data.remote.dto.MessageAttachment
 import com.dino.message.chatfeature.data.remote.dto.PrivateHistoryResponse
@@ -123,6 +125,7 @@ class ChatApiServiceImpl constructor(
 
     override suspend fun uploadAttachment(file: ReadableMediaFile): Resource<MessageAttachment> {
         val mediaReplay = currentMediaReplayRequest()
+        val uploadProgress = currentMediaUploadProgress()
         val mimeType = AttachmentUploadPolicy.normalizeMimeType(file.handle.mimeType)
         val fileName = file.handle.displayName
         val fileSize = file.handle.sizeBytes
@@ -159,6 +162,7 @@ class ChatApiServiceImpl constructor(
                         requestTimeoutMillis = ATTACHMENT_UPLOAD_TIMEOUT_MS
                         socketTimeoutMillis = ATTACHMENT_UPLOAD_TIMEOUT_MS
                     }
+                    trackMediaUpload(uploadProgress)
                     setBody(
                         MultiPartFormDataContent(
                             formData {

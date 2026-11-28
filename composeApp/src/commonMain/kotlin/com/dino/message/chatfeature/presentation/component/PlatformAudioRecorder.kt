@@ -1,5 +1,6 @@
 package com.dino.message.chatfeature.presentation.component
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.dino.message.corefeature.domain.upload.ReadableMediaFile
 
 data class RecordedAudio(val file: ReadableMediaFile, val durationMs: Long)
@@ -17,3 +18,5 @@ interface PlatformAudioRecorder {
 fun interface PlatformAudioRecorderFactory {
     fun createRecorder(): PlatformAudioRecorder
 }
+
+internal val LocalPlatformAudioRecorderFactory = staticCompositionLocalOf<PlatformAudioRecorderFactory?> { null }

@@ -1,11 +1,13 @@
 package com.dino.message.corefeature.presentation.platform
 
 import androidx.compose.foundation.Image
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -16,6 +18,8 @@ import kotlinx.coroutines.CancellationException
 internal fun createHttpImageRenderer(
     http: HttpClient,
     loadLocalImage: suspend (String) -> ByteArray? = { null },
+    video: @Composable (String, Modifier, Boolean, (Boolean) -> Unit, () -> Unit, () -> Unit) -> Unit =
+        { _, _, _, _, _, onPlaybackError -> LaunchedEffect(Unit) { onPlaybackError() } },
     decode: (ByteArray) -> ImageBitmap,
 ): PlatformMediaRenderer = PlatformMediaRenderer(
     image = { source, contentDescription, modifier, contentScale, _, onState ->
@@ -38,5 +42,5 @@ internal fun createHttpImageRenderer(
         bitmap?.let { Image(it, contentDescription, modifier, contentScale = contentScale) }
     },
     preloadImage = {},
-    video = { _, _, _, _, _, onPlaybackError -> LaunchedEffect(Unit) { onPlaybackError() } },
+    video = video,
 )

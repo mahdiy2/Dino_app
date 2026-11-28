@@ -47,6 +47,7 @@ import com.dino.message.corefeature.presentation.icons.AppIcons
 fun SharedPostDetailsScreen(
     postId: Long,
     allowComposition: Boolean = true,
+    allowQuote: Boolean = allowComposition,
 ) {
     val viewModel = rememberStateHolder(SharedPostDetailsViewModel::class, postId, parameters = listOf(postId))
     val commentsViewModel = rememberStateHolder(ThreadCommentsViewModel::class, postId)
@@ -115,7 +116,7 @@ fun SharedPostDetailsScreen(
                             onUpVoteClick = { viewModel.votePost(1) },
                             onDownVoteClick = { viewModel.votePost(-1) },
                             onCommentsClick = viewModel::openCommentsBottomSheet,
-                            onQuoteClick = if (allowComposition) viewModel::openQuotePostOptions else null,
+                            onQuoteClick = if (allowQuote) viewModel::openQuotePostOptions else null,
                             onShareClick = if (allowComposition) viewModel::openShareBottomSheet else null,
                             onReportClick = if (viewerUsername != null && viewerUsername != post!!.author.username) viewModel::openReport else null,
                             onDeletePostClick = if (viewerUsername == post!!.author.username) viewModel::openDelete else null,

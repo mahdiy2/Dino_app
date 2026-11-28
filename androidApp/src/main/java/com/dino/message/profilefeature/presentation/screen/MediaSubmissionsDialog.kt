@@ -3,10 +3,12 @@ package com.dino.message.profilefeature.presentation.screen
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +33,7 @@ internal fun MediaSubmissionsDialog(onDismiss: () -> Unit) {
     val outbox: AndroidMediaOutbox = koinInject()
     val resolver: StringResolver = koinInject()
     val entries by remember(outbox) { outbox.observeCurrentSubmissions() }.collectAsState(emptyList())
+    val progress by outbox.progress.collectAsState()
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -64,6 +67,11 @@ internal fun MediaSubmissionsDialog(onDismiss: () -> Unit) {
                         Column {
                             Text(stringResource(title), style = MaterialTheme.typography.titleSmall)
                             Text(stringResource(status))
+                            if (row.state == "pending" && row.id in progress) {
+                                val fraction = progress[row.id]
+                                if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                else LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                            }
                             row.failure?.let {
                                 Text(Json.decodeFromString<StringResourceContent>(it).resolveWith(resolver))
                             }

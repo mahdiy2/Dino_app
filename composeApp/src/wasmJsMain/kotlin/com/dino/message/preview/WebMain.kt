@@ -1,6 +1,7 @@
 package com.dino.message.preview
 
 import androidx.compose.runtime.DisposableEffect
+import com.dino.message.chatfeature.presentation.component.BrowserAudioRecorder
 import com.dino.message.chatfeature.data.IndexedDbConversationHistoryCache
 import com.dino.message.chatfeature.data.IndexedDbAttachmentStageStorage
 import androidx.compose.runtime.LaunchedEffect
@@ -15,13 +16,18 @@ import io.ktor.http.decodeURLPart
 import io.ktor.http.encodeURLPathPart
 import com.dino.message.corefeature.data.remote.createAppHttpClient
 import com.dino.message.corefeature.data.socket.IndexedDbSocketOutboundQueueStore
+import com.dino.message.corefeature.presentation.platform.BrowserVideoSurface
 import com.dino.message.corefeature.presentation.platform.createHttpImageRenderer
+import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import com.dino.message.threadfeature.presentation.component.StoryImageCodec
+import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import com.dino.message.corefeature.data.spref.WebAppSettingsStore
 import com.dino.message.corefeature.data.upload.BrowserUploadMediaPicker
 import com.dino.message.corefeature.data.upload.loadBrowserImagePreview
 import com.dino.message.corefeature.presentation.navigation.AppRoute
+import com.dino.message.threadfeature.presentation.music.BrowserMediaPlaybackEngine
 import com.dino.message.corefeature.presentation.navigation.AuthenticatedApp
 import com.dino.message.corefeature.presentation.navigation.AccountKeyWorkflow
 import com.dino.message.corefeature.presentation.navigation.ShellRegistrationApi
@@ -38,7 +44,9 @@ import org.w3c.dom.events.Event
 fun main() {
     val baseUrl = window.location.origin + "/"
     val http = createAppHttpClient(Js, baseUrl)
-    val images = createHttpImageRenderer(http, loadLocalImage = ::loadBrowserImagePreview) { Image.makeFromEncoded(it).toComposeImageBitmap() }
+    val images = createHttpImageRenderer(http, loadLocalImage = ::loadBrowserImagePreview, video = { source, modifier, zoom, buffering, completed, failed ->
+        BrowserVideoSurface(source, modifier, zoom, buffering, completed, failed)
+    }) { Image.makeFromEncoded(it).toComposeImageBitmap() }
     val settings = WebAppSettingsStore()
     val picker = BrowserUploadMediaPicker()
     val session = BrowserShellSession(http)
@@ -47,7 +55,26 @@ fun main() {
     val attachmentStage = IndexedDbAttachmentStageStorage()
     val keys = AccountKeyWorkflow(BrowserAccountKeyVault(), session, ShellRegistrationApi(http), createPlatformMessageCrypto(), true)
     ComposeViewport(requireNotNull(document.body)) {
-        AuthenticatedApp(session, keys, http, baseUrl, settings, picker, images, canPickProfileVideo = true, currentTimeMillis = { browserTimeMillis().toLong() }, outboundQueue = outboundQueue, historyCache = historyCache, attachmentStage = attachmentStage) { navigator, signedIn ->
+        AuthenticatedApp(session, keys, http, baseUrl, settings, picker, images, canPickProfileVideo = true, currentTimeMillis = { browserTimeMillis().toLong() }, outboundQueue = outboundQueue, historyCache = historyCache, attachmentStage = attachmentStage,
+            createPlaybackEngine = { BrowserMediaPlaybackEngine() },
+            audioRecorderFactory = { BrowserAudioRecorder() },
+            storyImageCodec = StoryImageCodec(
+                decode = { Image.makeFromEncoded(it).toComposeImageBitmap() },
+                encodeJpeg = { bitmap ->
+                    val image = Image.makeFromBitmap(bitmap.asSkiaBitmap())
+                    try {
+                        val encoded = checkNotNull(image.encodeToData(EncodedImageFormat.JPEG, 92))
+                        try {
+                            encoded.bytes
+                        } finally {
+                            encoded.close()
+                        }
+                    } finally {
+                        image.close()
+                    }
+                },
+            ),
+        ) { navigator, signedIn ->
             val activeSession = rememberUpdatedState(signedIn)
             val initialHash = remember { window.location.hash }
             val history = remember { BrowserRouteHistory() }
@@ -164,6 +191,9 @@ private fun NavBackStackEntry.browserRoute(): BrowserRoute? {
         destination.hasRoute<AppRoute.Referral>() -> AppRoute.Referral
         destination.hasRoute<AppRoute.AboutUs>() -> AppRoute.AboutUs
         destination.hasRoute<AppRoute.ProfileFollowList>() -> toRoute<AppRoute.ProfileFollowList>()
+        destination.hasRoute<AppRoute.ThreadWithStory>() -> toRoute<AppRoute.ThreadWithStory>()
+        destination.hasRoute<AppRoute.CreatePost>() -> toRoute<AppRoute.CreatePost>()
+        destination.hasRoute<AppRoute.PostMusic>() -> toRoute<AppRoute.PostMusic>()
         destination.hasRoute<AppRoute.SharedPostDetails>() -> toRoute<AppRoute.SharedPostDetails>()
         else -> return null
     }
@@ -189,6 +219,9 @@ private fun NavBackStackEntry.browserRoute(): BrowserRoute? {
             val list = if (route.showFollowers) "followers" else "following"
             "#$list/${route.username.encodeURLPathPart()}"
         }
+        is AppRoute.ThreadWithStory -> route.initialStoryId?.let { "#stories/$it" } ?: "#stories"
+        is AppRoute.CreatePost -> "#compose/${route.quotedPostId}/${route.editPostId}"
+        is AppRoute.PostMusic -> "#compose-audio/${route.quotedPostId}/${route.editPostId}"
         is AppRoute.SharedPostDetails -> "#post/${route.postId}"
         else -> return null
     }
@@ -200,6 +233,12 @@ private fun restoreRoute(hash: String, signedIn: Boolean): AppRoute? {
     val section = hash.substringBefore('/')
     val argument = runCatching { hash.substringAfter('/', "").decodeURLPart() }.getOrDefault("")
     return when (section) {
+        "#stories" -> AppRoute.ThreadWithStory(argument.toLongOrNull()?.takeIf { it > 0 })
+        "#compose", "#compose-audio" -> {
+            val quote = argument.substringBefore('/').toLongOrNull()?.coerceAtLeast(0) ?: 0L
+            val edit = argument.substringAfter('/', "").toLongOrNull()?.coerceAtLeast(0) ?: 0L
+            if (section == "#compose") AppRoute.CreatePost(quote, edit) else AppRoute.PostMusic(quote, edit)
+        }
         "#account" -> AppRoute.Profile()
         "#profile" -> argument.takeIf { it.isNotBlank() }?.let { AppRoute.Profile(it) }
         "#post" -> argument.toLongOrNull()?.takeIf { it > 0 }?.let { AppRoute.SharedPostDetails(it) }

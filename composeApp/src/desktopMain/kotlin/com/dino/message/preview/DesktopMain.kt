@@ -1,5 +1,6 @@
 package com.dino.message.preview
 
+import com.dino.message.chatfeature.presentation.component.DesktopAudioRecorder
 import com.dino.message.chatfeature.data.DesktopAttachmentStageStorage
 import com.dino.message.chatfeature.data.db.RoomConversationHistoryCache
 import com.dino.message.corefeature.data.db.buildMessageDatabase
@@ -7,12 +8,17 @@ import com.dino.message.corefeature.data.socket.RoomSocketOutboundQueueStore
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import com.dino.message.corefeature.data.remote.createAppHttpClient
+import com.dino.message.corefeature.presentation.platform.DesktopVideoSurface
 import com.dino.message.corefeature.presentation.platform.createHttpImageRenderer
+import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import com.dino.message.threadfeature.presentation.component.StoryImageCodec
+import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import com.dino.message.corefeature.data.spref.DesktopEncryptedSecureKeyValueStore
 import com.dino.message.corefeature.data.spref.DesktopAppSettingsStore
 import com.dino.message.corefeature.data.upload.DesktopUploadMediaPicker
+import com.dino.message.threadfeature.presentation.music.DesktopMediaPlaybackEngine
 import com.dino.message.corefeature.presentation.navigation.AuthenticatedApp
 import com.dino.message.corefeature.presentation.navigation.AccountKeyWorkflow
 import com.dino.message.corefeature.presentation.navigation.ShellRegistrationApi
@@ -29,7 +35,9 @@ fun main() {
         ?: Path.of(System.getProperty("user.home"), ".local", "share").toString()
     val store = DesktopEncryptedSecureKeyValueStore(Path.of(dataDirectory, "secmessage", "session"))
     val session = DesktopShellSession(http, store)
-    val images = createHttpImageRenderer(http) { Image.makeFromEncoded(it).toComposeImageBitmap() }
+    val images = createHttpImageRenderer(http, video = { source, modifier, zoom, buffering, completed, failed ->
+        DesktopVideoSurface(source, modifier, zoom, buffering, completed, failed)
+    }) { Image.makeFromEncoded(it).toComposeImageBitmap() }
     val settings = DesktopAppSettingsStore()
     val picker = DesktopUploadMediaPicker()
     val keys = AccountKeyWorkflow(DesktopAccountKeyVault(store), session, ShellRegistrationApi(http), createPlatformMessageCrypto(), false)
@@ -47,6 +55,16 @@ fun main() {
                     outboundQueue = outboundQueue,
                     historyCache = historyCache,
                     attachmentStage = attachmentStage,
+                    createPlaybackEngine = { runCatching { DesktopMediaPlaybackEngine() }.getOrNull() },
+                    audioRecorderFactory = { DesktopAudioRecorder() },
+                    storyImageCodec = StoryImageCodec(
+                        decode = { Image.makeFromEncoded(it).toComposeImageBitmap() },
+                        encodeJpeg = { bitmap ->
+                            Image.makeFromBitmap(bitmap.asSkiaBitmap()).use { image ->
+                                checkNotNull(image.encodeToData(EncodedImageFormat.JPEG, 92)).use { it.bytes }
+                            }
+                        },
+                    ),
                 )
             }
         }

@@ -24,7 +24,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.dino.message.corefeature.data.upload.MediaUploadProgress
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ProfileEdit(
     val name: String?,
@@ -77,6 +80,9 @@ class EditProfileViewModel constructor(
 
     private val _queuedForUpload = MutableStateFlow(false)
     val queuedForUpload = _queuedForUpload.asStateFlow()
+    private val _uploadProgress = MutableStateFlow<Float?>(null)
+    val uploadProgress = _uploadProgress.asStateFlow()
+    private var saveJob: Job? = null
 
     private val _isSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
@@ -170,7 +176,9 @@ class EditProfileViewModel constructor(
         if (_isSaving.value || !_canEdit.value || _pickingMedia.value) return
         _isSaving.value = true
 
-        viewModelScope.launch {
+        _uploadProgress.value = null
+        _error.value = null
+        saveJob = viewModelScope.launch {
             val edit = ProfileEdit(
                 name = nameDraft.value.trim().ifEmpty { null },
                 bio = bioDraft.value,
@@ -180,28 +188,25 @@ class EditProfileViewModel constructor(
                 removeImage = removeProfileImageRequested.value,
                 removeVideo = removeProfileVideoRequested.value,
             )
-            val updates = uploader.submit(edit) { _queuedForUpload.value = true }
-            updates.collect { res ->
-                when (res) {
-                    is Resource.Success -> {
-                        _isSaving.value = false
-                        _queuedForUpload.value = false
-                        _error.value = null
-                        navigateUp(viewModelScope)
-                    }
-
-                    is Resource.Loading -> {
-                        _isSaving.value = true
-                    }
-
-                    is Resource.Error -> {
-                        _isSaving.value = false
-                        _queuedForUpload.value = false
-                        _error.value = res.message.resolveWith(stringResolver)
+            try {
+                withContext(MediaUploadProgress { _uploadProgress.value = it }) {
+                    uploader.submit(edit) { _queuedForUpload.value = true }.collect { result ->
+                        when (result) {
+                            is Resource.Success -> navigateUp(viewModelScope)
+                            is Resource.Loading -> Unit
+                            is Resource.Error -> _error.value = result.message.resolveWith(stringResolver)
+                        }
                     }
                 }
+            } finally {
+                _isSaving.value = false
+                _queuedForUpload.value = false
             }
         }
+    }
+
+    fun cancelSave() {
+        if (!_queuedForUpload.value) saveJob?.cancel()
     }
 
     fun retryLoad() {
@@ -244,7 +249,9 @@ class EditProfileViewModel constructor(
     override fun clear() {
         disposed = true
         super.clear()
-        selectedImage.value?.release?.invoke()
-        selectedVideo.value?.release?.invoke()
+        val files = listOfNotNull(selectedImage.value, selectedVideo.value)
+        val job = saveJob
+        if (job == null) files.forEach { it.release() }
+        else job.invokeOnCompletion { files.forEach { it.release() } }
     }
 }

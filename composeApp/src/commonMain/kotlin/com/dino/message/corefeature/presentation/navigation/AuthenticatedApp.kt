@@ -12,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import com.dino.message.corefeature.data.socket.SocketOutboundQueueStore
+import com.dino.message.chatfeature.presentation.component.LocalPlatformAudioRecorderFactory
+import com.dino.message.chatfeature.presentation.component.PlatformAudioRecorderFactory
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryCache
 import com.dino.message.chatfeature.presentation.viewmodel.AttachmentStageStorage
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +35,11 @@ import com.dino.message.corefeature.domain.model.AppLanguage
 import com.dino.message.corefeature.domain.settings.AppSettingsStore
 import com.dino.message.corefeature.domain.upload.UploadMediaPicker
 import com.dino.message.profilefeature.domain.share.ReferralShareLauncher
+import com.dino.message.threadfeature.presentation.component.LocalStoryImageCodec
+import com.dino.message.threadfeature.presentation.component.StoryImageCodec
+import com.dino.message.threadfeature.presentation.music.EnginePlaybackController
+import com.dino.message.threadfeature.presentation.music.LocalMediaPlaybackController
+import com.dino.message.threadfeature.presentation.music.MediaPlaybackEngine
 import io.ktor.client.HttpClient
 import com.dino.message.corefeature.presentation.platform.LocalPlatformMediaRenderer
 import com.dino.message.corefeature.presentation.platform.PlatformMediaRenderer
@@ -62,6 +69,9 @@ internal fun AuthenticatedApp(
     outboundQueue: SocketOutboundQueueStore? = null,
     historyCache: ConversationHistoryCache? = null,
     attachmentStage: AttachmentStageStorage? = null,
+    createPlaybackEngine: (() -> MediaPlaybackEngine?)? = null,
+    audioRecorderFactory: PlatformAudioRecorderFactory? = null,
+    storyImageCodec: StoryImageCodec? = null,
     bindNavigation: @Composable (androidx.navigation.NavHostController, Boolean) -> Unit = { _, _ -> },
 ) {
     val navigator = rememberNavController()
@@ -91,18 +101,28 @@ internal fun AuthenticatedApp(
                     featureFactory?.startMessaging()
                     onDispose { featureFactory?.close() }
                 }
-                AppShell(navigator, events, featureFactory ?: factory) { route ->
-                    if (account != null && route != AppRoute.Splash && route != AppRoute.Login &&
-                        route != AppRoute.Register) {
-                        key(account) {
-                            SignedInFeatureContent(route, account, picker, canPickProfileVideo, holder::goBack, holder.messagingKey) {
-                                Text("Signed in as @$account")
-                                holder.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                                AccountKeyControls(keys, holder.messagingKey, holder::updateMessagingKey, holder::restore)
+                val player = remember(account, createPlaybackEngine) {
+                    if (account == null) null else createPlaybackEngine?.invoke()?.let { EnginePlaybackController(it) }
+                }
+                DisposableEffect(player) { onDispose { player?.dispose() } }
+                CompositionLocalProvider(
+                    LocalMediaPlaybackController provides player,
+                    LocalStoryImageCodec provides storyImageCodec,
+                    LocalPlatformAudioRecorderFactory provides audioRecorderFactory,
+                ) {
+                    AppShell(navigator, events, featureFactory ?: factory) { route ->
+                        if (account != null && route != AppRoute.Splash && route != AppRoute.Login &&
+                            route != AppRoute.Register) {
+                            key(account) {
+                                SignedInFeatureContent(route, account, picker, canPickProfileVideo, holder::goBack, holder.messagingKey, featureFactory) {
+                                    Text("Signed in as @$account")
+                                    holder.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                                    AccountKeyControls(keys, holder.messagingKey, holder::updateMessagingKey, holder::restore)
+                                }
                             }
+                        } else {
+                            SessionContent(route, holder, keys)
                         }
-                    } else {
-                        SessionContent(route, holder, keys)
                     }
                 }
                 bindNavigation(navigator, holder.account != null)

@@ -42,6 +42,10 @@ import com.dino.message.threadfeature.domain.model.FeedMode
 import com.dino.message.threadfeature.domain.model.Post
 import com.dino.message.threadfeature.presentation.component.ThreadPostCard
 import com.dino.message.threadfeature.presentation.viewmodel.FeedStateHolder
+import com.dino.message.threadfeature.presentation.screen.PostComposerScreen
+import com.dino.message.threadfeature.presentation.screen.StoriesScreen
+import com.dino.message.threadfeature.presentation.screen.SharedPlaybackControls
+import com.dino.message.threadfeature.presentation.screen.SharedPlaylistScreen
 import com.dino.message.threadfeature.presentation.screen.SharedPostDetailsScreen
 import com.dino.message.threadfeature.presentation.screen.ThreadCommentsBottomSheetScreen
 
@@ -53,10 +57,13 @@ internal fun SignedInFeatureContent(
     canPickProfileVideo: Boolean,
     goBack: () -> Unit,
     messagingKey: AccountKeyRecord?,
+    features: SignedInFeatures?,
     accountSettings: @Composable () -> Unit,
 ) {
     when (route) {
-        AppRoute.Main, AppRoute.Thread -> SignedInFeed(username)
+        AppRoute.Main, AppRoute.Thread -> SignedInFeed(username, features)
+        AppRoute.PlaylistSheet -> SharedPlaylistScreen()
+        is AppRoute.ThreadWithStory -> StoriesScreen(route.initialStoryId, username, picker, goBack)
         AppRoute.Inbox -> InboxScreen(goBack)
         is AppRoute.Chat -> ConversationHistoryScreen(
             route, route.displayName ?: route.chatId, username, messagingKey?.privateKey, messagingKey?.publicKey, picker, goBack, accountSettings,
@@ -67,15 +74,28 @@ internal fun SignedInFeatureContent(
         AppRoute.CreateGroup -> CreateGroupScreen()
         is AppRoute.GroupMembers -> GroupMembersScreen(route.groupId, route.groupName)
         is AppRoute.AddGroupMembers -> AddGroupMembersScreen(route.groupId, route.groupName)
+        is AppRoute.CreatePostOptionsSheet -> {
+            val holder = rememberStateHolder(FeedStateHolder::class)
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                TextButton(onClick = { holder.open(AppRoute.CreatePost(quotedPostId = route.quotedPostId)) }) {
+                    Text("New post")
+                }
+                TextButton(onClick = { holder.open(AppRoute.PostMusic(quotedPostId = route.quotedPostId)) }) {
+                    Text("New audio post")
+                }
+            }
+        }
+        is AppRoute.CreatePost -> PostComposerScreen(route.quotedPostId, route.editPostId, false, picker, goBack)
+        is AppRoute.PostMusic -> PostComposerScreen(route.quotedPostId, route.editPostId, true, picker, goBack)
         AppRoute.Search -> SearchScreen(allowComposition = false)
         AppRoute.ActivityNotification -> ActivityNotificationScreen()
-        is AppRoute.Profile -> ProfileScreen(route.username, canCreatePosts = false, showBack = true)
+        is AppRoute.Profile -> ProfileScreen(route.username, canCreatePosts = true, showBack = true)
         AppRoute.EditProfile -> EditProfileScreen(picker, canPickVideo = canPickProfileVideo)
         AppRoute.BlockList -> BlockListScreen()
         AppRoute.AboutUs -> AboutUsScreen()
         AppRoute.Referral -> ReferralScreen()
         is AppRoute.ProfileFollowList -> ProfileFollowListScreen(route.username, route.showFollowers)
-        is AppRoute.SharedPostDetails -> SharedPostDetailsScreen(route.postId, allowComposition = false)
+        is AppRoute.SharedPostDetails -> SharedPostDetailsScreen(route.postId, allowComposition = false, allowQuote = true)
         is AppRoute.ThreadCommentsSheet -> ThreadCommentsBottomSheetScreen(route.postId)
         is AppRoute.ReportPostSheet -> ReportPostBottomSheetScreen(route.postId)
         is AppRoute.DeletePostSheet -> DeletePostBottomSheetScreen(route.postId)
@@ -88,7 +108,7 @@ internal fun SignedInFeatureContent(
 }
 
 @Composable
-private fun SignedInFeed(username: String) {
+private fun SignedInFeed(username: String, features: SignedInFeatures?) {
     val holder = rememberStateHolder(FeedStateHolder::class)
     val unread by holder.unread.collectAsState()
     val mode by holder.mode.collectAsState()
@@ -108,6 +128,14 @@ private fun SignedInFeed(username: String) {
                 }
                 TextButton(onClick = { holder.open(AppRoute.Profile()) }) { Text("Account") }
             }
+            Row {
+                TextButton(onClick = { holder.open(AppRoute.ThreadWithStory()) }) { Text("Stories") }
+                TextButton(onClick = { holder.open(AppRoute.CreatePost()) }) { Text("New post") }
+                TextButton(onClick = { holder.open(AppRoute.PostMusic()) }) { Text("New audio post") }
+            }
+            TextButton(onClick = { holder.open(AppRoute.PlaylistSheet) }) { Text("Playlist") }
+            SharedPlaybackControls()
+            if (features != null) PendingMediaControls(features, holder::refresh)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FeedMode.entries.forEach { option ->
                     FilterChip(
@@ -132,6 +160,16 @@ private fun SignedInFeed(username: String) {
                 onDownVoteClick = { holder.vote(post.id, if (holder.selectedVote(post.id) == -1L) 0 else -1) },
                 onReportClick = if (post.author.username != username) ({ holder.open(AppRoute.ReportPostSheet(post.id)) }) else null,
                 onBlockUserClick = if (post.author.username != username) ({ holder.block(post.author.username) }) else null,
+                onAddTrackToPlaylistClick = holder::saveTrack,
+                onQuoteClick = { holder.open(AppRoute.CreatePostOptionsSheet(quotedPostId = post.id)) },
+                onEditPostClick = if (post.author.username == username) ({
+                    val route = if (post.media.any { it.mime_type.startsWith("audio/") }) {
+                        AppRoute.PostMusic(editPostId = post.id)
+                    } else {
+                        AppRoute.CreatePost(editPostId = post.id)
+                    }
+                    holder.open(route)
+                }) else null,
                 onDeletePostClick = if (post.author.username == username) ({ holder.open(AppRoute.DeletePostSheet(post.id)) }) else null,
             )
         }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import com.dino.message.chatfeature.domain.model.MessageDeliveryStatus
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import com.dino.message.chatfeature.domain.model.MessageEntity
 import com.dino.message.chatfeature.domain.util.encodeMessageReactions
@@ -48,8 +48,7 @@ internal fun ConversationHistoryScreen(
 ) {
     val holder = rememberStateHolder(ConversationHistoryStateHolder::class, route, parameters = listOf(route))
     val state by holder.state.collectAsState()
-    val uriHandler = LocalUriHandler.current
-    var preview by remember(holder) { mutableStateOf<String?>(null) }
+    var preview by remember(holder) { mutableStateOf<ConversationMediaPreview?>(null) }
     var draft by remember(holder) { mutableStateOf("") }
     LaunchedEffect(holder, privateKey) { holder.load(privateKey, restore = true) }
     LaunchedEffect(holder) { holder.observeMessages(route) }
@@ -81,9 +80,8 @@ internal fun ConversationHistoryScreen(
 
     fun openAttachment(type: String?, url: String?) {
         if (url == null) return
-        if (type == "image") preview = url
-        else if (type == "video" && (url.startsWith("https://", true) || url.startsWith("http://", true))) {
-            uriHandler.openUri(url)
+        if (type == "image" || type == "video") {
+            preview = ConversationMediaPreview(url, isVideo = type == "video")
         }
     }
     val rows = remember(state.rows) { state.rows.sortedByDescending { it.row.timestamp } }
@@ -160,6 +158,12 @@ internal fun ConversationHistoryScreen(
         if (holder.canSend && publicKey != null) {
             state.attachmentName?.let { name ->
                 Text(name)
+                if (state.sending) {
+                    val progress = state.uploadProgress
+                    if (progress == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = holder::cancelAttachmentUpload) { Text("Cancel upload") }
+                }
                 TextButton(onClick = holder::removeAttachment, enabled = !state.sending) {
                     Text("Remove attachment")
                 }
@@ -178,7 +182,9 @@ internal fun ConversationHistoryScreen(
             state.sendStatus?.let { Text(it) }
         }
     }
-    preview?.let { url ->
-        ChatMediaViewerDialog(url, isVideo = false, onDismiss = { preview = null })
+    preview?.let { media ->
+        ChatMediaViewerDialog(media.url, isVideo = media.isVideo, onDismiss = { preview = null })
     }
 }
+
+private data class ConversationMediaPreview(val url: String, val isVideo: Boolean)

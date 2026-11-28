@@ -14,7 +14,9 @@ import com.dino.message.corefeature.presentation.viewmodel.HaveUIEventImpl
 import com.dino.message.corefeature.presentation.viewmodel.ScopedStateHolder
 import com.dino.message.threadfeature.domain.model.FeedMode
 import com.dino.message.threadfeature.domain.model.Post
+import com.dino.message.threadfeature.domain.model.PostMedia
 import com.dino.message.threadfeature.domain.model.VoteTargetType
+import com.dino.message.threadfeature.domain.usecase.AddTrackToPlaylistUseCase
 import com.dino.message.threadfeature.domain.usecase.BlockUserUseCase
 import com.dino.message.threadfeature.domain.usecase.GetPostsUseCase
 import com.dino.message.threadfeature.domain.usecase.VoteUseCase
@@ -33,6 +35,7 @@ class FeedStateHolder(
     private val pageSize: Int = 20,
     private val onPageLoaded: () -> Unit = {},
     private val blockUser: BlockUserUseCase? = null,
+    private val addTrack: AddTrackToPlaylistUseCase? = null,
 ) : ScopedStateHolder(), HaveUIEvent by HaveUIEventImpl(events) {
     var posts by mutableStateOf<List<Post>>(emptyList())
         private set
@@ -164,6 +167,15 @@ class FeedStateHolder(
                 }
             } finally {
                 blockingUsers.remove(username)
+            }
+        }
+    }
+
+    fun saveTrack(media: PostMedia) {
+        val save = addTrack ?: return
+        scope.launch {
+            save.execute(media.id).collect { result ->
+                if (result is Resource.Error) showError(result.message.resolveWith(strings))
             }
         }
     }

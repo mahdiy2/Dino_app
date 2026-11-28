@@ -1,5 +1,6 @@
 package com.dino.message.threadfeature.presentation.music
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.flow.StateFlow
 
 interface MediaPlaybackController {
@@ -17,3 +18,5 @@ interface MediaPlaybackController {
     fun setShuffleEnabled(enabled: Boolean)
     fun setRepeatEnabled(enabled: Boolean)
 }
+
+internal val LocalMediaPlaybackController = staticCompositionLocalOf<MediaPlaybackController?> { null }
