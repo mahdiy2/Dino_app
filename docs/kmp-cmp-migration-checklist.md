@@ -148,14 +148,21 @@ viewer and helpers. Nine API 37 Android instrumentation tests passed
 after the repository and group-management migration.
 
 Backend commit `530f43a` repairs the RSA and public-room expiry test fixtures.
-All 45 socket tests and seven browser-session tests pass. The full 253-test
+All 45 socket tests and eight browser-session tests pass. The full 253-test
 backend run retains seven failures and four errors already present in the
 baseline.
 
-The open items still require shared inbox and chat screens, attachment
-composition, Linux and Chrome launcher wiring, browser socket authentication,
-persistent browser history and attachment staging, and live three-target
-encrypted messaging verification.
+Client commit `71c14ef` wires the shared inbox, read-only private and group
+history, and group-management routes into the desktop and Chrome shells.
+Backend commit `a9de141` enables paginated inbox contacts for browser
+sessions. The Chrome launcher restored inbox, private and group history,
+and group member routes against a disposable backend. The smoke test
+verified the live route requests and fixture group listing.
+
+The open items still require the full shared conversation and attachment
+composer on all three launchers, realtime delivery and acknowledgements,
+browser socket authentication, persistent browser history and attachment
+staging, and live three-target encrypted send and recovery verification.
 
 ### 5. Posts, stories, and media
 
