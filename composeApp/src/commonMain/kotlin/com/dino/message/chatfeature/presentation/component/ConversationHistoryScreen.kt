@@ -46,14 +46,14 @@ internal fun ConversationHistoryScreen(
     onBack: () -> Unit,
     unlock: @Composable () -> Unit,
 ) {
-    val holder = rememberStateHolder(ConversationHistoryStateHolder::class, route, privateKey, parameters = listOf(route))
+    val holder = rememberStateHolder(ConversationHistoryStateHolder::class, route, parameters = listOf(route))
     val state by holder.state.collectAsState()
     val uriHandler = LocalUriHandler.current
     var preview by remember(holder) { mutableStateOf<String?>(null) }
     var draft by remember(holder) { mutableStateOf("") }
-    LaunchedEffect(holder) { holder.load(privateKey, restore = true) }
+    LaunchedEffect(holder, privateKey) { holder.load(privateKey, restore = true) }
     LaunchedEffect(holder) { holder.observeMessages(route) }
-    LaunchedEffect(holder) { holder.messageChanges.collect { holder.refreshFromRealtime(privateKey) } }
+    LaunchedEffect(holder, privateKey) { holder.messageChanges.collect { holder.refreshFromRealtime(privateKey) } }
 
     LaunchedEffect(holder, privateKey) {
         if (privateKey != null) holder.restoreAttachment(privateKey)

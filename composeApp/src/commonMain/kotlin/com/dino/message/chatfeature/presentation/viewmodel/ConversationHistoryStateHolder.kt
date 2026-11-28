@@ -22,8 +22,11 @@ import com.dino.message.corefeature.presentation.util.UIEvent
 import com.dino.message.corefeature.presentation.util.UiEventBus
 import com.dino.message.corefeature.presentation.viewmodel.ScopedStateHolder
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -76,6 +79,8 @@ internal class ConversationHistoryStateHolder(
     private var attachment: ReadableMediaFile? = null
     private var stagedAttachment: StagedAttachment? = null
     private var disposed = false
+    private var historyLoad: Job? = null
+    private var historyKey: String? = null
     private val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val messageChanges = changes.asSharedFlow()
 
@@ -250,6 +255,8 @@ internal class ConversationHistoryStateHolder(
     override fun clear() {
         disposed = true
         super.clear()
+        historyKey = null
+        historyLoad = null
         stagedAttachment = null
         releaseAttachment()
         mutableState.value = State()
@@ -257,9 +264,15 @@ internal class ConversationHistoryStateHolder(
 
     fun load(privateKey: String?, older: Boolean = false, restore: Boolean = false) {
         val previous = state.value
-        if (previous.loading || (older && previous.cursor == null)) return
-        mutableState.value = previous.copy(loading = true, error = null)
-        scope.launch {
+        val keyChanged = historyKey != privateKey
+        if ((previous.loading && !keyChanged) || (older && previous.cursor == null)) return
+        historyKey = privateKey
+        historyLoad?.cancel()
+        mutableState.value = previous.copy(
+            loading = true, error = null,
+            rows = if (keyChanged && privateKey == null) emptyList() else previous.rows,
+        )
+        historyLoad = scope.launch {
             try {
                 var key: RsaPrivateKey? = null
                 suspend fun display(rows: List<Row>): List<DisplayRow> {
@@ -294,7 +307,9 @@ internal class ConversationHistoryStateHolder(
                     is Resource.Loading -> Unit
                 }
             } finally {
-                mutableState.value = mutableState.value.copy(loading = false)
+                if (currentCoroutineContext().isActive) {
+                    mutableState.update { it.copy(loading = false) }
+                }
             }
         }
     }
@@ -304,7 +319,14 @@ internal class ConversationHistoryStateHolder(
         if (row.plaintext) return body
         val wrappedKey = row.encryptedKey?.takeIf { it.isNotBlank() }
         if (key == null || wrappedKey == null) return "Encrypted message"
-        return runSafely { crypto.decryptMessage(body, wrappedKey, key) } ?: "Unable to decrypt message"
+        return try {
+            crypto.decryptMessage(body, wrappedKey, key)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            // Browser cryptography can throw a JavaScript error for a rejected ciphertext.
+            "Unable to decrypt message"
+        }
     }
 
     private suspend fun <T> runSafely(block: suspend () -> T): T? = try {
