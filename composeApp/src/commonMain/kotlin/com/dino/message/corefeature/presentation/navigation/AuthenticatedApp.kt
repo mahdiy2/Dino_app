@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import com.dino.message.corefeature.data.socket.SocketOutboundQueueStore
+import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryCache
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -58,6 +59,7 @@ internal fun AuthenticatedApp(
     canPickProfileVideo: Boolean = false,
     currentTimeMillis: () -> Long,
     outboundQueue: SocketOutboundQueueStore? = null,
+    historyCache: ConversationHistoryCache? = null,
     bindNavigation: @Composable (androidx.navigation.NavHostController, Boolean) -> Unit = { _, _ -> },
 ) {
     val navigator = rememberNavController()
@@ -79,7 +81,7 @@ internal fun AuthenticatedApp(
                                     clipboard.value.setText(AnnotatedString(text))
                                 }
                             },
-                            currentTimeMillis, holder::restore, holder::endFeatureSession, outboundQueue,
+                            currentTimeMillis, holder::restore, holder::endFeatureSession, outboundQueue, historyCache,
                         )
                     }
                 }

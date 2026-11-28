@@ -5,6 +5,7 @@ import com.dino.message.corefeature.data.socket.SharedRealtimeGateway
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.first
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import com.dino.message.corefeature.domain.crypto.MessageCrypto
@@ -19,14 +20,18 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 
 internal class ConversationHistoryStateHolder(
     private val fetch: suspend (String?) -> Resource<Page>,
     private val crypto: MessageCrypto,
     private val events: UiEventBus,
+    private val readCache: (suspend () -> Page?)? = null,
+    private val writeCache: (suspend (Page) -> Unit)? = null,
     private val gateway: SharedRealtimeGateway? = null,
     private val sendText: (suspend (String, String) -> SharedRealtimeGateway.SendResult)? = null,
 ) : ScopedStateHolder() {
+    @Serializable
     data class Row(
         val id: String?,
         val sender: String,
@@ -37,6 +42,7 @@ internal class ConversationHistoryStateHolder(
         val attachment: MessageAttachment?,
     )
 
+    @Serializable
     data class Page(val rows: List<Row>, val nextCursor: String?)
     data class DisplayRow(val row: Row, val text: String?)
     data class State(
@@ -44,6 +50,7 @@ internal class ConversationHistoryStateHolder(
         val cursor: String? = null,
         val loading: Boolean = false,
         val error: StringResourceContent? = null,
+        val showingCachedHistory: Boolean = false,
         val sending: Boolean = false,
         val sendStatus: String? = null,
     )
@@ -111,21 +118,50 @@ internal class ConversationHistoryStateHolder(
         }
     }
 
-    fun load(privateKey: String?, older: Boolean = false) {
+    suspend fun refreshFromRealtime(privateKey: String?) {
+        state.first { !it.loading }
+        load(privateKey)
+    }
+
+    override fun clear() {
+        super.clear()
+        mutableState.value = State()
+    }
+
+    fun load(privateKey: String?, older: Boolean = false, restore: Boolean = false) {
         val previous = state.value
         if (previous.loading || (older && previous.cursor == null)) return
         mutableState.value = previous.copy(loading = true, error = null)
         scope.launch {
             try {
+                var key: RsaPrivateKey? = null
+                suspend fun display(rows: List<Row>): List<DisplayRow> {
+                    if (privateKey != null && key == null) {
+                        key = runSafely { crypto.decodePrivateKey(privateKey) }
+                    }
+                    return rows.map { row -> DisplayRow(row, decode(row, key)) }
+                }
+
+                if (restore && readCache != null) {
+                    val cached = runSafely { readCache.invoke() }
+                    if (cached != null && cached.rows.isNotEmpty()) {
+                        val rows = display(cached.rows)
+                        mutableState.update {
+                            it.copy(rows = rows, cursor = cached.nextCursor, showingCachedHistory = true)
+                        }
+                    }
+                }
                 when (val result = fetch(previous.cursor.takeIf { older })) {
                     is Resource.Success -> {
-                        val key = privateKey?.let { decryptSafely { crypto.decodePrivateKey(it) } }
-                        val rows = result.data.rows.map { row -> DisplayRow(row, decode(row, key)) }
-                        val combined = if (older) previous.rows + rows else rows
-                        mutableState.update { it.copy(
-                            rows = combined.distinctBy { it.row.id ?: it.row },
-                            cursor = result.data.nextCursor,
-                        ) }
+                        val rows = display(result.data.rows)
+                        val merged = (if (older) previous.rows + rows else rows).distinctBy { it.row.id ?: it.row }
+                        val nextCursor = result.data.nextCursor
+                        mutableState.update {
+                            it.copy(rows = merged, cursor = nextCursor, showingCachedHistory = false)
+                        }
+                        if (writeCache != null) runSafely {
+                            writeCache.invoke(Page(merged.map { it.row }, nextCursor))
+                        }
                     }
                     is Resource.Error -> mutableState.update { it.copy(error = result.message) }
                     is Resource.Loading -> Unit
@@ -141,10 +177,10 @@ internal class ConversationHistoryStateHolder(
         if (row.plaintext) return body
         val wrappedKey = row.encryptedKey?.takeIf { it.isNotBlank() }
         if (key == null || wrappedKey == null) return "Encrypted message"
-        return decryptSafely { crypto.decryptMessage(body, wrappedKey, key) } ?: "Unable to decrypt message"
+        return runSafely { crypto.decryptMessage(body, wrappedKey, key) } ?: "Unable to decrypt message"
     }
 
-    private suspend fun <T> decryptSafely(block: suspend () -> T): T? = try {
+    private suspend fun <T> runSafely(block: suspend () -> T): T? = try {
         block()
     } catch (cancelled: CancellationException) {
         throw cancelled

@@ -8,6 +8,7 @@ import com.dino.message.activitynotificationfeature.domain.usecase.MarkNotificat
 import com.dino.message.activitynotificationfeature.presentation.viewmodel.ActivityNotificationViewModel
 import com.dino.message.chatfeature.data.remote.ChatApiServiceImpl
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryStateHolder
+import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryCache
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationTextSender
 import com.dino.message.corefeature.data.socket.SharedRealtimeGateway
 import com.dino.message.corefeature.data.socket.SocketOutboundQueueStore
@@ -73,7 +74,7 @@ internal class SignedInFeatures(
     http: HttpClient,
     baseUrl: String,
     private val session: ShellSession,
-    username: String,
+    private val username: String,
     private val settings: AppSettingsStore,
     private val events: UiEventBus,
     private val share: ReferralShareLauncher,
@@ -81,6 +82,7 @@ internal class SignedInFeatures(
     private val onSessionExpired: () -> Unit,
     private val endSession: suspend () -> Unit,
     outboundQueue: SocketOutboundQueueStore?,
+    private val historyCache: ConversationHistoryCache?,
 ) : StateHolderFactory {
     private val sessionValues = SPrefManager(FeatureMemoryStore()).apply { setUsername(username) }
     private val auth = object : AuthSessionStore by sessionValues {
@@ -206,38 +208,47 @@ internal class SignedInFeatures(
         @Suppress("UNCHECKED_CAST")
         return holder as T
     }
-    private fun conversationHistory(route: AppRoute.Screen) = ConversationHistoryStateHolder(
-        fetch = { before ->
-            when (route) {
-                is AppRoute.Chat -> chats.getPrivateHistory(route.chatId, 50, before).mapPage { page ->
-                    ConversationHistoryStateHolder.Page(page.messages.map { row ->
-                        ConversationHistoryStateHolder.Row(
-                            row.messageId, row.from, row.timestamp, row.message, row.encryptedKey,
-                            isPlaintextStoryMessage(row.attachment?.type, row.encryptedKey), row.attachment,
-                        )
-                    }, page.nextBefore.takeIf { page.hasMore })
+    private fun conversationHistory(route: AppRoute.Screen): ConversationHistoryStateHolder {
+        val conversation = when (route) {
+            is AppRoute.Chat -> "private:${route.chatId}"
+            is AppRoute.GroupChat -> "group:${route.groupId}"
+            else -> error("Unsupported conversation route")
+        }
+        return ConversationHistoryStateHolder(
+            fetch = { before ->
+                when (route) {
+                    is AppRoute.Chat -> chats.getPrivateHistory(route.chatId, 50, before).mapPage { page ->
+                        ConversationHistoryStateHolder.Page(page.messages.map { row ->
+                            ConversationHistoryStateHolder.Row(
+                                row.messageId, row.from, row.timestamp, row.message, row.encryptedKey,
+                                isPlaintextStoryMessage(row.attachment?.type, row.encryptedKey), row.attachment,
+                            )
+                        }, page.nextBefore.takeIf { page.hasMore })
+                    }
+                    is AppRoute.GroupChat -> groups.getGroupHistory(route.groupId, 50, before).mapPage { page ->
+                        ConversationHistoryStateHolder.Page(page.messages.map { row ->
+                            ConversationHistoryStateHolder.Row(
+                                row.messageId, row.from, row.timestamp, row.message,
+                                row.encryptedKeys?.get(auth.getUsername()) ?: row.encryptedKey,
+                                row.encryptionMode == "none", row.attachment,
+                            )
+                        }, page.nextBefore.takeIf { page.hasMore })
+                    }
+                    else -> error("Unsupported conversation route")
                 }
-                is AppRoute.GroupChat -> groups.getGroupHistory(route.groupId, 50, before).mapPage { page ->
-                    ConversationHistoryStateHolder.Page(page.messages.map { row ->
-                        ConversationHistoryStateHolder.Row(
-                            row.messageId, row.from, row.timestamp, row.message,
-                            row.encryptedKeys?.get(auth.getUsername()) ?: row.encryptedKey,
-                            row.encryptionMode == "none", row.attachment,
-                        )
-                    }, page.nextBefore.takeIf { page.hasMore })
-                }
-                else -> error("Unsupported conversation route")
-            }
-        },
-        crypto = createPlatformMessageCrypto(),
-        events = events,
-        gateway = realtime,
-        sendText = realtime?.let { gateway ->
-            val sender = ConversationTextSender(chats, groups, createPlatformMessageCrypto(), gateway)
-            val send: suspend (String, String) -> SharedRealtimeGateway.SendResult = { body, key -> sender.send(route, body, key) }
-            send
-        },
-    )
+            },
+            crypto = createPlatformMessageCrypto(),
+            events = events,
+            readCache = if (historyCache == null) null else ({ historyCache.read(username, conversation) }),
+            writeCache = if (historyCache == null) null else ({ page -> historyCache.write(username, conversation, page) }),
+            gateway = realtime,
+            sendText = realtime?.let { gateway ->
+                val sender = ConversationTextSender(chats, groups, createPlatformMessageCrypto(), gateway)
+                val send: suspend (String, String) -> SharedRealtimeGateway.SendResult = { body, key -> sender.send(route, body, key) }
+                send
+            },
+        )
+    }
 
 }
 

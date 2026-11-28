@@ -38,9 +38,9 @@ internal fun ConversationHistoryScreen(
     val state by holder.state.collectAsState()
     var preview by remember(holder) { mutableStateOf<MessageAttachment?>(null) }
     var draft by remember(holder) { mutableStateOf("") }
-    LaunchedEffect(holder) { holder.load(privateKey) }
+    LaunchedEffect(holder) { holder.load(privateKey, restore = true) }
     LaunchedEffect(holder) { holder.observeMessages(route) }
-    LaunchedEffect(holder) { holder.messageChanges.collect { holder.load(privateKey) } }
+    LaunchedEffect(holder) { holder.messageChanges.collect { holder.refreshFromRealtime(privateKey) } }
 
     LazyColumn(Modifier.fillMaxSize().padding(16.dp)) {
         item {
@@ -54,6 +54,7 @@ internal fun ConversationHistoryScreen(
             if (privateKey == null) unlock()
             TextButton(onClick = { holder.load(privateKey) }, enabled = !state.loading) { Text("Refresh") }
             if (state.loading) CircularProgressIndicator()
+            if (state.showingCachedHistory) Text("Showing saved messages")
             state.error?.let { Text(it.asComposeString(), color = MaterialTheme.colorScheme.error) }
             if (!state.loading && state.error == null && state.rows.isEmpty()) Text("No messages")
         }
