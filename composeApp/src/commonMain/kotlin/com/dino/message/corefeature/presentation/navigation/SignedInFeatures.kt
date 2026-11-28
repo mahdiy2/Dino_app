@@ -9,6 +9,8 @@ import com.dino.message.activitynotificationfeature.presentation.viewmodel.Activ
 import com.dino.message.chatfeature.data.remote.ChatApiServiceImpl
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryStateHolder
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryCache
+import com.dino.message.chatfeature.presentation.viewmodel.AttachmentStageStorage
+import com.dino.message.chatfeature.presentation.viewmodel.EncryptedConversationAttachmentStage
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationSender
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationReceipts
 import com.dino.message.corefeature.data.socket.SharedRealtimeGateway
@@ -85,6 +87,7 @@ internal class SignedInFeatures(
     private val endSession: suspend () -> Unit,
     outboundQueue: SocketOutboundQueueStore?,
     private val historyCache: ConversationHistoryCache?,
+    private val attachmentStage: AttachmentStageStorage?,
 ) : StateHolderFactory {
     private val sessionValues = SPrefManager(FeatureMemoryStore()).apply { setUsername(username) }
     private val auth = object : AuthSessionStore by sessionValues {
@@ -243,12 +246,16 @@ internal class SignedInFeatures(
             events = events,
             readCache = if (historyCache == null) null else ({ historyCache.read(username, conversation) }),
             writeCache = if (historyCache == null) null else ({ page -> historyCache.write(username, conversation, page) }),
+            attachmentStage = attachmentStage?.let { EncryptedConversationAttachmentStage(it, username, conversation) },
             receipts = realtime?.let { ConversationReceipts(route, username, it) },
             gateway = realtime,
             sendMessage = realtime?.let { gateway ->
-                val sender = ConversationSender(chats, groups, createPlatformMessageCrypto(), gateway)
-                val send: suspend (String, String, ReadableMediaFile?) -> SharedRealtimeGateway.SendResult =
-                    { body, key, file -> sender.send(route, body, key, file) }
+                val sender = ConversationSender(
+                    chats, groups, createPlatformMessageCrypto(), gateway,
+                    browserAccount = username.takeIf { session.usesBrowserCookie },
+                )
+                val send: suspend (String, String, String, ReadableMediaFile?) -> SharedRealtimeGateway.SendResult =
+                    { id, body, key, file -> sender.send(route, id, body, key, file) }
                 send
             },
         )

@@ -55,6 +55,15 @@ internal fun ConversationHistoryScreen(
     LaunchedEffect(holder) { holder.observeMessages(route) }
     LaunchedEffect(holder) { holder.messageChanges.collect { holder.refreshFromRealtime(privateKey) } }
 
+    LaunchedEffect(holder, privateKey) {
+        if (privateKey != null) holder.restoreAttachment(privateKey)
+    }
+    LaunchedEffect(holder, state.connected, state.pendingAttachment, publicKey) {
+        if (state.connected && state.pendingAttachment && publicKey != null && !state.sending) {
+            holder.send("", publicKey) { draft = "" }
+        }
+    }
+
     val listState = rememberLazyListState()
     val idsByKey = remember(state.rows, route) {
         state.rows.mapNotNull { message ->

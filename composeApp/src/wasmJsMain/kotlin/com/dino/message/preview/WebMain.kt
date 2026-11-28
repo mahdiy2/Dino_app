@@ -2,6 +2,7 @@ package com.dino.message.preview
 
 import androidx.compose.runtime.DisposableEffect
 import com.dino.message.chatfeature.data.IndexedDbConversationHistoryCache
+import com.dino.message.chatfeature.data.IndexedDbAttachmentStageStorage
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -43,9 +44,10 @@ fun main() {
     val session = BrowserShellSession(http)
     val outboundQueue = IndexedDbSocketOutboundQueueStore()
     val historyCache = IndexedDbConversationHistoryCache()
+    val attachmentStage = IndexedDbAttachmentStageStorage()
     val keys = AccountKeyWorkflow(BrowserAccountKeyVault(), session, ShellRegistrationApi(http), createPlatformMessageCrypto(), true)
     ComposeViewport(requireNotNull(document.body)) {
-        AuthenticatedApp(session, keys, http, baseUrl, settings, picker, images, canPickProfileVideo = true, currentTimeMillis = { browserTimeMillis().toLong() }, outboundQueue = outboundQueue, historyCache = historyCache) { navigator, signedIn ->
+        AuthenticatedApp(session, keys, http, baseUrl, settings, picker, images, canPickProfileVideo = true, currentTimeMillis = { browserTimeMillis().toLong() }, outboundQueue = outboundQueue, historyCache = historyCache, attachmentStage = attachmentStage) { navigator, signedIn ->
             val activeSession = rememberUpdatedState(signedIn)
             val initialHash = remember { window.location.hash }
             val history = remember { BrowserRouteHistory() }

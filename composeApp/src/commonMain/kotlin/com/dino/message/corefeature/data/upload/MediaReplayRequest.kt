@@ -12,6 +12,7 @@ class MediaReplayRequest(
     val operationId: String,
     private val authorization: () -> String?,
     private val tokenBelongsToAccount: (String) -> Boolean,
+    private val expectedBrowserAccount: String? = null,
 ) : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<MediaReplayRequest>
 
@@ -33,6 +34,7 @@ class MediaReplayRequest(
     fun authorize(builder: HttpRequestBuilder) {
         val token = requireCurrentAccount()
         builder.appendTokenToHeader(token)
+        expectedBrowserAccount?.let { builder.header("X-Dino-Expected-Account", it) }
         builder.header("Idempotency-Key", operationId)
         builder.header("X-Dino-Media-Replay", "1")
     }

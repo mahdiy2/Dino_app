@@ -35,7 +35,8 @@ internal class ConversationHistoryStateHolder(
     private val writeCache: (suspend (Page) -> Unit)? = null,
     private val receipts: ConversationReceipts? = null,
     private val gateway: SharedRealtimeGateway? = null,
-    private val sendMessage: (suspend (String, String, ReadableMediaFile?) -> SharedRealtimeGateway.SendResult)? = null,
+    private val attachmentStage: ConversationAttachmentStage? = null,
+    private val sendMessage: (suspend (String, String, String, ReadableMediaFile?) -> SharedRealtimeGateway.SendResult)? = null,
 ) : ScopedStateHolder() {
     @Serializable
     data class Row(
@@ -62,6 +63,7 @@ internal class ConversationHistoryStateHolder(
         val pickingAttachment: Boolean = false,
         val connected: Boolean = false,
         val delivery: Map<String, MessageDeliveryStatus> = emptyMap(),
+        val pendingAttachment: Boolean = false,
         val attachmentName: String? = null,
         val sending: Boolean = false,
         val sendStatus: String? = null,
@@ -72,6 +74,7 @@ internal class ConversationHistoryStateHolder(
 
     val canSend = sendMessage != null
     private var attachment: ReadableMediaFile? = null
+    private var stagedAttachment: StagedAttachment? = null
     private var disposed = false
     private val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val messageChanges = changes.asSharedFlow()
@@ -125,7 +128,7 @@ internal class ConversationHistoryStateHolder(
     }
 
     fun pickAttachment(picker: UploadMediaPicker, category: UploadMediaCategory) {
-        if (disposed || state.value.sending || state.value.pickingAttachment) return
+        if (disposed || state.value.sending || state.value.pickingAttachment || state.value.pendingAttachment) return
         mutableState.update { it.copy(pickingAttachment = true, sendStatus = null) }
         picker.pick(setOf(category)) { result ->
             result.onSuccess { picked ->
@@ -143,7 +146,26 @@ internal class ConversationHistoryStateHolder(
     }
 
     fun removeAttachment() {
-        if (!state.value.sending) releaseAttachment()
+        if (state.value.sending) return
+        val staged = stagedAttachment
+        if (staged == null) {
+            releaseAttachment()
+            return
+        }
+        mutableState.update { it.copy(sending = true) }
+        scope.launch {
+            try {
+                if (runSafely { attachmentStage?.remove(staged.id); true } == true) {
+                    stagedAttachment = null
+                    releaseAttachment()
+                    mutableState.update { it.copy(pendingAttachment = false, sendStatus = null) }
+                } else {
+                    mutableState.update { it.copy(sendStatus = "Could not remove the queued attachment.") }
+                }
+            } finally {
+                mutableState.update { it.copy(sending = false) }
+            }
+        }
     }
 
     private fun releaseAttachment() {
@@ -152,24 +174,63 @@ internal class ConversationHistoryStateHolder(
         mutableState.update { it.copy(attachmentName = null) }
     }
 
+    suspend fun restoreAttachment(privateKey: String) {
+        val storage = attachmentStage ?: return
+        if (disposed || state.value.sending || state.value.pickingAttachment || attachment != null) return
+        mutableState.update { it.copy(pickingAttachment = true) }
+        try {
+            val saved = runSafely { storage.restore(privateKey) } ?: return
+            if (disposed) {
+                saved.file.release()
+                return
+            }
+            stagedAttachment = saved
+            attachment = saved.file
+            mutableState.update {
+                it.copy(pendingAttachment = true, attachmentName = saved.file.handle.displayName)
+            }
+        } finally {
+            mutableState.update { it.copy(pickingAttachment = false) }
+        }
+    }
+
+    @OptIn(ExperimentalUuidApi::class)
     fun send(body: String, publicKey: String, onAccepted: () -> Unit) {
         val operation = sendMessage ?: return
-        val text = body.trim()
-        if ((text.isEmpty() && attachment == null) || state.value.sending || state.value.pickingAttachment) return
+        val pending = stagedAttachment
+        val text = pending?.caption ?: body.trim()
+        val file = attachment
+        if ((text.isEmpty() && file == null) || state.value.sending || state.value.pickingAttachment) return
+        val id = pending?.id ?: Uuid.random().toString()
         mutableState.update { it.copy(sending = true, sendStatus = null) }
         scope.launch {
             try {
-                val result = operation(text, publicKey, attachment)
+                if (pending == null && file != null && attachmentStage != null) {
+                    attachmentStage.save(id, text, file, publicKey)
+                    stagedAttachment = StagedAttachment(id, text, file)
+                    mutableState.update { it.copy(pendingAttachment = true) }
+                    onAccepted()
+                }
+                if (stagedAttachment != null && !state.value.connected) {
+                    mutableState.update { it.copy(sendStatus = "Attachment saved for retry when connected.") }
+                    return@launch
+                }
+                val result = operation(id, text, publicKey, file)
                 val accepted = result in listOf(
                     SharedRealtimeGateway.SendResult.QUEUED, SharedRealtimeGateway.SendResult.SENT,
                     SharedRealtimeGateway.SendResult.ALREADY_QUEUED,
                 )
                 if (accepted) {
+                    if (stagedAttachment != null) runSafely { attachmentStage?.remove(id) }
+                    stagedAttachment = null
                     releaseAttachment()
                     onAccepted()
                 }
                 mutableState.update {
-                    it.copy(sendStatus = if (accepted) "Message queued for delivery." else "Could not queue message. Try again.")
+                    it.copy(
+                        pendingAttachment = stagedAttachment != null,
+                        sendStatus = if (accepted) "Message queued for delivery." else "Could not queue message. Try again.",
+                    )
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -189,6 +250,7 @@ internal class ConversationHistoryStateHolder(
     override fun clear() {
         disposed = true
         super.clear()
+        stagedAttachment = null
         releaseAttachment()
         mutableState.value = State()
     }

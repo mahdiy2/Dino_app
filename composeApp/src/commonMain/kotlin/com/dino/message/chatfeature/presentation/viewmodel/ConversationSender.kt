@@ -3,6 +3,8 @@ package com.dino.message.chatfeature.presentation.viewmodel
 import com.dino.message.chatfeature.data.remote.ChatApiService
 import com.dino.message.chatfeature.data.remote.dto.MessageAttachment
 import com.dino.message.corefeature.data.socket.SharedRealtimeGateway
+import com.dino.message.corefeature.data.upload.MediaReplayRequest
+import kotlinx.coroutines.withContext
 import com.dino.message.corefeature.domain.crypto.MessageCrypto
 import com.dino.message.corefeature.domain.result.Resource
 import com.dino.message.corefeature.presentation.navigation.AppRoute
@@ -13,30 +15,28 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 
 internal class ConversationSender(
     private val chats: ChatApiService,
     private val groups: GroupApiService,
     private val crypto: MessageCrypto,
     private val gateway: SharedRealtimeGateway,
+    private val browserAccount: String? = null,
 ) {
-    @OptIn(ExperimentalUuidApi::class)
     suspend fun send(
         route: AppRoute.Screen,
+        clientId: String,
         body: String,
         ownPublicKey: String,
         file: ReadableMediaFile?,
     ): SharedRealtimeGateway.SendResult {
-        val clientId = Uuid.random().toString()
         return when (route) {
             is AppRoute.Chat -> {
                 val recipient = chats.getReceiverPublicKey(route.chatId) as? Resource.Success
                     ?: error("Could not load the recipient's messaging key.")
                 val encrypted = crypto.encryptMessage(body, crypto.decodePublicKey(recipient.data.public_key))
                 val senderCopy = crypto.encryptMessage(body, crypto.decodePublicKey(ownPublicKey))
-                val attachment = file?.let { upload(chats.uploadAttachment(it)) }
+                val attachment = file?.let { upload(clientId) { chats.uploadAttachment(it) } }
                 gateway.send("send_message", buildJsonObject {
                     put("to", route.chatId)
                     put("type", if (attachment == null) "text" else if (body.isBlank()) attachment.type else "mixed")
@@ -62,7 +62,7 @@ internal class ConversationSender(
                     }
                     crypto.encryptGroupMessage(body, keys)
                 }
-                val attachment = file?.let { upload(groups.uploadGroupAttachment(route.groupId, it)) }
+                val attachment = file?.let { upload(clientId) { groups.uploadGroupAttachment(route.groupId, it) } }
                 gateway.send("send_group_message", buildJsonObject {
                     put("group_id", route.groupId)
                     put("type", if (attachment == null) "text" else if (body.isBlank()) attachment.type else "mixed")
@@ -85,8 +85,12 @@ internal class ConversationSender(
         }
     }
 
-    private fun upload(result: Resource<MessageAttachment>): MessageAttachment =
-        (result as? Resource.Success)?.data ?: error("Could not upload the attachment.")
+    private suspend fun upload(id: String, operation: suspend () -> Resource<MessageAttachment>): MessageAttachment {
+        val result = if (browserAccount == null) operation() else withContext(
+            MediaReplayRequest(id, { "" }, { it.isEmpty() }, expectedBrowserAccount = browserAccount)
+        ) { operation() }
+        return (result as? Resource.Success)?.data ?: error("Could not upload the attachment.")
+    }
 
     private fun MessageAttachment.toSocketPayload(): JsonObject = buildJsonObject {
         put("type", type)
