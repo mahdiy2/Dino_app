@@ -176,10 +176,19 @@ retains its voice recording and playback adapters. Both architecture checks,
 the Android debug build and 52 unit tests, 89 desktop JVM tests on macOS,
 and 83 Chrome/Wasm tests passed after regenerating Compose resources.
 
-Remaining work includes completing shared Android conversation and inbox
-integration, durable attachment staging before upload, and live encrypted
-send and recovery verification on Android and Chrome. Native Linux and
-Windows runtime testing is deferred at the user's request.
+Client commits `f1b9c8d` and `00f0c45` share the private and group lists,
+inbox rows, and Android inbox state holder. Client commits `762d0d8` and
+`1d02ee3` stage attachment bytes and captions with the account's messaging
+key before upload on Chrome and desktop. IndexedDB and desktop reopen tests
+verified account and conversation isolation. Backend commits `7eaf210` and
+`682fdd0` bind resumable uploads to the authenticated account. Both
+architecture checks, the Android debug build and unit tests, desktop JVM
+and Chrome/Wasm suites, and 11 backend session tests passed.
+
+Remaining work includes sharing Android's private and group conversation
+state holders, and completing live encrypted messaging, attachments, and
+recovery verification on Android and Chrome. Native Linux and Windows
+runtime testing is deferred at the user's request.
 
 ### 5. Posts, stories, and media
 
