@@ -2,6 +2,7 @@ package com.dino.message.chatfeature.data
 
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryCache
 import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryStateHolder.Page
+import com.dino.message.chatfeature.presentation.viewmodel.forOfflineCache
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
 import kotlin.coroutines.resume
@@ -14,12 +15,7 @@ internal class IndexedDbConversationHistoryCache(
         access(account, conversation, null)?.let { Json.decodeFromString<Page>(it) }
 
     override suspend fun write(account: String, conversation: String, page: Page) {
-        val encryptedRows = page.rows.filterNot { it.plaintext }
-        val encryptedPage = page.copy(
-            rows = encryptedRows.sortedBy { it.timestamp }.takeLast(200),
-            nextCursor = page.nextCursor.takeIf { encryptedRows.size <= 200 },
-        )
-        access(account, conversation, Json.encodeToString(encryptedPage))
+        access(account, conversation, Json.encodeToString(page.forOfflineCache()))
     }
 
     private suspend fun access(account: String, conversation: String, data: String?): String? =

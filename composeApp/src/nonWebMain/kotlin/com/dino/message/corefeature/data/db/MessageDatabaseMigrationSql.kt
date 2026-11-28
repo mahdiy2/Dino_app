@@ -157,4 +157,18 @@ internal object MessageDatabaseMigrationSql {
             "ALTER TABLE group_messages ADD COLUMN reactionsJson TEXT",
         ),
     )
+    val MIGRATION_13_14 = SqlMigrationSpec(
+        13,
+        14,
+        listOf(
+            """
+            CREATE TABLE IF NOT EXISTS conversation_history_cache (
+                account TEXT NOT NULL,
+                conversation TEXT NOT NULL,
+                page TEXT NOT NULL,
+                PRIMARY KEY(account, conversation)
+            )
+            """.trimIndent(),
+        ),
+    )
 }

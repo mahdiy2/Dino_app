@@ -7,6 +7,8 @@ import androidx.room.RoomDatabaseConstructor
 import androidx.room.migration.Migration
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
+import com.dino.message.chatfeature.data.db.ConversationHistoryCacheEntity
+import com.dino.message.chatfeature.data.db.ConversationHistoryDao
 import com.dino.message.chatfeature.data.db.MessageDao
 import com.dino.message.chatfeature.data.local.MessageLocalEntity
 import com.dino.message.corefeature.data.socket.SocketOutboundQueueDao
@@ -17,7 +19,7 @@ import com.dino.message.groupfeature.data.db.GroupMessageDao
 import com.dino.message.groupfeature.data.local.GroupMessageLocalEntity
 
 const val MESSAGE_DATABASE_NAME = "chat_db"
-const val MESSAGE_DATABASE_VERSION = 13
+const val MESSAGE_DATABASE_VERSION = 14
 
 @Database(
     entities = [
@@ -25,6 +27,7 @@ const val MESSAGE_DATABASE_VERSION = 13
         GroupMessageLocalEntity::class,
         CrashLogEntity::class,
         SocketOutboundQueueEntity::class,
+        ConversationHistoryCacheEntity::class,
     ],
     version = MESSAGE_DATABASE_VERSION,
 )
@@ -34,6 +37,7 @@ abstract class MessageDatabase : RoomDatabase() {
     abstract fun groupMessageDao(): GroupMessageDao
     abstract fun crashLogDao(): CrashLogDao
     abstract fun socketOutboundQueueDao(): SocketOutboundQueueDao
+    abstract fun conversationHistoryDao(): ConversationHistoryDao
 
     companion object {
         val MIGRATION_1_2 = roomMigration(MessageDatabaseMigrationSql.MIGRATION_1_2)
@@ -48,6 +52,7 @@ abstract class MessageDatabase : RoomDatabase() {
         val MIGRATION_10_11 = roomMigration(MessageDatabaseMigrationSql.MIGRATION_10_11)
         val MIGRATION_11_12 = roomMigration(MessageDatabaseMigrationSql.MIGRATION_11_12)
         val MIGRATION_12_13 = roomMigration(MessageDatabaseMigrationSql.MIGRATION_12_13)
+        val MIGRATION_13_14 = roomMigration(MessageDatabaseMigrationSql.MIGRATION_13_14)
 
         val ALL_MIGRATIONS = arrayOf(
             MIGRATION_1_2,
@@ -62,6 +67,7 @@ abstract class MessageDatabase : RoomDatabase() {
             MIGRATION_10_11,
             MIGRATION_11_12,
             MIGRATION_12_13,
+            MIGRATION_13_14,
         )
 
         fun configure(builder: Builder<MessageDatabase>): MessageDatabase = builder

@@ -2,9 +2,12 @@ package com.dino.message.corefeature.data.db
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import com.dino.message.chatfeature.data.db.RoomConversationHistoryCache
 import com.dino.message.chatfeature.data.local.MessageLocalEntity
 import com.dino.message.chatfeature.data.local.toDomainEntity
 import com.dino.message.chatfeature.data.local.toLocalEntity
+import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryStateHolder.Page
+import com.dino.message.chatfeature.presentation.viewmodel.ConversationHistoryStateHolder.Row
 import com.dino.message.corefeature.data.socket.RoomSocketOutboundQueueStore
 import com.dino.message.corefeature.data.socket.SocketOutboundQueueRecord
 import com.dino.message.crashfeature.data.local.CrashLogEntity
@@ -38,8 +41,36 @@ class MessageDatabasePersistenceTest {
             assertNull(groupMessage.reactionsJson)
             assertEquals("queue-v12", database.socketOutboundQueueDao().getAll().single().queueId)
             assertEquals("crash-v12", database.crashLogDao().getOldestPending(1).single().eventId)
+            assertNull(database.conversationHistoryDao().read("alice", "private:bob"))
         } finally {
             database.close()
+            deleteDatabaseFiles(path)
+        }
+    }
+
+    @Test
+    fun offlineHistoryReopensWithOnlyCiphertextForTheSameAccountAndConversation() = runTest {
+        val path = Files.createTempFile("conversation-history-", ".db")
+        val encrypted = Row("1", "alice", "1", "ciphertext", "wrapped", false, null)
+        val publicRoom = encrypted.copy(id = "2", body = "public message", plaintext = true)
+        try {
+            val original = buildMessageDatabase(path.toString())
+            try {
+                RoomConversationHistoryCache(original.conversationHistoryDao())
+                    .write("alice", "group:1", Page(listOf(encrypted, publicRoom), "cursor"))
+            } finally {
+                original.close()
+            }
+            val reopened = buildMessageDatabase(path.toString())
+            try {
+                val cache = RoomConversationHistoryCache(reopened.conversationHistoryDao())
+                assertEquals(Page(listOf(encrypted), "cursor"), cache.read("alice", "group:1"))
+                assertNull(cache.read("bob", "group:1"))
+                assertNull(cache.read("alice", "group:2"))
+            } finally {
+                reopened.close()
+            }
+        } finally {
             deleteDatabaseFiles(path)
         }
     }
