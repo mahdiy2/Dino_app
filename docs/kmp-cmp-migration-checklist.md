@@ -122,15 +122,15 @@ and preserves native bearer authentication.
 
 ### 4. Private and group messaging
 
-- [ ] Port conversation lists, private and group chats, group creation and
+- [x] Port conversation lists, private and group chats, group creation and
   member management, attachment composition, and media viewing. Move
   reusable state holders to common code with read-only state and one-shot
   events. Replace JVM-only helpers in state holders being migrated.
-- [ ] Connect the existing HTTP and realtime adapters, cached history,
+- [x] Connect the existing HTTP and realtime adapters, cached history,
   delivery and read state, and durable outbound queues to the launchers.
   Use Room where supported and define browser persistence for chat history
   and queued operations.
-- [ ] Verify encrypted private and group messages across Android, Linux,
+- [x] Verify encrypted private and group messages across Android, Linux,
   and Chrome. Cover legacy ciphertext, attachments, reconnect, auth refresh,
   offline resend, duplicate suppression, and session cleanup.
 
@@ -198,18 +198,38 @@ rendered the other app's decrypted text. The group delivery and read receipts
 were recorded in the backend. Android reconnected after a fixture backend
 restart and rendered a legacy private ciphertext message.
 
-Chrome persisted a staged attachment after an interrupted upload, then
-reopened the conversation and uploaded it with the same operation ID. The
-socket acknowledged the recovered message. The subsequent byte retrieval
-check hit a signature mismatch in the disposable storage adapter, and the
-corrected fixture has yet to pass the full recovery run. The full updated
-backend suite ran 257 tests and reproduced the seven failures and four
-errors from the baseline.
+Client commit `3ea0f67` adds cached ciphertext history to desktop Room.
+The migration preserved existing message, queue, and crash rows. The
+reopen test verified account and conversation isolation. Chrome uses
+IndexedDB for history and the durable socket outbox.
 
-Remaining acceptance includes attachment retrieval and Android attachment
-sending, Chrome legacy rendering, Chrome private read receipts, and full
-offline resend and session recovery coverage. Native Linux and Windows
-runtime testing is deferred at the user's request.
+Chrome recovered an attachment after an interrupted upload and a page reload.
+It reused the operation ID, received the socket acknowledgement, and
+retrieved the original bytes. Client commit `24cd58b` fixes Android's upload
+receipt decoder. The upgraded Android app handed off both an already-uploaded
+pending photo and a new photo to the backend. Both photos matched the original
+bytes when retrieved through the Chrome proxy. Client commit `7db1277` keeps
+receipt observation active through key unlock. Chrome rendered the legacy
+message and recorded private delivery and read receipts in the backend.
+
+Both architecture checks passed with client commit `e1338fd`. The Android
+debug APK passed 53 unit tests and nine API 37 instrumentation tests.
+The macOS desktop JVM suite passed 91 tests and Chrome/Wasm passed 84.
+Backend commit `d62068e` isolates the socket unread test fixture from host
+Redis. All 45 socket tests and 13 browser session and bearer refresh tests
+passed. The final full run of 257 backend tests reproduced seven failures
+and four errors from the baseline.
+
+Chrome retried the same encrypted private message after a network interruption
+and a lost send response. The backend stored one message and IndexedDB cleared
+the acknowledged operation. Signing out from Chrome Settings revoked the
+session and removed the signed-out account's seeded queue entry while
+preserving the other account's entry. The bearer refresh endpoint and the
+shared HTTP token refresh and retry behavior passed automated tests.
+
+Native Linux and Windows launcher runs are deferred at the user's request.
+Task 4 acceptance uses the Android and Chrome launcher results and the desktop
+JVM suite on macOS.
 
 ### 5. Posts, stories, and media
 
