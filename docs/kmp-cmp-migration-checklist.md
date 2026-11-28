@@ -291,20 +291,21 @@ Verification (macOS host, disposable local backend):
   private and group messages, media, and logout through each normal launcher.
 
 Task 6 verification on macOS ARM64 with JDK 17, Gradle 8.11.1, and a
-disposable Flask, Redis, and SQLite backend:
+disposable Flask, Redis, and SQLite backend. Client implementation and
+Android completion are in `b505ee7`.
 
 - Android API 37 verified notification permission denial and grant, channel
   posting, and one-time group URI consumption. A real system-shade tap
   opened the group conversation from a stopped process. The posted activity
   and private notification intents opened their destinations in the running
   activity. The isolated app signed in through its normal launcher. A crash
-  report staged with the backend unavailable
-  survived a process restart. The local backend recorded one event and the app
-  removed the accepted report from its queue.
-- Chrome built and launched the Wasm app, signed in through the login screen,
-  loaded the live feed and private and group history, and published an image
-  post whose retry reused the original replay key and result. The service
-  worker registered in the normal launcher. A separate localhost fixture
+  report staged with the backend unavailable survived a process restart. The
+  backend recorded one event and the app removed the accepted report.
+- Chrome 158 launched the Wasm app, signed in through the login screen,
+  loaded the live feed, search, profile, and private and group history, and
+  published an image post whose retry reused the original replay key and
+  result. The launcher also published an audio post. Settings logout revoked
+  the browser session and returned to login. The service worker registered in the normal launcher. A localhost fixture
   verified stable crash event IDs after HTTP 503 and page close, deletion
   after HTTP 201, and service-worker execution through a DevTools-dispatched
   Background Sync event with the app tab closed.
@@ -317,11 +318,17 @@ disposable Flask, Redis, and SQLite backend:
   `~/.config/secmessage/background.env`, when those settings are needed.
   The macOS desktop JVM suite verified reopening and uploading a queued
   report with its original event ID.
+- `checkDomainBoundaries` and `checkSharedUiBoundaries` passed. The Android
+  debug and test APKs built. All 53 Android unit tests, 93 desktop JVM tests,
+  and 84 Chrome/Wasm tests passed.
 - Native Linux runtime checks remain deferred. Linux desktop notifications,
   Chrome Web Push, and iOS APNs and background scheduling remain open.
-  `:composeApp:compileKotlinIosSimulatorArm64` reproduces the Room 2.8.4
-  Kotlin/Native ABI mismatch with Kotlin 2.1.20. Full launcher verification
-  still needs the Linux run and the remaining Android and Chrome scenarios.
+  The checked-in iOS target hits the Room 2.8.4 ABI mismatch with Kotlin
+  2.1.20. A temporary checkout compiled the simulator target and shared
+  launcher entry point using Kotlin 2.2.21 and Core Foundation Keychain
+  interop. The Xcode app build and cross-target regression checks stopped
+  when the Mac ran out of build space. Full launcher verification still
+  needs the Linux run and the remaining Android and Chrome scenarios.
 
 ### 7. Deferred platform bring-up
 
