@@ -21,8 +21,18 @@ fun AppUpdateScreen(
         message,
         downloadUrl,
     )
-    val platformUiEffect = LocalPlatformUiEffect.current
+    AppUpdateScreen(isForceUpdate, title, message, UPDATE_WEBSITE_URL, viewModel::continueWithoutUpdate)
+}
 
+@Composable
+internal fun AppUpdateScreen(
+    isForceUpdate: Boolean,
+    title: String,
+    message: String,
+    websiteUrl: String,
+    onContinueWithoutUpdate: () -> Unit,
+) {
+    val platformUiEffect = LocalPlatformUiEffect.current
     PlatformBackHandler(enabled = isForceUpdate) {
         // Force-update gate: keep the user on this screen.
     }
@@ -31,8 +41,8 @@ fun AppUpdateScreen(
         isForceUpdate = isForceUpdate,
         title = title,
         message = message,
-        onOpenUpdateWebsite = { platformUiEffect.openUrl(UPDATE_WEBSITE_URL) },
-        onContinueWithoutUpdate = { viewModel.continueWithoutUpdate() },
+        onOpenUpdateWebsite = { platformUiEffect.openUrl(websiteUrl) },
+        onContinueWithoutUpdate = onContinueWithoutUpdate,
     )
 }
 

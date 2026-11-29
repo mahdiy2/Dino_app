@@ -23,7 +23,7 @@ sealed interface AppRoute {
     data object Login : Screen
 
     @Serializable
-    data object Register : Screen
+    data class Register(val expiredUsername: String? = null) : Screen
 
     @Serializable
     data object PrivateKeyAlert : Screen

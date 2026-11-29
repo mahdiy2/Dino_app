@@ -152,6 +152,8 @@ class PersistenceRepositoryTest {
 
         override suspend fun getMessageCountByGroupId(groupId: Int) = messages.count { it.groupId == groupId }
 
+        override suspend fun deleteAllMessages() { messages.clear() }
+
         override suspend fun deleteMessagesByGroupId(groupId: Int) {
             messages.removeAll { it.groupId == groupId }
         }

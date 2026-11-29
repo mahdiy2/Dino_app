@@ -105,6 +105,11 @@ class SocketOutboundRetryQueue(
         sortByRetryAt()
     }
 
+    fun defer(queueId: String, delayMs: Long) {
+        val item = items.firstOrNull { it.queueId == queueId } ?: return
+        restoreItem(item.copy(nextAttemptAtMs = timeProvider() + delayMs))
+    }
+
     fun peekReady(nowMs: Long = timeProvider()): QueueItem? {
         val head = items.firstOrNull() ?: return null
         return if (head.nextAttemptAtMs <= nowMs) head else null

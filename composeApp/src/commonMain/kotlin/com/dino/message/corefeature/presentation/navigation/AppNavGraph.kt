@@ -24,7 +24,7 @@ fun AppNavGraph(
         composable<AppRoute.Main> { render(AppRoute.Main) }
         composable<AppRoute.Inbox> { render(AppRoute.Inbox) }
         composable<AppRoute.Login> { render(AppRoute.Login) }
-        composable<AppRoute.Register> { render(AppRoute.Register) }
+        composable<AppRoute.Register> { render(it.toRoute<AppRoute.Register>()) }
         composable<AppRoute.PrivateKeyAlert> { render(AppRoute.PrivateKeyAlert) }
         composable<AppRoute.Thread> { render(AppRoute.Thread) }
         composable<AppRoute.ThreadWithStory> { render(it.toRoute<AppRoute.ThreadWithStory>()) }

@@ -77,11 +77,11 @@ class ConfirmRegistrationUseCaseTest {
             return Resource.Success(LoginUser("", ""))
         }
 
-        override suspend fun getKeyStatus(): Resource<KeyStatusUser> {
+        override suspend fun getKeyStatus(accessToken: String?): Resource<KeyStatusUser> {
             return Resource.Success(KeyStatusUser(hasServerPublicKey = true))
         }
 
-        override suspend fun rotatePublicKey(publicKey: String): Resource<RotatePublicKeyUser> {
+        override suspend fun rotatePublicKey(publicKey: String, accessToken: String?): Resource<RotatePublicKeyUser> {
             return Resource.Success(RotatePublicKeyUser())
         }
 

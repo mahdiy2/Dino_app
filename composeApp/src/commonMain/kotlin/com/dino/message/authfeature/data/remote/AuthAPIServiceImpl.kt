@@ -27,6 +27,7 @@ import com.dino.message.corefeature.domain.session.AuthSessionStore
 import com.dino.message.corefeature.domain.result.Resource
 import com.dino.message.profilefeature.domain.model.ProfileFollowResult
 import io.ktor.client.HttpClient
+import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.get
 import io.ktor.client.request.setBody
@@ -130,13 +131,14 @@ class AuthAPIServiceImpl constructor(
         )
 
     override suspend fun rotatePublicKey(
-        publicKey: String
+        publicKey: String,
+        accessToken: String?,
     ): Resource<RotatePublicKeyUser> =
         httpAPIUtil.callAPIWithErrorHandling<RotatePublicKeyUser, RotatePublicKeyResponse>(
             callAPI = {
                 httpClient.post(AuthRoute.RotateKey.url) {
                     contentType(ContentType.Application.Json)
-                    appendTokenToHeader(sPrefManager.getToken())
+                    appendTokenToHeader(accessToken ?: sPrefManager.getToken())
                     setBody(
                         RotatePublicKeyRequest(
                             public_key = publicKey
@@ -144,18 +146,21 @@ class AuthAPIServiceImpl constructor(
                     )
                 }
             },
-            callRefreshTokenAPI = this::getToken
+            callRefreshTokenAPI = this::getToken,
+            needToUpdateToken = accessToken == null,
         )
 
-    override suspend fun getKeyStatus(): Resource<KeyStatusUser> =
+    override suspend fun getKeyStatus(accessToken: String?): Resource<KeyStatusUser> =
         httpAPIUtil.callAPIWithErrorHandling<KeyStatusUser, KeyStatusResponse>(
             callAPI = {
                 httpClient.get(AuthRoute.KeyStatus.url) {
                     contentType(ContentType.Application.Json)
-                    appendTokenToHeader(sPrefManager.getToken())
+                    parameter("include_public_key", "1")
+                    appendTokenToHeader(accessToken ?: sPrefManager.getToken())
                 }
             },
-            callRefreshTokenAPI = this::getToken
+            callRefreshTokenAPI = this::getToken,
+            needToUpdateToken = accessToken == null,
         )
 
     override suspend fun updateDeviceId(

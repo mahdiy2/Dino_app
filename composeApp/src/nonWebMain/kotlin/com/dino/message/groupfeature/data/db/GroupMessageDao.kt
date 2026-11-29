@@ -27,6 +27,9 @@ interface GroupMessageDao {
     @Query("DELETE FROM group_messages WHERE groupId = :groupId")
     suspend fun deleteMessagesByGroupId(groupId: Int)
 
+    @Query("DELETE FROM group_messages")
+    suspend fun deleteAllMessages()
+
     @Query("DELETE FROM group_messages WHERE messageId = :messageId")
     suspend fun deleteMessageByMessageId(messageId: String)
 

@@ -15,26 +15,11 @@ class AppUpdateViewModel constructor(
     HaveUIEvent by HaveUIEventImpl(uiEventBus) {
 
     fun continueWithoutUpdate() {
-        val userLogIn = sPrefManager.getUserLogIn()
-
-        if (userLogIn) {
-            navigateWithPopBackStackToDestination(
-                route = AppRoute.Thread,
-                scope = scope,
-                level = PopBackStackLevel.ALL,
-            )
-        } else if (sPrefManager.hasPendingRegistration()) {
-            navigateWithPopBackStackToDestination(
-                route = AppRoute.PrivateKeyAlert,
-                scope = scope,
-                level = PopBackStackLevel.ALL,
-            )
-        } else {
-            navigateWithPopBackStackToDestination(
-                route = AppRoute.Register,
-                scope = scope,
-                level = PopBackStackLevel.ALL,
-            )
-        }
+        navigateWithPopBackStackToDestination(startupDestination(sPrefManager), scope, PopBackStackLevel.ALL)
     }
+}
+
+fun startupDestination(session: AuthSessionStore): AppRoute = when {
+    session.getUserLogIn() -> AppRoute.Thread
+    else -> AppRoute.Register()
 }

@@ -1,3 +1,4 @@
+import CoreGraphics
 import XCTest
 
 final class MobileLauncherTests: XCTestCase {
@@ -14,9 +15,11 @@ final class MobileLauncherTests: XCTestCase {
         app.launch()
         let search = element(app, "feed_search")
         if !search.waitForExistence(timeout: 5) {
+            openLogin(app)
             enter("taskios", in: element(app, "login_username"), app: app)
             enter(password, in: element(app, "login_password"), app: app)
             element(app, "login_submit").tap()
+            approvePhoneIfAsked(app)
         }
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = springboard.alerts.buttons["Allow"]
@@ -51,6 +54,33 @@ final class MobileLauncherTests: XCTestCase {
                       "Back did not return to the group conversation")
     }
 
+    func testFixtureCreatesTextPostFromSharedEditor() {
+        let app = XCUIApplication()
+        app.launch()
+        let feed = element(app, "feed_search")
+        if !feed.waitForExistence(timeout: 5) {
+            openLogin(app)
+            enter("taskios", in: element(app, "login_username"), app: app)
+            enter(password, in: element(app, "login_password"), app: app)
+            element(app, "login_submit").tap()
+            denyNotificationsIfNeeded()
+            approvePhoneIfAsked(app)
+        }
+        XCTAssertTrue(feed.waitForExistence(timeout: 20))
+        element(app, "feed_create").tap()
+        let textOption = element(app, "post_options_text")
+        XCTAssertTrue(textOption.waitForExistence(timeout: 10))
+        textOption.tap()
+        let text = "Mobile parity post " + UUID().uuidString.prefix(8)
+        enter(text, in: element(app, "post_draft"), app: app)
+        element(app, "post_submit").tap()
+        XCTAssertTrue(feed.waitForExistence(timeout: 20))
+        element(app, "feed_account").tap()
+        let created = app.staticTexts[String(text)].firstMatch
+        for _ in 0..<4 where !created.exists { app.swipeUp() }
+        XCTAssertTrue(created.waitForExistence(timeout: 10))
+    }
+
     func testFixtureSessionSurvivesRestartAndSearchesBackend() {
         let app = XCUIApplication()
         app.launch()
@@ -58,10 +88,12 @@ final class MobileLauncherTests: XCTestCase {
         if search.waitForExistence(timeout: 5) {
             signOut(app)
         }
+        openLogin(app)
         enter("taskios", in: element(app, "login_username"), app: app)
         enter(password, in: element(app, "login_password"), app: app)
         element(app, "login_submit").tap()
         denyNotificationsIfNeeded()
+        approvePhoneIfAsked(app)
         XCTAssertTrue(search.waitForExistence(timeout: 20), "Sign-in did not reach the shared feed")
 
         app.terminate()
@@ -80,80 +112,378 @@ final class MobileLauncherTests: XCTestCase {
         signOut(app)
     }
 
-    func testSignupConfirmsBackupAndOpensFeed() {
+    func testSignupSetsUpEncryptionAndOpensFeed() {
         let app = XCUIApplication()
         app.launch()
+        _ = openNewRegistration(app, replaceUsername: true)
+        submitRegistration(app)
+        denyNotificationsIfNeeded()
+        XCTAssertTrue(element(app, "feed_search").waitForExistence(timeout: 25))
+        XCTAssertFalse(element(app, "signup_copy_backup").exists)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(element(app, "feed_search").waitForExistence(timeout: 20))
+        signOut(app)
+    }
+
+    func testRegistrationReusesDraftAfterLostStartResponse() throws {
+        guard let fixture = ProcessInfo.processInfo.environment["SECMESSAGE_QA_AUTH_FAULT_URL"] else {
+            throw XCTSkip("Enable the disposable registration connection faults")
+        }
+        let app = XCUIApplication()
+        app.launch()
+        let username = openNewRegistration(app, replaceUsername: true)
+        try registrationFixture("arm-start-loss", username: username, baseURL: fixture)
+        submitRegistration(app)
+        let failure = app.staticTexts["Registration could not be completed. Verify the details and retry."]
+        XCTAssertTrue(failure.waitForExistence(timeout: 25))
+        try registrationFixture("release", username: username, baseURL: fixture)
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(element(app, "signup_username").waitForExistence(timeout: 15))
+        submitRegistration(app)
+        denyNotificationsIfNeeded()
+        XCTAssertTrue(element(app, "feed_search").waitForExistence(timeout: 25))
+        XCTAssertFalse(element(app, "signup_copy_backup").exists)
+        try registrationFixture("verified-registration", username: username, baseURL: fixture)
+        signOut(app)
+    }
+
+    func testPhoneSwitchCanBeDeclinedThenConfirmedFromChat() throws {
+        guard let username = ProcessInfo.processInfo.environment["SECMESSAGE_QA_SWITCH_ACCOUNT"] else {
+            throw XCTSkip("Set up a disposable account whose key is absent from this simulator")
+        }
+        let app = XCUIApplication()
+        app.launch()
+        if element(app, "feed_search").waitForExistence(timeout: 5) { signOut(app) }
+        else { openLogin(app) }
+        enter(username, in: element(app, "login_username"), app: app)
+        enter(password, in: element(app, "login_password"), app: app)
+        element(app, "login_submit").tap()
+        denyNotificationsIfNeeded()
+        let usePhone = element(app, "phone_switch_confirm")
+        XCTAssertTrue(usePhone.waitForExistence(timeout: 15))
+        XCTAssertFalse(element(app, "private_key_backup").exists)
+        app.buttons["Not now"].tap()
+
+        func openContact() {
+            let messages = element(app, "feed_messages")
+            XCTAssertTrue(messages.waitForExistence(timeout: 20))
+            messages.tap()
+            let contact = app.staticTexts["taskandroid"].firstMatch
+            XCTAssertTrue(contact.waitForExistence(timeout: 15))
+            contact.tap()
+        }
+        openContact()
+        let draft = element(app, "conversation_draft")
+        XCTAssertFalse(draft.exists)
+        let switchInChat = element(app, "encrypted_messaging_use_phone")
+        XCTAssertTrue(switchInChat.waitForExistence(timeout: 10))
+        switchInChat.tap()
+        let pass = element(app, "phone_switch_password")
+        enter("Incorrect123!", in: pass, app: app)
+        usePhone.tap()
+        let failure = app.staticTexts["Could not set up encrypted messaging. Check your password or connection and try again."]
+        XCTAssertTrue(failure.waitForExistence(timeout: 15))
+        let rotationFault = ProcessInfo.processInfo.environment["SECMESSAGE_QA_ROTATE_FAULT_URL"]
+        if let rotationFault {
+            try registrationFixture("arm-rotate-loss", username: username, baseURL: rotationFault)
+        }
+        enter(password, in: pass, app: app)
+        usePhone.tap()
+        if let rotationFault {
+            XCTAssertTrue(failure.waitForExistence(timeout: 20))
+            try registrationFixture("release", username: username, baseURL: rotationFault)
+            app.terminate()
+            app.launch()
+            openContact()
+            try registrationFixture("observed-rotate-loss", username: username, baseURL: rotationFault)
+        }
+        XCTAssertTrue(draft.waitForExistence(timeout: 20))
+    }
+
+    private func openNewRegistration(_ app: XCUIApplication, replaceUsername: Bool = false) -> String {
         if element(app, "feed_search").waitForExistence(timeout: 3) {
             signOut(app)
         }
-        let signup = element(app, "login_signup")
-        XCTAssertTrue(signup.waitForExistence(timeout: 10))
-        signup.tap()
-        let username = "iosqa" + UUID().uuidString.prefix(10).lowercased()
-        enter(username, in: element(app, "signup_username"), app: app)
-        enter(password, in: element(app, "signup_password"), app: app)
+        chooseEnglishIfNeeded(app)
+        if app.buttons["Switch to English"].exists {
+            app.buttons["Switch to English"].tap()
+        }
+        let backToRegister = element(app, "signup_back")
+        if backToRegister.exists {
+            backToRegister.tap()
+        }
+        if !element(app, "signup_username").waitForExistence(timeout: 5) {
+            let signup = element(app, "login_signup")
+            XCTAssertTrue(signup.waitForExistence(timeout: 5))
+            signup.tap()
+        }
+        let username = "iosqa" + UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(10).lowercased()
+        let field = element(app, "signup_username")
+        if replaceUsername {
+            field.tap()
+            app.typeKey("a", modifierFlags: .command)
+            app.typeText(XCUIKeyboardKey.delete.rawValue)
+        }
+        enter(username, in: field, app: app)
+        return username
+    }
+
+    private func submitRegistration(_ app: XCUIApplication) {
+        let form = element(app, "signup_password")
+        enter(password, in: form, app: app)
         let submit = element(app, "signup_submit")
         XCTAssertTrue(submit.waitForExistence(timeout: 10))
         for _ in 0..<3 where !submit.isHittable {
-            let form = element(app, "signup_password")
             form.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.9)).press(
                 forDuration: 0.05,
                 thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.25))
             )
         }
-        XCTAssertTrue(submit.isHittable, "Registration submit was obscured by the keyboard")
+        XCTAssertTrue(submit.isHittable)
         submit.tap()
-        let acknowledgement = element(app, "backup_acknowledge")
-        XCTAssertTrue(acknowledgement.waitForExistence(timeout: 25), "Registration did not stage the key backup")
-        acknowledgement.tap()
-        element(app, "signup_confirm").tap()
-        denyNotificationsIfNeeded()
-        XCTAssertTrue(element(app, "feed_search").waitForExistence(timeout: 20))
-        publishAndPlayAudio(app)
-        app.terminate()
-        app.launch()
-        signOut(app)
+    }
+
+    private func registrationFixture(_ operation: String, username: String, baseURL: String) throws {
+        let url = try XCTUnwrap(URL(string: "\(baseURL)/\(operation)/\(username)"))
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        let completed = expectation(description: "Registration fixture accepted \(operation)")
+        URLSession.shared.dataTask(with: request) { _, response, error in
+            XCTAssertNil(error)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204)
+            completed.fulfill()
+        }.resume()
+        wait(for: [completed], timeout: 15)
     }
 
     func testFixtureSendsPrivateAndGroupMessages() throws {
-        guard let backup = ProcessInfo.processInfo.environment["SECMESSAGE_QA_BACKUP"] else {
-            throw XCTSkip("Set TEST_RUNNER_SECMESSAGE_QA_BACKUP to the disposable taskios key backup")
-        }
         let app = XCUIApplication()
         app.launch()
-        if element(app, "feed_search").waitForExistence(timeout: 5) { signOut(app) }
-        enter("taskios", in: element(app, "login_username"), app: app)
-        enter(password, in: element(app, "login_password"), app: app)
-        element(app, "login_submit").tap()
-        denyNotificationsIfNeeded()
-        let messages = app.buttons["Messages"]
+        let messages = element(app, "feed_messages")
+        let privateOnly = ProcessInfo.processInfo.environment["SECMESSAGE_QA_PRIVATE_ONLY"] == "1"
+        let reuseSession = ProcessInfo.processInfo.environment["SECMESSAGE_QA_REUSE_SESSION"] == "1"
+        if messages.waitForExistence(timeout: 5), !reuseSession {
+            signOut(app)
+        }
+        if !messages.exists {
+            let retry = app.buttons["Retry"].firstMatch
+            if retry.exists { retry.tap() }
+            if !messages.waitForExistence(timeout: 5) {
+                openLogin(app)
+                enter("taskios", in: element(app, "login_username"), app: app)
+                enter(password, in: element(app, "login_password"), app: app)
+                element(app, "login_submit").tap()
+                denyNotificationsIfNeeded()
+                approvePhoneIfAsked(app)
+            }
+        }
         XCTAssertTrue(messages.waitForExistence(timeout: 20))
         messages.tap()
         let contact = app.staticTexts["taskandroid"].firstMatch
         XCTAssertTrue(contact.waitForExistence(timeout: 15))
         contact.tap()
-        let unlock = app.buttons["Unlock key"]
-        XCTAssertTrue(unlock.waitForExistence(timeout: 15))
-        unlock.tap()
-        if app.staticTexts["No matching backup found."].waitForExistence(timeout: 5) {
-            enter(backup, in: element(app, "private_key_backup"), app: app)
-            app.buttons["Import backup"].tap()
+        approvePhoneIfAsked(app)
+        let received = verifyReceivedFixtureMessage("SECMESSAGE_QA_ANDROID_PRIVATE", in: app)
+        if ProcessInfo.processInfo.environment["SECMESSAGE_QA_RECEIVE_VOICE"] == "1" {
+            let duration = ProcessInfo.processInfo.environment["SECMESSAGE_QA_ANDROID_VOICE_DURATION"] ?? "0:12"
+            verifyConversationVoice(duration, in: app)
         }
-        sendAndReadBack(app, prefix: "IOSPrivate")
+        if ProcessInfo.processInfo.environment["SECMESSAGE_QA_RECEIVE_MEDIA"] == "1" {
+            let environment = ProcessInfo.processInfo.environment
+            verifyConversationMedia(environment["SECMESSAGE_QA_ANDROID_VIDEO"] ?? "secmessage-parity-qa-video.mp4", in: app, video: true)
+            verifyConversationMedia(environment["SECMESSAGE_QA_ANDROID_IMAGE"] ?? "secmessage-parity-qa-image.png", in: app)
+        }
+        if ProcessInfo.processInfo.environment["SECMESSAGE_QA_RECEIVE_ONLY"] == "1" { return }
+        if ProcessInfo.processInfo.environment["SECMESSAGE_QA_SEND_MEDIA"] == "1" {
+            sendFixtureAttachment("Photo", namePrefix: "secmessage-ios-qa-image", in: app)
+            sendFixtureAttachment("Video", namePrefix: "secmessage-ios-qa-video", in: app)
+        }
+        if ProcessInfo.processInfo.environment["SECMESSAGE_QA_SEND_VOICE"] == "1" {
+            sendFixtureVoice(in: app)
+        }
+        if let received,
+           ProcessInfo.processInfo.environment["SECMESSAGE_QA_REPLY_REACT"] == "1" {
+            reactAndReply(to: received, app: app, prefix: "IOSPrivateReply")
+        } else {
+            sendAndReadBack(app, prefix: "IOSPrivate")
+        }
+        if privateOnly { return }
         app.buttons["Back"].tap()
         let group = app.staticTexts["Mobile QA"].firstMatch
         XCTAssertTrue(group.waitForExistence(timeout: 15))
         group.tap()
-        sendAndReadBack(app, prefix: "IOSGroup")
+        if let received = verifyReceivedFixtureMessage("SECMESSAGE_QA_ANDROID_GROUP", in: app),
+           ProcessInfo.processInfo.environment["SECMESSAGE_QA_REPLY_REACT"] == "1" {
+            reactAndReply(to: received, app: app, prefix: "IOSGroupReply")
+        } else {
+            sendAndReadBack(app, prefix: "IOSGroup")
+        }
+        let members = element(app, "group_members_1")
+        XCTAssertTrue(members.waitForExistence(timeout: 15))
+        members.tap()
+        XCTAssertTrue(app.staticTexts["@taskios"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["@taskandroid"].waitForExistence(timeout: 15))
+        app.buttons["Back"].tap()
+        XCTAssertTrue(element(app, "conversation_draft").waitForExistence(timeout: 15))
         app.terminate()
         app.launch()
         signOut(app)
     }
 
+    private func sendFixtureVoice(in app: XCUIApplication) {
+        let record = app.buttons["Record voice"].firstMatch
+        XCTAssertTrue(record.waitForExistence(timeout: 10))
+        let playable = app.buttons.matching(identifier: "Play")
+        let previousCount = playable.count
+        record.tap()
+        let microphone = app.alerts.buttons["Allow"].firstMatch
+        if microphone.exists { microphone.tap() }
+        let sendVoice = app.buttons["Send voice"].firstMatch
+        XCTAssertTrue(sendVoice.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 2)
+        sendVoice.tap()
+        let newVoice = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in playable.count > previousCount },
+            object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [newVoice], timeout: 30), .completed)
+    }
+
+    private func verifyConversationMedia(_ name: String, in app: XCUIApplication, video: Bool = false) {
+        let candidates = video ? app.staticTexts : app.buttons
+        let attachment = candidates.matching(NSPredicate(format: "label == %@", name)).firstMatch
+        let upperEdge = app.frame.minY + 110
+        let lowerEdge = element(app, "conversation_draft").frame.minY - 20
+        for _ in 0..<6 {
+            if attachment.isHittable && (upperEdge..<lowerEdge).contains(attachment.frame.midY) { break }
+            if attachment.exists && attachment.frame.midY > lowerEdge { app.swipeUp(velocity: .slow) }
+            else { app.swipeDown(velocity: .slow) }
+        }
+        XCTAssertTrue(attachment.isHittable, "The Android attachment \(name) did not render in the iOS conversation")
+        let close = element(app, "Close")
+        for _ in 0..<2 where !close.exists {
+            let frame = attachment.frame
+            Thread.sleep(forTimeInterval: 0.6)
+            if frame != attachment.frame { Thread.sleep(forTimeInterval: 0.6) }
+            attachment.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            if close.waitForExistence(timeout: 2) { break }
+        }
+        if !close.waitForExistence(timeout: 6) {
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            XCTFail("The shared media viewer did not open for \(name)")
+            return
+        }
+        if video {
+            let playback = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                let first = self.videoPixel(in: app.screenshot())
+                Thread.sleep(forTimeInterval: 0.4)
+                let second = self.videoPixel(in: app.screenshot())
+                guard let first, let second else { return false }
+                return (0..<3).contains { abs(Int(first[$0]) - Int(second[$0])) > 35 }
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [playback], timeout: 12), .completed,
+                           "The synthetic color bars did not advance in the shared viewer")
+        } else {
+            XCTAssertTrue(app.images["Image"].firstMatch.waitForExistence(timeout: 10),
+                          "The shared viewer did not decode the received image")
+        }
+        close.tap()
+    }
+
+    private func videoPixel(in screenshot: XCUIScreenshot) -> [UInt8]? {
+        guard let image = screenshot.image.cgImage,
+              let pixel = image.cropping(to: CGRect(x: image.width / 2, y: image.height / 2, width: 1, height: 1)) else {
+            return nil
+        }
+        var rgba = [UInt8](repeating: 0, count: 4)
+        let drawn = rgba.withUnsafeMutableBytes { bytes -> Bool in
+            guard let context = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                                          bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return true
+        }
+        guard drawn, let high = rgba.prefix(3).max(), let low = rgba.prefix(3).min(), high - low > 40 else { return nil }
+        return rgba
+    }
+
+    private func verifyConversationVoice(_ duration: String, in app: XCUIApplication) {
+        let row = app.buttons[duration].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "The received voice recording did not load its duration")
+        let rowY = row.frame.midY
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.085, dy: 0.42)).tap()
+        let pause = app.buttons["Pause"].firstMatch
+        let elapsed = app.buttons.matching(NSPredicate(format: "label MATCHES %@", "0:0[1-9]")).firstMatch
+        let playback = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            pause.exists && elapsed.exists && abs(elapsed.frame.midY - rowY) < 25
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [playback], timeout: 5), .completed,
+                       "The received voice recording did not advance")
+        if pause.isHittable { pause.tap() }
+    }
+
+    private func sendFixtureAttachment(_ option: String, namePrefix: String, in app: XCUIApplication) {
+        let attach = app.buttons["Attach"].firstMatch
+        let ready = NSPredicate(format: "hittable == true")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: attach)], timeout: 20), .completed)
+        attach.tap()
+        app.staticTexts[option].firstMatch.tap()
+        let name = NSPredicate(format: "label BEGINSWITH %@", namePrefix)
+        let file = app.staticTexts.matching(name).firstMatch
+        if !file.waitForExistence(timeout: 3) {
+            let browse = app.buttons["Browse"].firstMatch
+            if browse.isHittable { browse.tap() }
+            let onMyPhone = app.staticTexts["On My iPhone"].firstMatch
+            if onMyPhone.waitForExistence(timeout: 3) { onMyPhone.tap() }
+        }
+        XCTAssertTrue(file.waitForExistence(timeout: 10), "Could not find the disposable attachment in Files")
+        let row = app.cells.containing(.staticText, identifier: file.label).firstMatch
+        if row.isHittable { row.tap() } else { file.tap() }
+        let open = app.buttons["Open"].firstMatch
+        if open.isHittable { open.tap() }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: attach)], timeout: 25), .completed,
+                       "The Files picker did not return control to the conversation")
+        let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", namePrefix)).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 25), "The attachment did not appear in the iOS conversation")
+    }
+
+    private func approvePhoneIfAsked(_ app: XCUIApplication) {
+        let confirm = element(app, "phone_switch_confirm")
+        if confirm.waitForExistence(timeout: 5) { confirm.tap() }
+    }
+
+    private func verifyReceivedFixtureMessage(_ environmentKey: String, in app: XCUIApplication) -> XCUIElement? {
+        guard let text = ProcessInfo.processInfo.environment[environmentKey] else { return nil }
+        let received = app.staticTexts[text].firstMatch
+        XCTAssertTrue(received.waitForExistence(timeout: 15),
+                      "The shared conversation did not load the message sent by Android")
+        return received
+    }
+
+    private func reactAndReply(to message: XCUIElement, app: XCUIApplication, prefix: String) {
+        message.tap()
+        let emoji = element(app, "👍")
+        XCTAssertTrue(emoji.waitForExistence(timeout: 8))
+        emoji.tap()
+        XCTAssertTrue(message.waitForExistence(timeout: 8))
+        let senderSide = app.coordinate(withNormalizedOffset: CGVector(
+            dx: 0.8,
+            dy: (message.frame.midY - app.frame.minY) / app.frame.height
+        ))
+        message.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: senderSide)
+        sendAndReadBack(app, prefix: prefix)
+    }
+
     private func sendAndReadBack(_ app: XCUIApplication, prefix: String) {
         let message = prefix + UUID().uuidString.prefix(8)
-        enter(message, in: app.textViews.firstMatch, app: app)
-        let send = app.buttons["Send"]
+        enter(message, in: element(app, "conversation_draft"), app: app)
+        let send = element(app, "conversation_send")
         XCTAssertTrue(send.waitForExistence(timeout: 10))
         send.tap()
         let bubble = app.staticTexts[message]
@@ -161,7 +491,12 @@ final class MobileLauncherTests: XCTestCase {
     }
 
     private func publishAndPlayAudio(_ app: XCUIApplication) {
-        app.buttons["New audio post"].tap()
+        let create = element(app, "feed_create")
+        XCTAssertTrue(create.isHittable)
+        create.tap()
+        let music = element(app, "post_options_music")
+        XCTAssertTrue(music.waitForExistence(timeout: 10))
+        music.tap()
         let record = app.buttons["Record audio"]
         XCTAssertTrue(record.waitForExistence(timeout: 10))
         record.tap()
@@ -171,7 +506,7 @@ final class MobileLauncherTests: XCTestCase {
         XCTAssertTrue(useRecording.waitForExistence(timeout: 10), "The audio recorder did not start")
         Thread.sleep(forTimeInterval: 3)
         useRecording.tap()
-        let publish = app.buttons["Publish"]
+        let publish = element(app, "post_music_submit")
         let enabled = NSPredicate(format: "enabled == true")
         let uploadReady = XCTNSPredicateExpectation(predicate: enabled, object: publish)
         XCTAssertEqual(XCTWaiter.wait(for: [uploadReady], timeout: 15), .completed,
@@ -181,10 +516,10 @@ final class MobileLauncherTests: XCTestCase {
                       "Publishing the recorded audio did not return to the feed")
         element(app, "feed_account").tap()
         XCTAssertTrue(element(app, "profile_settings").waitForExistence(timeout: 15))
-        let play = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Play voice_")).firstMatch
+        let play = element(app, "music_play")
         for _ in 0..<4 where !play.isHittable { app.swipeUp() }
         XCTAssertTrue(play.isHittable, "The published recording did not appear on the profile")
-        let pause = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pause voice_")).firstMatch
+        let pause = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "music_play", "Pause")).firstMatch
         play.tap()
         XCTAssertTrue(pause.waitForExistence(timeout: 10), "The published recording did not start playing")
     }
@@ -197,6 +532,18 @@ final class MobileLauncherTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 15))
         field.tap()
         app.typeText(value)
+    }
+
+    private func chooseEnglishIfNeeded(_ app: XCUIApplication) {
+        let english = app.buttons["English"].firstMatch
+        if english.waitForExistence(timeout: 3) { english.tap() }
+    }
+
+    private func openLogin(_ app: XCUIApplication) {
+        chooseEnglishIfNeeded(app)
+        let signIn = element(app, "signup_login")
+        if signIn.waitForExistence(timeout: 3) { signIn.tap() }
+        XCTAssertTrue(element(app, "login_username").waitForExistence(timeout: 10))
     }
 
     private func denyNotificationsIfNeeded() {
@@ -235,6 +582,6 @@ final class MobileLauncherTests: XCTestCase {
         }
         app.terminate()
         app.launch()
-        XCTAssertTrue(username.waitForExistence(timeout: 20), "Logout did not persist after restart")
+        openLogin(app)
     }
 }

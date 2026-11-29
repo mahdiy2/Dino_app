@@ -2,6 +2,7 @@ package com.dino.message.corefeature.presentation.platform
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -10,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitViewController
 import com.dino.message.threadfeature.presentation.music.IosMediaPlaybackEngine
 import com.dino.message.threadfeature.presentation.music.PlaybackEngineEvent
+import com.dino.message.threadfeature.presentation.component.MobileVideoRequest
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.AVFoundation.AVLayerVideoGravityResizeAspect
 import platform.AVFoundation.AVLayerVideoGravityResizeAspectFill
@@ -24,6 +26,7 @@ internal fun IosVideoSurface(
     onBuffering: (Boolean) -> Unit,
     onCompleted: () -> Unit,
     onFailed: () -> Unit,
+    story: MobileVideoRequest? = null,
 ) {
     val scope = rememberCoroutineScope()
     val controller = remember { AVPlayerViewController().apply { showsPlaybackControls = false } }
@@ -31,23 +34,57 @@ internal fun IosVideoSurface(
     val buffering by rememberUpdatedState(onBuffering)
     val completed by rememberUpdatedState(onCompleted)
     val failed by rememberUpdatedState(onFailed)
+    val storyRequest by rememberUpdatedState(story)
 
     UIKitViewController(
         factory = { controller },
         modifier = modifier,
-        update = { it.videoGravity = if (zoom) AVLayerVideoGravityResizeAspectFill else AVLayerVideoGravityResizeAspect },
+        update = {
+            it.showsPlaybackControls = storyRequest?.controls == true
+            it.videoGravity = if (zoom) AVLayerVideoGravityResizeAspectFill else AVLayerVideoGravityResizeAspect
+        },
     )
     DisposableEffect(engine, source) {
         buffering(true)
+        var started = false
+        var duration = 0L
         engine.load(source) { event ->
             when (event) {
-                is PlaybackEngineEvent.Status -> buffering(event.buffering)
-                PlaybackEngineEvent.Ended -> completed()
-                is PlaybackEngineEvent.Failure -> failed()
-                is PlaybackEngineEvent.Progress -> Unit
+                is PlaybackEngineEvent.Status -> {
+                    buffering(event.buffering)
+                    if (!started && event.playing) {
+                        started = true
+                        storyRequest?.onStarted?.invoke()
+                    }
+                }
+                PlaybackEngineEvent.Ended -> {
+                    if (storyRequest?.repeat == true && storyRequest?.paused == false) {
+                        engine.seekTo(0)
+                        engine.play()
+                    } else {
+                        completed()
+                    }
+                }
+                is PlaybackEngineEvent.Failure -> {
+                    val activeStory = storyRequest
+                    if (activeStory == null) failed() else activeStory.onError(event.message)
+                }
+                is PlaybackEngineEvent.Progress -> {
+                    if (event.durationMs > 0 && duration != event.durationMs) {
+                        duration = event.durationMs
+                        storyRequest?.onDuration?.invoke(duration)
+                    }
+                    storyRequest?.onProgress?.invoke(event.positionMs)
+                }
             }
         }
-        engine.play()
+        if (storyRequest?.paused != true) engine.play()
         onDispose { engine.close() }
+    }
+
+    LaunchedEffect(engine, source, story?.paused) {
+        if (story != null) {
+            if (story.paused) engine.pause() else engine.play()
+        }
     }
 }

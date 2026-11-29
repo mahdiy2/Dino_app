@@ -37,10 +37,11 @@ interface AuthAPIService {
         pass: String,
     ): Resource<LoginUser>
 
-    suspend fun getKeyStatus(): Resource<KeyStatusUser>
+    suspend fun getKeyStatus(accessToken: String? = null): Resource<KeyStatusUser>
 
     suspend fun rotatePublicKey(
         publicKey: String,
+        accessToken: String? = null,
     ): Resource<RotatePublicKeyUser>
 
     suspend fun updateDeviceId(

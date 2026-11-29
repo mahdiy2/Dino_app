@@ -8,8 +8,8 @@ import kotlinx.coroutines.flow.flow
 class GetKeyStatusUseCase constructor(
     private val authRepository: AuthRepository,
 ) {
-    fun execute() = flow<Resource<KeyStatusUser>> {
+    fun execute(accessToken: String? = null) = flow<Resource<KeyStatusUser>> {
         emit(Resource.Loading())
-        emit(authRepository.getKeyStatus())
+        emit(authRepository.getKeyStatus(accessToken))
     }
 }

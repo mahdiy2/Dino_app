@@ -24,6 +24,7 @@ data class PlatformImageOptions(
     val enableDiskCache: Boolean = false,
     val videoFrameMillis: Long? = null,
     val crossfade: Boolean = false,
+    val sizePx: Int? = null,
 )
 
 class PlatformMediaRenderer(
@@ -67,6 +68,7 @@ fun SharedPlatformImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Fit,
     options: PlatformImageOptions = PlatformImageOptions(),
+    errorPlaceholder: (@Composable () -> Unit)? = null,
     placeholder: @Composable () -> Unit = {},
 ) {
     val renderer = LocalPlatformMediaRenderer.current
@@ -75,6 +77,10 @@ fun SharedPlatformImage(
         renderer.image(source, contentDescription, Modifier.fillMaxSize(), contentScale, options) {
             state = it
         }
-        if (state != PlatformImageLoadState.Success) placeholder()
+        when (state) {
+            PlatformImageLoadState.Loading -> placeholder()
+            PlatformImageLoadState.Error -> (errorPlaceholder ?: placeholder)()
+            PlatformImageLoadState.Success -> Unit
+        }
     }
 }

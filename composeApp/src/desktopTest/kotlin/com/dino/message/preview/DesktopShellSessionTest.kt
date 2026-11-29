@@ -26,12 +26,12 @@ class DesktopShellSessionTest {
         val directory = Files.createTempDirectory("desktop-shell-session").toFile()
         val http = createAppHttpClient(CIO, backend.trimEnd('/') + "/")
         try {
-            val session = DesktopShellSession(http, DesktopEncryptedSecureKeyValueStore(directory.toPath()))
+            val session = NativeShellSession(http, DesktopEncryptedSecureKeyValueStore(directory.toPath()))
             assertNull(session.restore())
             assertFailsWith<IllegalStateException> { session.signIn(username, "incorrect fixture password") }
             assertEquals(username, session.signIn(username, password))
 
-            val reopened = DesktopShellSession(http, DesktopEncryptedSecureKeyValueStore(directory.toPath()))
+            val reopened = NativeShellSession(http, DesktopEncryptedSecureKeyValueStore(directory.toPath()))
             assertEquals(username, reopened.restore())
             reopened.signOut()
             assertNull(session.restore())
@@ -50,9 +50,9 @@ class DesktopShellSessionTest {
         val http = createAppHttpClient(CIO, backend.trimEnd('/') + "/")
         try {
             val store = DesktopEncryptedSecureKeyValueStore(directory.toPath())
-            val session = DesktopShellSession(http, store)
+            val session = NativeShellSession(http, store)
             val crypto = createPlatformMessageCrypto()
-            val vault = DesktopAccountKeyVault(store)
+            val vault = SecureStoreAccountKeyVault(store)
             val registration = ShellRegistrationApi(http)
             val workflow = AccountKeyWorkflow(vault, session, registration, crypto, needsPassphrase = false)
             val staged = workflow.beginRegistration(username, password, "", null)
@@ -119,7 +119,7 @@ class DesktopShellSessionTest {
         server.start()
         val http = createAppHttpClient(CIO, "http://127.0.0.1:${server.address.port}/")
         try {
-            val session = DesktopShellSession(http, DesktopEncryptedSecureKeyValueStore(directory.toPath()))
+            val session = NativeShellSession(http, DesktopEncryptedSecureKeyValueStore(directory.toPath()))
             session.signIn("alice", "fixture")
             kotlinx.coroutines.coroutineScope {
                 List(8) { async { session.currentKey().username } }.forEach {

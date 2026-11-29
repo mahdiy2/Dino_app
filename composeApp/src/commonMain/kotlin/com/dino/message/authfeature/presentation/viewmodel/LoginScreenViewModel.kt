@@ -1,12 +1,12 @@
 package com.dino.message.authfeature.presentation.viewmodel
 
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.dino.message.corefeature.domain.model.AppStringKey
+import com.dino.message.authfeature.domain.model.LoginUser
 import com.dino.message.authfeature.domain.usecase.LoginUseCase
-import com.dino.message.authfeature.domain.usecase.GetKeyStatusUseCase
-import com.dino.message.authfeature.domain.usecase.RotatePublicKeyUseCase
 import com.dino.message.authfeature.domain.usecase.SyncDeviceIdUseCase
-import com.dino.message.corefeature.domain.crypto.MessageCrypto
 import com.dino.message.corefeature.domain.model.AppLanguage
 import com.dino.message.corefeature.domain.notification.NotificationSocketConnection
 import com.dino.message.corefeature.domain.session.AuthSessionStore
@@ -22,6 +22,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.dino.message.corefeature.presentation.navigation.AppRoute
+import com.dino.message.corefeature.presentation.navigation.ActiveMessagingKeyChanged
+import com.dino.message.corefeature.presentation.navigation.StoredAccountKeyRecovery
+import kotlinx.coroutines.CancellationException
 
 class LoginScreenViewModel constructor(
     private val stringResolver: StringResolver,
@@ -29,10 +32,8 @@ class LoginScreenViewModel constructor(
     private val authSessionStore: AuthSessionStore,
     private val appSettingsStore: AppSettingsStore,
     private val loginUseCase: LoginUseCase,
-    private val getKeyStatusUseCase: GetKeyStatusUseCase,
-    private val rotatePublicKeyUseCase: RotatePublicKeyUseCase,
+    private val keyRecovery: StoredAccountKeyRecovery,
     private val syncDeviceIdUseCase: SyncDeviceIdUseCase,
-    private val messageCrypto: MessageCrypto,
     private val notificationSocketConnection: NotificationSocketConnection,
     ) : ScopedStateHolder(),
     HaveUIEvent by HaveUIEventImpl(uiEventBus){
@@ -47,85 +48,93 @@ class LoginScreenViewModel constructor(
     val passwordTextFieldIsError = mutableStateOf(false)
     val currentLanguage: Flow<AppLanguage> = appSettingsStore.getLanguage()
 
-    private fun login(username: String, pass: String) = viewModelScope.launch {
-        loginUseCase.execute(
-            username, pass
-        ).collect { data ->
-            when(data){
-                is Resource.Success -> {
-                    authSessionStore.setUsername(username)
-                    authSessionStore.setToken(data.data.accessToken)
-                    authSessionStore.setRefreshToken(data.data.refreshToken)
-                    ensureLocalKeysThenContinue(data.data.accessToken)
-                }
-                is Resource.Loading -> {
-                    loginLoadingState.value = true
+    private data class PendingLogin(
+        val username: String,
+        val tokens: LoginUser,
+        val expectedKey: String?,
+        val password: String,
+    )
 
+    private var pendingLogin by mutableStateOf<PendingLogin?>(null)
+    val needsKeySwitch: Boolean get() = pendingLogin != null
+
+    private fun login(username: String, pass: String) = runLogin {
+        when (val result = loginUseCase.execute(username, pass).first { it !is Resource.Loading }) {
+            is Resource.Success -> {
+                password.value = ""
+                val expected = try {
+                    keyRecovery.checkForSignIn(username, result.data.accessToken)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    keyRecovery.openReadOnlySession(username)
+                    null
                 }
-                is Resource.Error -> {
-                    loginErrorMessage.value =
-                        data.message.resolveWith(stringResolver)
-                    usernameTextFieldIsError.value = true
-                    passwordTextFieldIsError.value = true
-                    loginLoadingState.value = false
+                val candidate = PendingLogin(username, result.data, expected, pass)
+                if (expected == null) finishLogin(candidate) else pendingLogin = candidate
+            }
+            is Resource.Error -> {
+                loginErrorMessage.value = result.message.resolveWith(stringResolver)
+                usernameTextFieldIsError.value = true
+                passwordTextFieldIsError.value = true
+            }
+            is Resource.Loading -> Unit
+        }
+    }
+
+    fun useThisPhone() {
+        val candidate = pendingLogin ?: return
+        runLogin {
+            try {
+                keyRecovery.replaceOnSignIn(
+                    candidate.username, candidate.tokens.accessToken, checkNotNull(candidate.expectedKey), candidate.password,
+                )
+                finishLogin(candidate)
+            } catch (_: ActiveMessagingKeyChanged) {
+                val current = keyRecovery.checkForSignIn(candidate.username, candidate.tokens.accessToken)
+                if (current == null) finishLogin(candidate)
+                else {
+                    pendingLogin = candidate.copy(expectedKey = current)
+                    loginErrorMessage.value = stringResolver.resolve(AppStringKey.LoginKeyRecoveryFailed)
                 }
             }
         }
     }
 
-    private fun ensureLocalKeysThenContinue(accessToken: String) = viewModelScope.launch {
-        if (!isPrivateKeyEmpty() && hasServerPublicKey()) {
-            authSessionStore.setUserLogIn(true)
-            syncDeviceIdBestEffort()
-            loginLoadingState.value = false
-            loginErrorMessage.value = null
-            notificationSocketConnection.connect(accessToken)
-            navigateToMainScreen()
-            return@launch
+    fun continueWithoutSwitch() {
+        val candidate = pendingLogin ?: return
+        runLogin {
+            keyRecovery.openReadOnlySession(candidate.username)
+            finishLogin(candidate)
         }
+    }
 
-        val keyPair = messageCrypto.generateRsaKeyPair()
-        val publicKeyBase64 = keyPair.publicKeyBase64
-        val privateKeyBase64 = keyPair.privateKeyBase64
-
-        rotatePublicKeyUseCase.execute(publicKeyBase64).collect { res ->
-            when (res) {
-                is Resource.Loading -> {
-                    loginLoadingState.value = true
-                }
-                is Resource.Success -> {
-                    authSessionStore.savePrivateKey(privateKeyBase64)
-                    authSessionStore.savePublicKey(publicKeyBase64)
-                    authSessionStore.setUserLogIn(true)
-                    syncDeviceIdBestEffort()
-                    loginLoadingState.value = false
-                    loginErrorMessage.value = null
-                    notificationSocketConnection.connect(accessToken)
-                    navigateToMainScreen()
-                }
-                is Resource.Error -> {
-                    authSessionStore.setUserLogIn(false)
-                    authSessionStore.setToken("")
-                    authSessionStore.setRefreshToken("")
-                    loginLoadingState.value = false
-                    loginErrorMessage.value =
-                        stringResolver.resolve(AppStringKey.LoginKeyRecoveryFailed)
-                }
+    private fun runLogin(operation: suspend () -> Unit) {
+        if (loginLoadingState.value) return
+        loginLoadingState.value = true
+        loginErrorMessage.value = null
+        viewModelScope.launch {
+            try {
+                operation()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                loginErrorMessage.value = stringResolver.resolve(AppStringKey.LoginKeyRecoveryFailed)
+            } finally {
+                loginLoadingState.value = false
             }
         }
     }
 
-    private suspend fun hasServerPublicKey(): Boolean {
-        var hasServerKey = false
-        getKeyStatusUseCase.execute().collect { result ->
-            when (result) {
-                is Resource.Success -> {
-                    hasServerKey = result.data.hasServerPublicKey
-                }
-                else -> Unit
-            }
-        }
-        return hasServerKey
+    private fun finishLogin(candidate: PendingLogin) {
+        authSessionStore.setUsername(candidate.username)
+        authSessionStore.setToken(candidate.tokens.accessToken)
+        authSessionStore.setRefreshToken(candidate.tokens.refreshToken)
+        authSessionStore.setUserLogIn(true)
+        pendingLogin = null
+        syncDeviceIdBestEffort()
+        notificationSocketConnection.connect(candidate.tokens.accessToken)
+        navigateToMainScreen()
     }
 
     fun usernameOnValueChange(value: String){
@@ -145,7 +154,7 @@ class LoginScreenViewModel constructor(
     fun onLoginBtnClicked(){
         if (loginLoadingState.value) return
         loginErrorMessage.value = null
-        login(userName.value, password.value)
+        login(userName.value.trim(), password.value)
     }
 
     fun toggleLanguage() {
@@ -159,7 +168,7 @@ class LoginScreenViewModel constructor(
     }
 
     fun navigateToRegisterScreen(){
-        navigateToDestination(AppRoute.Register, viewModelScope)
+        navigateToDestination(AppRoute.Register(), viewModelScope)
     }
 
     fun navigateToMainScreen(){
@@ -168,10 +177,6 @@ class LoginScreenViewModel constructor(
             viewModelScope,
             PopBackStackLevel.ALL
         )
-    }
-
-    private fun isPrivateKeyEmpty(): Boolean {
-        return authSessionStore.getPrivateKey().isNullOrEmpty()
     }
 
     private fun syncDeviceIdBestEffort() = viewModelScope.launch {

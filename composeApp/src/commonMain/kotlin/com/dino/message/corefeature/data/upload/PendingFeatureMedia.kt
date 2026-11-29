@@ -1,12 +1,15 @@
 package com.dino.message.corefeature.data.upload
 
 import com.dino.message.chatfeature.presentation.viewmodel.AttachmentStageStorage
+import com.dino.message.chatfeature.presentation.viewmodel.ListableAttachmentStageStorage
 import com.dino.message.corefeature.data.crypto.KmpBase64Codec
 import com.dino.message.corefeature.domain.upload.MediaFileHandle
 import com.dino.message.corefeature.domain.upload.PlatformMediaMetadata
 import com.dino.message.corefeature.domain.upload.ReadableMediaFile
 import com.dino.message.corefeature.domain.upload.UploadInputProvider
 import com.dino.message.threadfeature.domain.model.CreatePostMedia
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.io.Buffer
 import kotlinx.io.readByteArray
 import kotlinx.serialization.Serializable
@@ -17,7 +20,8 @@ internal class PendingFeatureMedia(
     private val account: String,
 ) {
     enum class Slot(val label: String) {
-        Post("Post"), Story("Story"), Profile("Profile media");
+        Post("Post"), Story("Story"), Profile("Profile media"),
+        PrivateAttachment("Private chat"), GroupAttachment("Group chat");
 
         val storageKey: String get() = "feature-media:$name"
     }
@@ -30,13 +34,34 @@ internal class PendingFeatureMedia(
     )
 
     private val codec = KmpBase64Codec()
+    private val lock = Mutex()
+    private val listing = storage as? ListableAttachmentStageStorage
 
-    suspend fun read(slot: Slot): Entry? = storage.read(account, slot.storageKey)?.let(Json::decodeFromString)
+    suspend fun <T> exclusive(action: suspend () -> T): T =
+        if (listing == null) action() else lock.withLock { action() }
+
+    suspend fun read(slot: Slot, id: String? = null): Entry? {
+        val job = if (listing != null && id != null) readKey(jobKey(slot, id)) else null
+        return job ?: readKey(slot.storageKey)?.takeIf { id == null || id == it.id }
+    }
+
+    suspend fun listIds(slot: Slot): List<String> {
+        val prefix = "${slot.storageKey}:"
+        val ids = listing?.keys(account, prefix).orEmpty().map { it.removePrefix(prefix) }
+        return (listOfNotNull(read(slot)?.id) + ids).distinct()
+    }
+
+    private suspend fun readKey(key: String): Entry? = storage.read(account, key)?.let(Json::decodeFromString)
+
+    private fun jobKey(slot: Slot, id: String) = "${slot.storageKey}:$id"
 
     suspend fun save(slot: Slot, id: String, command: MediaSubmissionCommand, files: List<CreatePostMedia>): Entry {
-        val existing = read(slot)
-        if (existing?.id == id) return existing
-        check(existing == null) { "Retry or discard the pending ${slot.label.lowercase()} upload from the feed first." }
+        val key = if (listing == null) slot.storageKey else jobKey(slot, id)
+        val existing = read(slot, id)
+        if (existing != null) return existing
+        if (listing == null) {
+            check(read(slot) == null) { "Retry or discard the pending ${slot.label.lowercase()} upload first." }
+        }
 
         var remaining = 100L * 1024 * 1024
         val metadata = mutableListOf<StagedMedia>()
@@ -62,11 +87,11 @@ internal class PendingFeatureMedia(
         }
         val entry = Entry(id, StoredMediaSubmission(command, metadata), payload)
         try {
-            storage.write(account, slot.storageKey, Json.encodeToString(entry))
+            storage.write(account, key, Json.encodeToString(entry))
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (error: Exception) {
-            if (read(slot)?.id != id) throw IllegalStateException("Could not save the upload for restart recovery.", error)
+            if (read(slot, id) == null) throw IllegalStateException("Could not save the upload for restart recovery.", error)
         }
         return entry
     }
@@ -83,5 +108,8 @@ internal class PendingFeatureMedia(
         }
     }
 
-    suspend fun remove(slot: Slot, id: String) = storage.remove(account, slot.storageKey, id)
+    suspend fun remove(slot: Slot, id: String) {
+        if (listing != null) storage.remove(account, jobKey(slot, id), id)
+        storage.remove(account, slot.storageKey, id)
+    }
 }

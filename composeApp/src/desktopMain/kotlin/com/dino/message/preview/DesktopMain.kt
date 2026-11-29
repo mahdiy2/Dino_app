@@ -27,6 +27,7 @@ import com.dino.message.corefeature.data.crypto.createPlatformMessageCrypto
 import com.dino.message.crashfeature.data.DesktopCrashQueue
 import com.dino.message.crashfeature.data.remote.CrashLogApiService
 import io.ktor.client.engine.cio.CIO
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.file.Files
@@ -62,13 +63,13 @@ fun main(args: Array<String>) {
     }
     Thread.setDefaultUncaughtExceptionHandler(crashHandler)
     val store = DesktopEncryptedSecureKeyValueStore(Path.of(dataDirectory, "secmessage", "session"))
-    val session = DesktopShellSession(http, store)
+    val session = NativeShellSession(http, store, Dispatchers.IO)
     val images = createHttpImageRenderer(http, video = { source, modifier, zoom, buffering, completed, failed ->
         DesktopVideoSurface(source, modifier, zoom, buffering, completed, failed)
     }) { Image.makeFromEncoded(it).toComposeImageBitmap() }
     val settings = DesktopAppSettingsStore()
     val picker = DesktopUploadMediaPicker()
-    val keys = AccountKeyWorkflow(DesktopAccountKeyVault(store), session, ShellRegistrationApi(http), createPlatformMessageCrypto(), false)
+    val keys = AccountKeyWorkflow(SecureStoreAccountKeyVault(store, Dispatchers.IO), session, ShellRegistrationApi(http), createPlatformMessageCrypto(), false)
     val outboundQueue = RoomSocketOutboundQueueStore(database.socketOutboundQueueDao())
     val historyCache = RoomConversationHistoryCache(database.conversationHistoryDao())
     val attachmentStage = DesktopAttachmentStageStorage(messagingDirectory.resolve("attachment-outbox"))

@@ -58,6 +58,7 @@ fun main() {
         AuthenticatedApp(session, keys, http, baseUrl, settings, picker, images, canPickProfileVideo = true, currentTimeMillis = { browserTimeMillis().toLong() }, outboundQueue = outboundQueue, historyCache = historyCache, attachmentStage = attachmentStage,
             createPlaybackEngine = { BrowserMediaPlaybackEngine() },
             audioRecorderFactory = { BrowserAudioRecorder() },
+            platformAccountSettings = { BrowserPushSettings(it) },
             storyImageCodec = StoryImageCodec(
                 decode = { Image.makeFromEncoded(it).toComposeImageBitmap() },
                 encodeJpeg = { bitmap ->
@@ -181,7 +182,7 @@ private fun NavBackStackEntry.browserRoute(): BrowserRoute? {
         destination.hasRoute<AppRoute.GroupMembers>() -> toRoute<AppRoute.GroupMembers>()
         destination.hasRoute<AppRoute.AddGroupMembers>() -> toRoute<AppRoute.AddGroupMembers>()
         destination.hasRoute<AppRoute.Login>() -> AppRoute.Login
-        destination.hasRoute<AppRoute.Register>() -> AppRoute.Register
+        destination.hasRoute<AppRoute.Register>() -> AppRoute.Register()
         destination.hasRoute<AppRoute.Search>() -> AppRoute.Search
         destination.hasRoute<AppRoute.ActivityNotification>() -> AppRoute.ActivityNotification
         destination.hasRoute<AppRoute.Profile>() -> toRoute<AppRoute.Profile>()
@@ -206,7 +207,7 @@ private fun NavBackStackEntry.browserRoute(): BrowserRoute? {
         is AppRoute.GroupMembers -> "#group-members/${route.groupId}"
         is AppRoute.AddGroupMembers -> "#add-group-members/${route.groupId}"
         AppRoute.Login -> "#login"
-        AppRoute.Register -> "#register"
+        is AppRoute.Register -> "#register"
         AppRoute.Search -> "#search"
         AppRoute.ActivityNotification -> "#activity"
         is AppRoute.Profile -> route.username?.let { "#profile/${it.encodeURLPathPart()}" } ?: "#account"
@@ -229,7 +230,7 @@ private fun NavBackStackEntry.browserRoute(): BrowserRoute? {
 }
 
 private fun restoreRoute(hash: String, signedIn: Boolean): AppRoute? {
-    if (!signedIn) return AppRoute.Register.takeIf { hash == "#register" }
+    if (!signedIn) return AppRoute.Register().takeIf { hash == "#register" }
     val section = hash.substringBefore('/')
     val argument = runCatching { hash.substringAfter('/', "").decodeURLPart() }.getOrDefault("")
     return when (section) {

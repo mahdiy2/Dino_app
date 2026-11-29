@@ -12,6 +12,8 @@ import com.dino.message.corefeature.presentation.util.UiEventBus
 import com.dino.message.corefeature.presentation.viewmodel.HaveUIEvent
 import com.dino.message.corefeature.presentation.viewmodel.HaveUIEventImpl
 import com.dino.message.corefeature.presentation.viewmodel.ScopedStateHolder
+import com.dino.message.profilefeature.domain.model.Profile
+import com.dino.message.profilefeature.domain.usecase.GetMyProfileUseCase
 import com.dino.message.threadfeature.domain.model.FeedMode
 import com.dino.message.threadfeature.domain.model.Post
 import com.dino.message.threadfeature.domain.model.PostMedia
@@ -36,6 +38,7 @@ class FeedStateHolder(
     private val onPageLoaded: () -> Unit = {},
     private val blockUser: BlockUserUseCase? = null,
     private val addTrack: AddTrackToPlaylistUseCase? = null,
+    private val myProfile: GetMyProfileUseCase? = null,
 ) : ScopedStateHolder(), HaveUIEvent by HaveUIEventImpl(events) {
     var posts by mutableStateOf<List<Post>>(emptyList())
         private set
@@ -49,10 +52,13 @@ class FeedStateHolder(
     val error = requestError.asStateFlow()
     private val unreadNotifications = MutableStateFlow(0)
     val unread = unreadNotifications.asStateFlow()
+    private val viewerProfile = MutableStateFlow<Profile?>(null)
+    val profile = viewerProfile.asStateFlow()
     private var cursor by mutableStateOf<String?>(null)
     val hasMore: Boolean get() = cursor != null
     private var loadJob: Job? = null
     private var unreadJob: Job? = null
+    private var profileJob: Job? = null
     private val votes = mutableStateMapOf<Long, Long>()
     private val voteErrors = mutableStateMapOf<Long, String>()
     private val voteJobs = mutableMapOf<Long, Job>()
@@ -72,6 +78,14 @@ class FeedStateHolder(
     fun refresh() {
         load(append = false)
         refreshUnread()
+    }
+
+    fun refreshProfile() {
+        val useCase = myProfile ?: return
+        profileJob?.cancel()
+        profileJob = scope.launch {
+            useCase.execute().collect { if (it is Resource.Success) viewerProfile.value = it.data }
+        }
     }
 
     fun refreshUnread() {

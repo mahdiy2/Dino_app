@@ -2,9 +2,15 @@ package com.dino.message.authfeature.presentation.viewmodel
 
 import androidx.compose.runtime.mutableStateOf
 import com.dino.message.corefeature.domain.model.AppStringKey
-import com.dino.message.authfeature.domain.util.RegisterConfirmErrorPolicy
-import com.dino.message.authfeature.domain.usecase.ConfirmRegistrationUseCase
 import com.dino.message.authfeature.domain.usecase.RegisterUseCase
+import com.dino.message.authfeature.domain.usecase.ConfirmRegistrationUseCase
+import com.dino.message.authfeature.domain.usecase.LoginUseCase
+import com.dino.message.authfeature.domain.usecase.GetKeyStatusUseCase
+import com.dino.message.authfeature.domain.util.RegistrationConfirmation
+import com.dino.message.authfeature.domain.model.AccountKeyRecord
+import com.dino.message.corefeature.domain.notification.NotificationSocketConnection
+import com.dino.message.corefeature.presentation.navigation.StoredAccountKeyRecovery
+import com.dino.message.corefeature.presentation.navigation.verifiedBackup
 import com.dino.message.corefeature.domain.config.AppConfig
 import com.dino.message.corefeature.domain.crypto.MessageCrypto
 import com.dino.message.corefeature.domain.device.DeviceInfoProvider
@@ -20,6 +26,9 @@ import com.dino.message.corefeature.presentation.viewmodel.HaveUIEvent
 import com.dino.message.corefeature.presentation.viewmodel.HaveUIEventImpl
 import com.dino.message.corefeature.presentation.util.UiEventBus
 import com.dino.message.corefeature.presentation.viewmodel.ScopedStateHolder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -28,7 +37,6 @@ import com.dino.message.corefeature.presentation.navigation.AppRoute
 class RegisterScreenViewModel constructor(
     uiEventBus: UiEventBus,
     private val registerUseCase: RegisterUseCase,
-    private val confirmRegistrationUseCase: ConfirmRegistrationUseCase,
     private val authSessionStore: AuthSessionStore,
     private val appSettingsStore: AppSettingsStore,
     private val deviceIdProvider: DeviceInfoProvider,
@@ -36,6 +44,11 @@ class RegisterScreenViewModel constructor(
     private val stringResolver: StringResolver,
     private val messageCrypto: MessageCrypto,
     private val appClock: AppClock,
+    private val confirmUseCase: ConfirmRegistrationUseCase,
+    private val loginUseCase: LoginUseCase,
+    private val keyStatus: GetKeyStatusUseCase,
+    private val keyRecovery: StoredAccountKeyRecovery,
+    private val notificationSocket: NotificationSocketConnection,
 ) : ScopedStateHolder(),
     HaveUIEvent by HaveUIEventImpl(uiEventBus) {
 
@@ -53,24 +66,17 @@ class RegisterScreenViewModel constructor(
     private val passwordSymbolPattern = Regex("[^A-Za-z0-9]")
 
     init {
-        if (authSessionStore.hasPendingRegistration()) {
-            val registrationId = authSessionStore.getPendingRegistrationId()
-            if (registrationId.isNullOrBlank()) {
-                authSessionStore.clearPendingRegistration()
-            } else {
-                confirmPendingRegistration(registrationId)
-            }
-        }
+        userName.value = authSessionStore.getPendingRegistrationUsername().orEmpty()
     }
 
-    private fun register(
+    private suspend fun register(
         username: String,
         pass: String,
         publicKey: String,
         clientNonce: String,
         referralCode: String?,
         deviceId: String
-    ) = viewModelScope.launch {
+    ) {
         registerUseCase.execute(
             username,
             pass,
@@ -82,11 +88,11 @@ class RegisterScreenViewModel constructor(
             when (res) {
                 is Resource.Success -> {
                     registerErrorMessage.value = null
-                    authSessionStore.savePendingRegistrationId(res.data.registrationId)
+                    withContext(Dispatchers.Default) { authSessionStore.savePendingRegistrationId(res.data.registrationId) }
                     val expiresAt =
                         appClock.currentTimeMillis() + (res.data.expiresInSeconds * 1000L)
                     authSessionStore.savePendingRegistrationExpiresAt(expiresAt)
-                    confirmPendingRegistration(res.data.registrationId)
+                    confirmAndSignIn(username, pass, res.data.registrationId)
                 }
                 is Resource.Loading -> {
                     registerLoadingState.value = true
@@ -99,30 +105,40 @@ class RegisterScreenViewModel constructor(
         }
     }
 
-    private fun confirmPendingRegistration(registrationId: String) = viewModelScope.launch {
-        confirmRegistrationUseCase.execute(registrationId).collect { res ->
-            when (res) {
-                is Resource.Loading -> {
-                    registerLoadingState.value = true
-                }
-                is Resource.Success -> {
-                    registerLoadingState.value = false
-                    registerErrorMessage.value = null
-                    authSessionStore.finalizePendingRegistration()
-                    navigateToLoginAfterRegistration()
-                }
-                is Resource.Error -> {
-                    registerLoadingState.value = false
-                    val errorMessage = res.message.resolveWith(stringResolver)
-                    registerErrorMessage.value = errorMessage
-                    if (RegisterConfirmErrorPolicy.shouldClearPendingSession(errorMessage)) {
-                        authSessionStore.clearPendingRegistration()
-                    }
-                }
-            }
+    private suspend fun confirmAndSignIn(username: String, password: String, id: String) {
+        val confirmation = confirmUseCase.execute(id).first { it !is Resource.Loading }
+        if (confirmation is Resource.Error &&
+            RegistrationConfirmation.fromStatus(confirmation.httpStatus) == RegistrationConfirmation.Expired
+        ) {
+            authSessionStore.clearPendingRegistration()
+            navigateWithPopBackStackToDestination(AppRoute.Register(expiredUsername = username), viewModelScope, PopBackStackLevel.ALL)
+            return
         }
+        // A lost confirmation response can leave a committed account.
+        val login = loginUseCase.execute(username, password).first { it !is Resource.Loading }
+        if (login !is Resource.Success) {
+            registerErrorMessage.value = (confirmation as? Resource.Error)?.message?.resolveWith(stringResolver)
+                ?: (login as? Resource.Error)?.message?.resolveWith(stringResolver)
+                ?: stringResolver.resolve(AppStringKey.UnknownErrorOccurred)
+            return
+        }
+        val identity = keyStatus.execute(login.data.accessToken).first { it !is Resource.Loading }
+        val serverKey = (identity as? Resource.Success)?.data?.takeIf { it.username == username }?.publicKey
+        val privateKey = authSessionStore.getPendingPrivateKey()
+        if (serverKey == null || privateKey == null || verifiedBackup(messageCrypto, serverKey, privateKey) == null) {
+            registerErrorMessage.value = stringResolver.resolve(AppStringKey.LoginKeyRecoveryFailed)
+            return
+        }
+        keyRecovery.adoptRegisteredKey(username, AccountKeyRecord(privateKey, serverKey))
+        authSessionStore.setUsername(username)
+        authSessionStore.setToken(login.data.accessToken)
+        authSessionStore.setRefreshToken(login.data.refreshToken)
+        authSessionStore.setUserLogIn(true)
+        authSessionStore.clearPendingRegistration()
+        this.password.value = ""
+        notificationSocket.connect(login.data.accessToken)
+        navigateWithPopBackStackToDestination(AppRoute.Thread, viewModelScope, PopBackStackLevel.ALL)
     }
-
 
     fun onClickBtnRegister() {
         if (registerLoadingState.value) return
@@ -155,28 +171,39 @@ class RegisterScreenViewModel constructor(
             return
         }
 
+        registerLoadingState.value = true
+        val normalizedReferralCode = referralCode.value.trim().uppercase().ifBlank { null }
         scope.launch {
-            val keyPair = messageCrypto.generateRsaKeyPair()
-            val publicKeyBase64 = keyPair.publicKeyBase64
-            val privateKeyBase64 = keyPair.privateKeyBase64
-            val clientNonce = CommonUuid.randomUuidString()
-            val normalizedReferralCode = referralCode.value.trim().uppercase().ifBlank { null }
-            val deviceId = deviceIdProvider.getDeviceId()
-
-            authSessionStore.clearPendingRegistration()
-            authSessionStore.savePendingPrivateKey(privateKeyBase64)
-            authSessionStore.savePendingPublicKey(publicKeyBase64)
-            authSessionStore.savePendingRegistrationUsername(trimmedUsername)
-            authSessionStore.savePendingRegistrationNonce(clientNonce)
-
-            register(
-                trimmedUsername,
-                rawPassword,
-                publicKeyBase64,
-                clientNonce,
-                normalizedReferralCode,
-                deviceId
-            )
+            try {
+                val storedPublicKey = authSessionStore.getPendingPublicKey()
+                val storedNonce = authSessionStore.getPendingRegistrationNonce()
+                val reuseDraft = authSessionStore.getPendingRegistrationUsername() == trimmedUsername &&
+                    !authSessionStore.getPendingPrivateKey().isNullOrBlank() &&
+                    !storedPublicKey.isNullOrBlank() &&
+                    !storedNonce.isNullOrBlank()
+                val (publicKey, nonce) = if (reuseDraft) {
+                    checkNotNull(storedPublicKey) to checkNotNull(storedNonce)
+                } else {
+                    val keyPair = messageCrypto.generateRsaKeyPair()
+                    val clientNonce = CommonUuid.randomUuidString()
+                    withContext(Dispatchers.Default) {
+                        authSessionStore.stageRegistration(trimmedUsername, keyPair.privateKeyBase64, keyPair.publicKeyBase64, clientNonce)
+                    }
+                    keyPair.publicKeyBase64 to clientNonce
+                }
+                val registrationId = authSessionStore.getPendingRegistrationId().takeIf { reuseDraft }
+                if (registrationId == null) {
+                    register(trimmedUsername, rawPassword, publicKey, nonce, normalizedReferralCode, deviceIdProvider.getDeviceId())
+                } else {
+                    confirmAndSignIn(trimmedUsername, rawPassword, registrationId)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                registerErrorMessage.value = stringResolver.resolve(AppStringKey.UnknownErrorOccurred)
+            } finally {
+                registerLoadingState.value = false
+            }
         }
     }
 
@@ -213,11 +240,4 @@ class RegisterScreenViewModel constructor(
         navigateToDestination(AppRoute.Login, viewModelScope)
     }
 
-    private fun navigateToLoginAfterRegistration() {
-        navigateWithPopBackStackToDestination(
-            route = AppRoute.Login,
-            scope = viewModelScope,
-            level = PopBackStackLevel.ALL
-        )
-    }
 }

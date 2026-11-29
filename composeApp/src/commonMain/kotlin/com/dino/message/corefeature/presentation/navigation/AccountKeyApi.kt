@@ -7,15 +7,40 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.request.bearerAuth
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 
 internal interface AccountKeyApi {
     suspend fun currentKey(): AccountPublicKey
     suspend fun rotate(password: String, publicKey: String)
+    suspend fun replace(expected: String?, password: String, publicKey: String) {
+        error("Phone key replacement is unavailable")
+    }
+}
+
+internal class ActiveMessagingKeyChanged : IllegalStateException()
+
+internal suspend fun HttpClient.replacePhoneKey(
+    accessToken: String, expected: String?, password: String, publicKey: String,
+) {
+    val response = post("api/auth/keys/replace") {
+        contentType(ContentType.Application.Json)
+        bearerAuth(accessToken)
+        setBody(buildJsonObject {
+            put("expected_public_key", expected?.let(::JsonPrimitive) ?: JsonNull)
+            put("password", JsonPrimitive(password))
+            put("public_key", JsonPrimitive(publicKey))
+        })
+    }
+    if (response.status.value == 409) throw ActiveMessagingKeyChanged()
+    check(response.status.isSuccess()) { "Could not replace the messaging key" }
 }
 
 @Serializable

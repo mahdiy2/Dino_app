@@ -15,10 +15,11 @@ private val chatDateLabelFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
 @Composable
 fun rememberAndroidConversationListPlatform(): ConversationListPlatform {
     val reporter = (LocalContext.current.applicationContext as? DinoOrderApplication)?.crashReporter
-    return remember(reporter) {
+    val (today, yesterday) = conversationDayLabels()
+    return remember(reporter, today, yesterday) {
         ConversationListPlatform(
             dateKey = { timestampToLocalDate(it)?.toString() },
-            dateLabel = { humanizedDateLabel(LocalDate.parse(it)) },
+            dateLabel = { humanizedDateLabel(LocalDate.parse(it), today, yesterday) },
             reportDuplicateKeys = { list, duplicates, total, unique ->
                 val tag = if (list == "chat") "ChatSurface" else "GroupChatSurface"
                 Log.w(tag, "Dropped $duplicates duplicate $list message key(s)")
@@ -28,11 +29,11 @@ fun rememberAndroidConversationListPlatform(): ConversationListPlatform {
     }
 }
 
-private fun humanizedDateLabel(date: LocalDate): String {
+private fun humanizedDateLabel(date: LocalDate, todayLabel: String, yesterdayLabel: String): String {
     val today = LocalDate.now()
     return when (date) {
-        today -> "Today"
-        today.minusDays(1) -> "Yesterday"
+        today -> todayLabel
+        today.minusDays(1) -> yesterdayLabel
         else -> date.format(chatDateLabelFormatter)
     }
 }

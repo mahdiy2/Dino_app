@@ -1,6 +1,9 @@
+// xcode: set sdk=iOS
+
 import BackgroundTasks
 import CryptoKit
 import MetricKit
+import Network
 import SecMessageKit
 import SwiftUI
 import UIKit
@@ -21,12 +24,13 @@ struct SecMessageApp: App {
                     Text("Set APP_BASE_URL in the Xcode build settings.")
                 }
             }
+            .onOpenURL { url in delegate.openGroupLink(url) }
             .onChange(of: scenePhase) { phase in
                 if phase == .active {
                     delegate.registerIfAuthorized()
                     delegate.launcher?.foregroundActivated()
                 } else if phase == .background {
-                    delegate.scheduleCrashRetry()
+                    delegate.scheduleBackgroundRetry()
                 }
             }
         }
@@ -46,6 +50,7 @@ private struct SecMessageRoot: UIViewControllerRepresentable {
 
 final class MobileAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate, MXMetricManagerSubscriber {
     private static let retryIdentifier = "com.sec.message.ios.crash-retry"
+    private let networkMonitor = NWPathMonitor()
 
     @MainActor
     lazy var launcher: IosLauncher? = {
@@ -63,13 +68,19 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         MXMetricManager.shared.add(self)
+        networkMonitor.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor in
+                self?.launcher?.setNetworkConnected(connected: path.status == .satisfied)
+            }
+        }
+        networkMonitor.start(queue: DispatchQueue(label: "com.sec.message.ios.network-status"))
         BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.retryIdentifier, using: nil) { [weak self] task in
             Task { @MainActor in
                 guard let self, let launcher = self.launcher else {
                     task.setTaskCompleted(success: false)
                     return
                 }
-                self.scheduleCrashRetry()
+                self.scheduleBackgroundRetry()
                 task.expirationHandler = {
                     Task { @MainActor in launcher.cancelBackgroundRetry() }
                 }
@@ -107,10 +118,19 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
     }
 
     @MainActor
-    func scheduleCrashRetry() {
+    func scheduleBackgroundRetry() {
         let request = BGAppRefreshTaskRequest(identifier: Self.retryIdentifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
         try? BGTaskScheduler.shared.submit(request)
+    }
+
+    @MainActor
+    func openGroupLink(_ url: URL) {
+        guard let link = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              link.scheme == "secmessage", link.host == "group",
+              let groupId = Int32(url.lastPathComponent), groupId > 0 else { return }
+        let name = link.queryItems?.first { $0.name == "name" }?.value
+        launcher?.openGroupLink(groupId: groupId, groupName: name)
     }
 
     func userNotificationCenter(

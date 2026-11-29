@@ -15,7 +15,6 @@ import kotlinx.cinterop.usePinned
 import kotlinx.io.Buffer
 import kotlinx.io.RawSource
 import kotlinx.io.buffered
-import platform.AVFoundation.AVAssetImageGenerator
 import platform.AVFoundation.AVMetadataCommonKeyArtist
 import platform.AVFoundation.AVMetadataCommonKeyTitle
 import platform.AVFoundation.AVMetadataItem
@@ -23,12 +22,9 @@ import platform.AVFoundation.AVURLAsset
 import platform.AVFoundation.commonKey
 import platform.AVFoundation.commonMetadata
 import platform.AVFoundation.stringValue
-import platform.CoreGraphics.CGImageRelease
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
 import platform.CoreMedia.CMTimeGetSeconds
-import platform.CoreMedia.CMTimeMake
-import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileSize
 import platform.Foundation.NSInputStream
@@ -49,7 +45,6 @@ import platform.darwin.NSObject
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_global_queue
 import platform.darwin.dispatch_get_main_queue
-import platform.posix.memcpy
 
 @OptIn(ExperimentalForeignApi::class)
 class IosUploadMediaPicker(private val presenter: () -> UIViewController?) : UploadMediaPicker {
@@ -58,6 +53,14 @@ class IosUploadMediaPicker(private val presenter: () -> UIViewController?) : Upl
     override fun pick(
         categories: Set<UploadMediaCategory>,
         onResult: (Result<ReadableMediaFile?>) -> Unit,
+    ) = pickMany(categories, 1) { result ->
+        onResult(result.map { it.firstOrNull() })
+    }
+
+    fun pickMany(
+        categories: Set<UploadMediaCategory>,
+        maxSelection: Int,
+        onResult: (Result<List<ReadableMediaFile>>) -> Unit,
     ) {
         val viewController = presenter()
         if (viewController == null) {
@@ -78,10 +81,15 @@ class IosUploadMediaPicker(private val presenter: () -> UIViewController?) : Upl
                 controller: UIDocumentPickerViewController,
                 didPickDocumentsAtURLs: List<*>,
             ) {
-                val url = didPickDocumentsAtURLs.firstOrNull() as? NSURL
+                val urls = didPickDocumentsAtURLs.filterIsInstance<NSURL>()
                 dispatch_async(dispatch_get_global_queue(0, 0uL)) {
-                    val result = runCatching { url?.let(::readImportedFile) }
-                    if (result.isFailure && url != null) NSFileManager.defaultManager.removeItemAtURL(url, null)
+                    val result = runCatching {
+                        require(urls.size <= maxSelection) { "Select up to $maxSelection media files." }
+                        urls.map(::readImportedFile)
+                    }
+                    if (result.isFailure) {
+                        urls.forEach { NSFileManager.defaultManager.removeItemAtURL(it, null) }
+                    }
                     dispatch_async(dispatch_get_main_queue()) {
                         delegate = null
                         onResult(result)
@@ -91,11 +99,11 @@ class IosUploadMediaPicker(private val presenter: () -> UIViewController?) : Upl
 
             override fun documentPickerWasCancelled(controller: UIDocumentPickerViewController) {
                 delegate = null
-                onResult(Result.success(null))
+                onResult(Result.success(emptyList()))
             }
         }
         picker.delegate = delegate
-        picker.allowsMultipleSelection = false
+        picker.allowsMultipleSelection = maxSelection > 1
         viewController.presentViewController(picker, animated = true, completion = null)
     }
 
@@ -118,7 +126,7 @@ class IosUploadMediaPicker(private val presenter: () -> UIViewController?) : Upl
             ?.takeIf { it.isFinite() && it >= 0 }
             ?.let { (it * 1_000).toLong() }
         val thumbnail = when {
-            mime.startsWith("video/") && asset != null -> videoThumbnail(asset)
+            mime.startsWith("video/") && asset != null -> iosVideoThumbnail(asset)
             mime.startsWith("image/") -> imageThumbnail(path)
             else -> null
         }
@@ -140,19 +148,6 @@ class IosUploadMediaPicker(private val presenter: () -> UIViewController?) : Upl
         )
     }
 
-    private fun videoThumbnail(asset: AVURLAsset): ByteArray? {
-        val generator = AVAssetImageGenerator(asset).apply {
-            appliesPreferredTrackTransform = true
-            maximumSize = CGSizeMake(320.0, 320.0)
-        }
-        val image = generator.copyCGImageAtTime(CMTimeMake(0L, 1), null, null) ?: return null
-        return try {
-            UIImageJPEGRepresentation(UIImage.imageWithCGImage(image), 0.85)?.copyBytes()
-        } finally {
-            CGImageRelease(image)
-        }
-    }
-
     private fun imageThumbnail(path: String): ByteArray? {
         val image = UIImage.imageWithContentsOfFile(path) ?: return null
         val (width, height) = image.size.useContents { width to height }
@@ -171,9 +166,7 @@ class IosUploadMediaPicker(private val presenter: () -> UIViewController?) : Upl
         }
     }
 
-    private fun NSData.copyBytes(): ByteArray = ByteArray(length.toInt()).also { result ->
-        if (result.isNotEmpty()) result.usePinned { memcpy(it.addressOf(0), bytes, length) }
-    }
+
 }
 
 @OptIn(ExperimentalForeignApi::class)

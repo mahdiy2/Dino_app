@@ -17,8 +17,6 @@ import com.dino.message.chatfeature.domain.usecase.GetReceiverPublicKeyUseCase
 import com.dino.message.chatfeature.domain.usecase.SaveMessageInDbUseCase
 import com.dino.message.chatfeature.domain.usecase.UploadAttachmentUseCase
 import com.dino.message.corefeature.domain.upload.ReadableMediaFile
-import com.dino.message.corefeature.domain.upload.PlatformMediaReference
-import com.dino.message.corefeature.domain.upload.PlatformMediaResolver
 import com.dino.message.corefeature.domain.crypto.MessageCrypto
 import com.dino.message.corefeature.domain.crypto.RsaPublicKey
 import com.dino.message.corefeature.domain.logging.AppLogger
@@ -91,7 +89,6 @@ class ChatViewModel constructor(
     private val appSocketManager: RealtimeSocketGateway,
     private val appNotificationController: AppNotificationController,
     private val stringResolver: StringResolver,
-    private val mediaResolver: PlatformMediaResolver,
     private val appLogger: AppLogger,
     private val activeChatState: ActiveChatState,
     private val audioRecorderFactory: PlatformAudioRecorderFactory,
@@ -107,7 +104,7 @@ class ChatViewModel constructor(
         private const val HISTORY_PAGE_SIZE = 50
         private const val LOCAL_DB_PAGE_SIZE = 100
         private val HISTORY_STALE_AFTER = 2.minutes
-        private const val PRIVATE_DECRYPTION_FALLBACK = "Could not decrypt this message"
+        private const val PRIVATE_DECRYPTION_FALLBACK = "This message can’t be opened on this device."
         private const val SENT_MESSAGE_PLACEHOLDER = "Sent message"
     }
 
@@ -984,6 +981,7 @@ class ChatViewModel constructor(
     }
 
     fun sendMessage(message: String) {
+        if (!spref.canSendEncryptedMessages()) return
         val trimmedMessage = message.trim()
         if (trimmedMessage.isEmpty()) {
             pushSocketDebugLog("Ignoring empty message")
@@ -1007,11 +1005,12 @@ class ChatViewModel constructor(
         }
     }
 
-    fun sendAttachment(media: PlatformMediaReference, caption: String? = null) {
-        viewModelScope.launch { uploadAttachment({ mediaResolver.readableMediaFile(media) }, caption) }
+    fun sendAttachment(media: ReadableMediaFile, caption: String? = null) {
+        viewModelScope.launch { uploadAttachment({ media }, caption) }
     }
 
     private suspend fun uploadAttachment(resolveFile: () -> ReadableMediaFile, caption: String? = null) {
+        if (!spref.canSendEncryptedMessages()) return
         val uploadFile = resolveFile()
         try {
             val publicKey = receiverPublicKey.value
@@ -1026,9 +1025,10 @@ class ChatViewModel constructor(
             val clientMessageId = generateClientMessageId()
             val replyTo = _replyingTo.value
             val prepared = prepareAttachmentMessage(caption, replyTo) ?: return
+            val stagedMessage = JsonObject(prepared + ("client_message_id" to JsonPrimitive(clientMessageId)))
             var queued = false
             mediaOutbox.submit(
-                command = MediaSubmissionCommand.PrivateAttachment(chatId, prepared.toString()),
+                command = MediaSubmissionCommand.PrivateAttachment(chatId, stagedMessage.toString()),
                 media = listOf(CreatePostMedia(uploadFile)),
                 serializer = MessageAttachment.serializer(),
                 operationId = clientMessageId,
@@ -1097,6 +1097,7 @@ class ChatViewModel constructor(
             return buildJsonObject {
                 put("to", chatId)
                 put("encrypted_key", encryptedKey)
+                spref.getPublicKey()?.takeIf { it.isNotBlank() }?.let { put("sender_public_key", it) }
                 if (encryptedCaption != null) {
                     put("message", encryptedCaption)
                 }
@@ -1211,6 +1212,7 @@ class ChatViewModel constructor(
                 put("to", chatId)
                 put("message", encryptedPayload.encryptedMessage)
                 put("encrypted_key", encryptedPayload.encryptedKey)
+                spref.getPublicKey()?.takeIf { it.isNotBlank() }?.let { put("sender_public_key", it) }
                 if (senderEncryptedMessage != null) {
                     put("sender_encrypted_message", senderEncryptedMessage.encryptedMessage)
                     put("sender_encrypted_key", senderEncryptedMessage.encryptedKey)
@@ -1274,12 +1276,12 @@ class ChatViewModel constructor(
         }
     }
 
-    private fun emitPrivateMessageWithRetry(
+    private suspend fun emitPrivateMessageWithRetry(
         payload: JsonObject,
         clientMessageId: String,
     ) {
         when (
-            appSocketManager.emitWithRetry(
+            appSocketManager.queueWithRetry(
                 event = "send_message",
                 payload = payload,
                 dedupeKey = "private:$chatId:$clientMessageId",
@@ -1288,10 +1290,16 @@ class ChatViewModel constructor(
             RealtimeSocketGateway.EmitWithRetryResult.EMITTED -> Unit
             RealtimeSocketGateway.EmitWithRetryResult.QUEUED,
             RealtimeSocketGateway.EmitWithRetryResult.ALREADY_QUEUED -> {
-                _socketError.value = "Disconnected. Message queued and will retry automatically."
+                if (!appSocketManager.isConnected()) {
+                    _socketError.value = "Disconnected. Message queued and will retry automatically."
+                }
             }
             RealtimeSocketGateway.EmitWithRetryResult.QUEUE_FULL -> {
                 _socketError.value = "Send queue is full. Please retry in a moment."
+                markPendingMessageFailed(clientMessageId)
+            }
+            RealtimeSocketGateway.EmitWithRetryResult.FAILED -> {
+                _socketError.value = "Could not queue the message. Please retry."
                 markPendingMessageFailed(clientMessageId)
             }
         }
@@ -1476,6 +1484,7 @@ class ChatViewModel constructor(
         }
 
         appSocketManager.registerListener(socketOwner, "new_message") { args ->
+            if (!spref.canSendEncryptedMessages()) return@registerListener
             viewModelScope.launch {
                 val payload = payloadReader.read(args)
                 if (payload == null) {
@@ -2114,13 +2123,13 @@ class ChatViewModel constructor(
         } catch (e: Exception) {
             pushSocketDebugLog("Decrypt failed for $sender: ${e.message ?: "unknown error"}")
             appLogger.error(TAG, "decryptAndSaveMessage: decrypt failed for sender=$sender", e)
-            _decryptionError.value = "Unable to decrypt message from $sender. Your private key may not match. Please re-login with the correct private key."
+            _decryptionError.value = PRIVATE_DECRYPTION_FALLBACK
             saveMessageToDb(
                 MessageEntity(
                     messageId = messageId,
                     senderOrReceiver = sender,
                     chatId = targetChatId,
-                    content = "⚠️ Could not decrypt this message. Wrong private key?",
+                    content = PRIVATE_DECRYPTION_FALLBACK,
                     timestamp = timestamp,
                     replyToMessageId = replyToMessageId,
                     replyToSender = replyToSender,

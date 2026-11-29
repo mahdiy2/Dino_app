@@ -332,8 +332,15 @@ Android completion are in `b505ee7`.
   to check the handler. A Chrome 158 DevTools-dispatched push posted the
   generic notification after the app tab closed. Backend commit `ef4899d`
   adds the browser-session subscription API and revokes subscriptions at
-  logout or session replacement. All 14 browser-session tests passed.
-  Chrome opt-in and end-to-end delivery through the push provider remain open.
+  logout or session replacement. Backend commit `428efc9` queues and encrypts
+  push notifications from private, group, and activity events. All 17
+  browser-session and Web Push tests, 10 async tests, and 45 socket tests passed.
+  A disposable Chrome 158 profile registered a real subscription through Flask
+  and displayed a provider-delivered notification after the fixture tab closed.
+  The normal Wasm launcher includes opt-in and opt-out in Settings. Its build,
+  architecture checks, Wasm browser suite, and six focused JavaScript tests
+  passed. Repeat the opt-in smoke through the Compose Settings screen during
+  full launcher verification.
 - The mobile toolchain uses Kotlin 2.2.21 and Core Foundation Keychain
   interop for Room 2.8.4. The checked-in SecMessage scheme built the iOS
   simulator app with Xcode 27.2. The Android debug and test APKs rebuilt and

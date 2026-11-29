@@ -270,7 +270,7 @@ fun ProfileSettingsScreen(
                     }
                 }
 
-                if (accountKeys == null) item("encryption_fix") {
+                item("encryption_fix") {
                     AnimatedSection(delayMillis = 150) {
                         SettingsActionCard(
                             title = stringResource(Res.string.fix_message_encryption),

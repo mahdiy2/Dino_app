@@ -12,12 +12,28 @@ interface AuthSessionStore {
 
     fun savePublicKey(publicKey: String)
     fun getPublicKey(): String?
+    fun canSendEncryptedMessages(): Boolean = true
+    fun allowsLegacyEncryptedQueue(): Boolean = true
+    fun setEncryptedMessagingEnabled(enabled: Boolean) = Unit
+
+    fun saveKeyPair(privateKey: String, publicKey: String) {
+        savePrivateKey(privateKey)
+        savePublicKey(publicKey)
+    }
 
     fun setUserLogIn(isLogIn: Boolean)
     fun getUserLogIn(): Boolean
 
     fun setUsername(username: String)
     fun getUsername(): String?
+
+    fun stageRegistration(username: String, privateKey: String, publicKey: String, nonce: String) {
+        clearPendingRegistration()
+        savePendingPrivateKey(privateKey)
+        savePendingPublicKey(publicKey)
+        savePendingRegistrationUsername(username)
+        savePendingRegistrationNonce(nonce)
+    }
 
     fun savePendingPrivateKey(privateKey: String)
     fun getPendingPrivateKey(): String?

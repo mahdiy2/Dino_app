@@ -23,6 +23,22 @@ public object SocketRetryPolicy {
     private fun JsonObject.string(key: String, default: String): String =
         (get(key) as? JsonPrimitive)?.takeUnless { it == kotlinx.serialization.json.JsonNull }?.content ?: default
 
+    fun requiresMessagingKey(event: String, payload: JsonObject): Boolean =
+        event == PRIVATE_SEND_EVENT ||
+            (event == GROUP_SEND_EVENT && listOf("encrypted_keys", "recipient_key_records", "group_key_ref").any(payload::containsKey))
+
+    fun senderMessagingKey(payload: JsonObject): String? =
+        payload.string("sender_public_key", "").takeIf { it.isNotBlank() }
+
+    fun canReplayWithKey(payload: JsonObject, publicKey: String?, allowLegacy: Boolean): Boolean {
+        if (publicKey.isNullOrBlank()) return false
+        val bound = senderMessagingKey(payload)
+        return bound == publicKey || (bound == null && allowLegacy)
+    }
+
+    fun bindMessagingKey(payload: JsonObject, publicKey: String): JsonObject =
+        JsonObject(payload + ("sender_public_key" to JsonPrimitive(publicKey)))
+
     fun requiresRetry(event: String): Boolean {
         return retryRequiredEvents.contains(event)
     }

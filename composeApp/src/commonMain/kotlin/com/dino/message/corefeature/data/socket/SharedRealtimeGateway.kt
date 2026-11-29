@@ -30,6 +30,7 @@ class SharedRealtimeGateway internal constructor(
     private val store: SocketOutboundQueueStore,
     private val scope: CoroutineScope,
     private val now: () -> Long,
+    private val managedSession: AuthSessionStore? = null,
     private val createConnection: () -> SocketIoConnection,
 ) {
     enum class State { DISCONNECTED, CONNECTING, CONNECTED, AUTH_REJECTED }
@@ -71,6 +72,9 @@ class SharedRealtimeGateway internal constructor(
         lock.withLock { listeners.keys.removeAll { it.first == owner } }
     }
 
+    internal suspend fun sendWithoutRetry(event: String, payload: Any?): Boolean =
+        lock.withLock { sendConnected(event, payload) }
+
     suspend fun connect(forceReconnect: Boolean = false): Boolean =
         lock.withLock {
             enabled = true
@@ -99,18 +103,27 @@ class SharedRealtimeGateway internal constructor(
             if (!storageCall { connectLocked(false) }.success) return@withLock SendResult.STORAGE_FAILED
             val account = owner ?: return@withLock SendResult.DISCONNECTED
             if (token == null) return@withLock SendResult.DISCONNECTED
-            val messageAckKey = messageAckKey(event, payload)
-            if (messageAckKey == null && sendConnected(event, payload)) return@withLock SendResult.SENT
-            val key = messageAckKey ?: dedupeKey ?: SocketRetryPolicy.autoDedupeKey(event, payload as? JsonObject)
+            val json = payload as? JsonObject
+            val session = managedSession
+            val outbound = if (session != null && json != null && SocketRetryPolicy.requiresMessagingKey(event, json)) {
+                val key = session.getPublicKey()?.takeIf { it.isNotBlank() }
+                if (key == null || !session.canSendEncryptedMessages()) return@withLock SendResult.DISCONNECTED
+                val bound = SocketRetryPolicy.senderMessagingKey(json)
+                if (bound != null && bound != key) return@withLock SendResult.DISCONNECTED
+                SocketRetryPolicy.bindMessagingKey(json, key)
+            } else payload
+            val messageAckKey = messageAckKey(event, outbound)
+            if (messageAckKey == null && sendConnected(event, outbound)) return@withLock SendResult.SENT
+            val key = messageAckKey ?: dedupeKey ?: SocketRetryPolicy.autoDedupeKey(event, outbound as? JsonObject)
             if (key == null && !SocketRetryPolicy.requiresRetry(event)) return@withLock SendResult.DISCONNECTED
-            when (val result = queue.enqueue(event, payload, key)) {
+            when (val result = queue.enqueue(event, outbound, key)) {
                 SocketOutboundRetryQueue.EnqueueResult.AlreadyQueued -> SendResult.ALREADY_QUEUED
                 SocketOutboundRetryQueue.EnqueueResult.QueueFull -> SendResult.QUEUE_FULL
                 is SocketOutboundRetryQueue.EnqueueResult.Queued -> {
                     val item = result.item
                     val inserted = withContext(NonCancellable) {
                         storageCall {
-                            val encoded = SocketOutboundPayloadCodec.encodeValue(payload)
+                            val encoded = SocketOutboundPayloadCodec.encodeValue(outbound)
                             store.insert(SocketOutboundQueueRecord(
                                 item.queueId, event, account, encoded.payloadType, encoded.payloadBody,
                                 item.dedupeKey?.let { dedupePrefix(account) + it },
@@ -228,6 +241,17 @@ class SharedRealtimeGateway internal constructor(
                 awaitingMessageAcks.remove(it)
             }
             if (acknowledged != null) awaitingDeletion.add(acknowledged.queueId)
+            val rejection = args.firstOrNull() as? JsonObject
+            if (event == "message_error" && (rejection?.get("code") as? JsonPrimitive)?.content == "stale_sender_key") {
+                val id = rejection?.get("client_message_id")
+                val queued = awaitingMessageAcks.entries.firstOrNull {
+                    (it.value.payload as? JsonObject)?.get("client_message_id") == id
+                }
+                if (id != null && queued != null) {
+                    awaitingDeletion.add(queued.value.queueId)
+                    awaitingMessageAcks.remove(queued.key)
+                }
+            }
             wake.trySend(Unit)
             listeners.filterKeys { it.second == event }.values.toList()
         }
@@ -247,8 +271,23 @@ class SharedRealtimeGateway internal constructor(
         if (wait > 0) return wait
         if (state.value != State.CONNECTED) return null
         val item = queue.peekReady() ?: return 1
+        val session = managedSession
+        var outbound = item.payload
+        val json = outbound as? JsonObject
+        if (session != null && json != null && SocketRetryPolicy.requiresMessagingKey(item.event, json)) {
+            if (!session.canSendEncryptedMessages()) {
+                queue.defer(item.queueId, 1_000)
+                return 1
+            }
+            val key = session.getPublicKey()
+            if (!SocketRetryPolicy.canReplayWithKey(json, key, session.allowsLegacyEncryptedQueue())) {
+                awaitingDeletion.add(item.queueId)
+                return removeDeliveredLocked(item.queueId)
+            }
+            outbound = SocketRetryPolicy.bindMessagingKey(json, checkNotNull(key))
+        }
         val ackKey = messageAckKey(item.event, item.payload)
-        val sent = sendConnected(item.event, item.payload)
+        val sent = sendConnected(item.event, outbound)
         if (sent && ackKey != null) {
             awaitingMessageAcks[ackKey] = item
             queue.restoreItem(item.copy(nextAttemptAtMs = now() + 7_000))
@@ -330,12 +369,16 @@ fun createSharedRealtimeGateway(
     scope: CoroutineScope,
     currentTimeMillis: () -> Long,
     browserSession: Boolean = false,
+    manageMessagingKey: Boolean = false,
 ): SharedRealtimeGateway {
     val lifecycle = checkNotNull(scope.coroutineContext[Job]) { "Realtime requires a lifecycle scope" }
     val client = HttpClient { install(WebSockets) }
     lifecycle.invokeOnCompletion { client.close() }
     val credential = if (browserSession) ({ "browser-session" }) else session::getToken
-    return SharedRealtimeGateway(session::getUsername, credential, store, scope, currentTimeMillis) {
+    return SharedRealtimeGateway(
+        session::getUsername, credential, store, scope, currentTimeMillis,
+        managedSession = session.takeIf { manageMessagingKey },
+    ) {
         KtorSocketIoConnection(client, baseUrl, browserSession = browserSession)
     }
 }

@@ -6,6 +6,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import platform.AVFoundation.*
+import platform.AVFAudio.AVAudioSession
+import platform.AVFAudio.AVAudioSessionCategoryPlayback
+import platform.AVFAudio.AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
+import platform.AVFAudio.setActive
 import platform.AVKit.AVPlayerViewController
 import platform.CoreMedia.CMTimeGetSeconds
 import platform.CoreMedia.CMTimeMake
@@ -18,8 +22,11 @@ import platform.darwin.NSObjectProtocol
 class IosMediaPlaybackEngine(
     private val mainScope: CoroutineScope,
     private val surface: AVPlayerViewController? = null,
+    private val backgroundAudio: Boolean = false,
 ) : MediaPlaybackEngine {
     private var player: AVPlayer? = null
+    private var sessionActive = false
+    private var report: ((PlaybackEngineEvent) -> Unit)? = null
     private var updates: Job? = null
     private var endObserver: NSObjectProtocol? = null
 
@@ -32,6 +39,7 @@ class IosMediaPlaybackEngine(
         }
         val next = AVPlayer.playerWithURL(source)
         player = next
+        report = onEvent
         surface?.player = next
         val item = next.currentItem
         if (item != null) {
@@ -56,7 +64,18 @@ class IosMediaPlaybackEngine(
         }
     }
 
-    override fun play() { player?.play() }
+    override fun play() {
+        val active = player ?: return
+        if (backgroundAudio) {
+            val session = AVAudioSession.sharedInstance()
+            if (!session.setCategory(AVAudioSessionCategoryPlayback, null) || !session.setActive(true, null)) {
+                report?.invoke(PlaybackEngineEvent.Failure("Unable to activate audio playback"))
+                return
+            }
+            sessionActive = true
+        }
+        active.play()
+    }
     override fun pause() { player?.pause() }
     override fun seekTo(positionMs: Long) { player?.seekToTime(CMTimeMake(positionMs, 1_000)) }
 
@@ -68,7 +87,14 @@ class IosMediaPlaybackEngine(
         player?.pause()
         player?.replaceCurrentItemWithPlayerItem(null)
         player = null
+        report = null
         surface?.player = null
+        if (sessionActive) {
+            sessionActive = false
+            AVAudioSession.sharedInstance().setActive(
+                false, AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, null,
+            )
+        }
     }
 
     private fun Double.toMilliseconds(): Long = if (isFinite() && this > 0) (this * 1_000).toLong() else 0

@@ -10,13 +10,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import com.dino.message.corefeature.domain.upload.ReadableMediaFile
+import com.dino.message.corefeature.domain.upload.UploadMediaCategory
 import com.dino.message.corefeature.domain.upload.UploadMediaPicker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun rememberAndroidUploadMediaPicker(): UploadMediaPicker {
+fun rememberAndroidUploadMediaPicker(allowUnknownAudioMime: Boolean = false): UploadMediaPicker {
     val resolver = LocalContext.current.applicationContext.contentResolver
     val provider = remember(resolver) { AndroidUploadContentProvider(resolver) }
     val scope = rememberCoroutineScope()
@@ -43,12 +44,17 @@ fun rememberAndroidUploadMediaPicker(): UploadMediaPicker {
             }
         }
     }
-    return remember(launcher) {
+    return remember(launcher, allowUnknownAudioMime) {
         UploadMediaPicker { categories, onResult ->
             check(pending[0] == null) { "A media selection is already pending" }
             pending[0] = onResult
             try {
-                launcher.launch(categories.map { "${it.mimePrefix}/*" }.toTypedArray())
+                val mimeTypes = if (allowUnknownAudioMime && categories == setOf(UploadMediaCategory.Audio)) {
+                    arrayOf("*/*")
+                } else {
+                    categories.map { "${it.mimePrefix}/*" }.toTypedArray()
+                }
+                launcher.launch(mimeTypes)
             } catch (error: Exception) {
                 pending[0] = null
                 onResult(Result.failure(error))

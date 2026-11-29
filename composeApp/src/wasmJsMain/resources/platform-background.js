@@ -160,6 +160,71 @@
     if (!("serviceWorker" in navigator) || !navigator.locks) return;
     const registration = navigator.serviceWorker.register("platform-background.js").catch(() => null);
 
+    const pushPath = "/api/notifications/web-push";
+
+    async function pushRequest(method, account, subscription) {
+        const response = await fetch(pushPath, {
+            method, credentials: "same-origin", cache: "no-store",
+            headers: { "X-Dino-Expected-Account": account, "Content-Type": "application/json" },
+            body: subscription === undefined ? undefined : JSON.stringify(subscription),
+            signal: AbortSignal.timeout(10_000),
+        });
+        if (response.status === 503 && method === "GET") return null;
+        if (!response.ok) throw new Error("Web Push request failed");
+        return response.json();
+    }
+
+    async function managePush(account, action) {
+        if (!("Notification" in window) || !("PushManager" in window)) return "unavailable";
+        // Request permission in the click handler, before waiting on the worker or network.
+        if (action === "enable" && await Notification.requestPermission() !== "granted") return "denied";
+
+        return navigator.locks.request("secmessage-web-push", async () => {
+            const worker = await registration;
+            if (!worker?.pushManager) return "unavailable";
+            if (action === "disable") {
+                // Revocation is authoritative on the server. Keep the browser subscription
+                // for future opt-in, including another browser session on this same profile.
+                await pushRequest("DELETE", account);
+                return "disabled";
+            }
+
+            const config = await pushRequest("GET", account);
+            if (!config) return "unavailable";
+            if (config.account !== account) return "unavailable";
+            const current = await worker.pushManager.getSubscription();
+            const key = Uint8Array.from(atob(config.publicKey.replace(/-/g, "+").replace(/_/g, "/")),
+                char => char.charCodeAt(0));
+            const currentKey = new Uint8Array(current?.options.applicationServerKey ?? []);
+            const keyMatches = key.length === currentKey.length && key.every((value, index) => value === currentKey[index]);
+            if (action === "status") {
+                if (config.registered && (keyMatches || Notification.permission === "denied")) return "enabled";
+                if (Notification.permission === "denied") return "denied";
+                return "disabled";
+            }
+
+            if (current && !keyMatches) await current.unsubscribe();
+            let subscription = keyMatches ? current : null;
+            if (!subscription) {
+                let timeout;
+                try {
+                    subscription = await Promise.race([
+                        worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }),
+                        new Promise((_, reject) => {
+                            timeout = setTimeout(() => reject(new Error("Push provider timed out")), 30_000);
+                        }),
+                    ]);
+                } finally {
+                    clearTimeout(timeout);
+                }
+            }
+            await pushRequest("PUT", account, subscription);
+            return "enabled";
+        });
+    }
+
+    window.secMessageManagePush = managePush;
+
     async function schedule() {
         const worker = await registration;
         if (worker?.sync) await worker.sync.register(syncTag).catch(() => {});

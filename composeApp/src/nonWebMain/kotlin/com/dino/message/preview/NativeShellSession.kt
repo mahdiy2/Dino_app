@@ -3,6 +3,7 @@ package com.dino.message.preview
 import com.dino.message.corefeature.data.spref.SecureKeyValueStore
 import com.dino.message.corefeature.presentation.navigation.AccountKeyApi
 import com.dino.message.corefeature.presentation.navigation.AccountPublicKey
+import com.dino.message.corefeature.presentation.navigation.replacePhoneKey
 import com.dino.message.corefeature.presentation.navigation.RotateShellKey
 import com.dino.message.corefeature.presentation.navigation.ShellCredentials
 import io.ktor.client.request.get
@@ -118,6 +119,13 @@ internal class NativeShellSession(
             setBody(RotateShellKey(publicKey = publicKey))
         }
         check(response.status.isSuccess()) { "Could not replace the account key." }
+    }
+
+    override suspend fun replace(expected: String?, password: String, publicKey: String) {
+        val credential = refreshLock.withLock {
+            accessToken ?: restore()?.let { accessToken }
+        } ?: throw ShellSessionExpiredException()
+        http.replacePhoneKey(credential, expected, password, publicKey)
     }
 
     private suspend fun authenticated(request: suspend (String) -> HttpResponse): HttpResponse {

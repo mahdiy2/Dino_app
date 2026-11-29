@@ -1,6 +1,7 @@
 package com.dino.message.di
 
 import androidx.room.Room
+import com.dino.message.corefeature.presentation.navigation.StoredAccountKeyRecovery
 import com.dino.message.corefeature.data.upload.AndroidMediaOutbox
 import com.dino.message.corefeature.data.upload.MediaSubmissionOutbox
 import com.dino.message.corefeature.data.upload.ApiMediaSubmissionExecutor
@@ -119,6 +120,7 @@ import com.dino.message.threadfeature.presentation.music.MusicPlaybackManager
 import io.ktor.client.engine.okhttp.OkHttp
 import org.koin.android.ext.koin.androidApplication
 import org.koin.android.ext.koin.androidContext
+import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 val coreModule = module {
@@ -174,6 +176,10 @@ val coreModule = module {
     single<SecureKeyValueStore> { AndroidEncryptedSecureKeyValueStore(context = androidContext()) }
     single { SPrefManager(secureStore = get()) }
     single<AuthSessionStore> { get<SPrefManager>() }
+    single<SecureKeyValueStore>(named("phoneKeys")) {
+        AndroidEncryptedSecureKeyValueStore(androidContext(), "secmessage-phone-keys")
+    }
+    single { StoredAccountKeyRecovery(get(), get(), get(named("phoneKeys")), get(), get(), get()) }
     single<SessionProvider> { SPrefSessionProvider(sPrefManager = get()) }
     single { SPrefLocalSessionStore(sPrefManager = get()) }
     single<LocalSessionStore> { get<SPrefLocalSessionStore>() }

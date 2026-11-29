@@ -84,7 +84,14 @@ import com.dino.message.searchfeature.domain.usecase.SearchAllUseCase
 import com.dino.message.searchfeature.domain.usecase.SearchPostsUseCase
 import com.dino.message.searchfeature.domain.usecase.SearchUsersUseCase
 import com.dino.message.searchfeature.presentation.viewmodel.SearchViewModel
-import com.dino.message.spashscreen.viewmodel.SpashViewModel
+import com.dino.message.corefeature.domain.socket.RealtimeSocketGateway
+import com.dino.message.corefeature.data.socket.SharedRealtimeGateway.SendResult
+import com.dino.message.corefeature.domain.result.Resource
+import com.dino.message.threadfeature.domain.model.StoryUploadResult
+import com.dino.message.threadfeature.domain.usecase.UploadStoryUseCase
+import kotlinx.coroutines.flow.first
+import com.dino.message.spashscreen.viewmodel.AndroidStartupSession
+import com.dino.message.spashscreen.viewmodel.SplashViewModel
 import com.dino.message.threadfeature.domain.usecase.AddTrackToPlaylistUseCase
 import com.dino.message.threadfeature.domain.usecase.BlockUserUseCase
 import com.dino.message.threadfeature.domain.usecase.CreateCommentUseCase
@@ -106,7 +113,6 @@ import com.dino.message.threadfeature.domain.usecase.RecordStoryViewUseCase
 import com.dino.message.threadfeature.domain.usecase.RemoveTrackFromPlaylistUseCase
 import com.dino.message.threadfeature.domain.usecase.ReplyToStoryUseCase
 import com.dino.message.threadfeature.domain.usecase.SetStoryLikeUseCase
-import com.dino.message.threadfeature.domain.usecase.UploadStoryUseCase
 import com.dino.message.threadfeature.domain.usecase.VoteUseCase
 import com.dino.message.threadfeature.presentation.viewmodel.CreatePostOptionsBottomSheetScreenViewModel
 import com.dino.message.threadfeature.presentation.viewmodel.CreatePostViewModel
@@ -225,7 +231,6 @@ val viewModelModule = module {
             appSocketManager = get(),
             appNotificationController = get(),
             stringResolver = get(),
-            mediaResolver = get(),
             appLogger = get(),
             activeChatState = get(),
             audioRecorderFactory = get(),
@@ -266,7 +271,6 @@ val viewModelModule = module {
             appNotificationController = get(),
             stringResolver = get(),
             appConfig = get(),
-            mediaResolver = get(),
             appClock = get(),
             appLogger = get(),
             activeGroupState = get(),
@@ -311,7 +315,7 @@ val viewModelModule = module {
             getDetailedContactsUseCase = get(),
             listGroupsUseCase = get(),
             isTrackInPlaylistUseCase = get(),
-            appSocketManager = get(),
+            appSocketManager = get<RealtimeSocketGateway>(),
             networkStatusProvider = get(),
             stringResolver = get(),
             appLogger = get(),
@@ -354,7 +358,10 @@ val viewModelModule = module {
     factoryOf(::ReferralViewModel)
     factoryOf(::ReportPostBottomSheetViewModel)
     factoryOf(::SearchViewModel)
-    factoryOf(::SpashViewModel)
+    factory {
+        val startup = AndroidStartupSession(get(), get(), get(), get(), get(), get())
+        SplashViewModel(get(), get(), get(), get(), startup::prepare)
+    }
     factoryOf(::CreatePostOptionsBottomSheetScreenViewModel)
     factory { (quotedPostId: Long, editPostId: Long) ->
         CreatePostViewModel(
@@ -365,7 +372,6 @@ val viewModelModule = module {
             createPostUseCase = get(),
             editPostUseCase = get(),
             getPostUseCase = get(),
-            mediaResolver = get(),
             quotedPostIdArg = quotedPostId,
             editPostIdArg = editPostId,
         )
@@ -380,12 +386,35 @@ val viewModelModule = module {
             createPostUseCase = get(),
             editPostUseCase = get(),
             getPostUseCase = get(),
-            mediaResolver = get(),
             quotedPostIdArg = quotedPostId,
             editPostIdArg = editPostId,
         )
     }
-    factoryOf(::SharePostBottomSheetViewModel)
+    factory {
+        val socket = get<RealtimeSocketGateway>()
+        val session = get<AuthSessionStore>()
+        val recipientKey = get<GetReceiverPublicKeyUseCase>()
+        val saveGroupMessage = get<SaveGroupMessageUseCase>()
+        SharePostBottomSheetViewModel(
+            get(), get(), get(), get(),
+            loadRecipientKey = { username -> recipientKey.execute(username).first { it !is Resource.Loading } },
+            getGroupDetailUseCase = get(),
+            saveGroupMessage = { message -> saveGroupMessage.execute(message).collect { } },
+            sPrefManager = session,
+            ownPublicKey = session::getPublicKey,
+            connectSocket = { socket.connect() },
+            send = { event, payload, dedupeKey ->
+                when (socket.queueWithRetry(event, payload, dedupeKey)) {
+                    RealtimeSocketGateway.EmitWithRetryResult.EMITTED -> SendResult.SENT
+                    RealtimeSocketGateway.EmitWithRetryResult.QUEUED -> SendResult.QUEUED
+                    RealtimeSocketGateway.EmitWithRetryResult.ALREADY_QUEUED -> SendResult.ALREADY_QUEUED
+                    RealtimeSocketGateway.EmitWithRetryResult.QUEUE_FULL -> SendResult.QUEUE_FULL
+                    RealtimeSocketGateway.EmitWithRetryResult.FAILED -> SendResult.STORAGE_FAILED
+                }
+            },
+            messageCrypto = get(),
+        )
+    }
     factory { (postId: Long) ->
         SharedPostDetailsViewModel(
             stringResolver = get(),
@@ -400,8 +429,9 @@ val viewModelModule = module {
     }
     factoryOf(::ThreadCommentsViewModel)
     factory {
+        val outbox = get<AndroidMediaOutbox>()
+        val uploadStory = get<UploadStoryUseCase>()
         ThreadViewModel(
-            mediaOutbox = get(),
             stringResolver = get(),
             uiEventBus = get(),
             getPostsUseCase = get(),
@@ -417,13 +447,21 @@ val viewModelModule = module {
             setStoryLikeUseCase = get(),
             getStoryViewersUseCase = get(),
             replyToStoryUseCase = get(),
-            uploadStoryUseCase = get(),
+            submitStory = { media, mentions, onQueued ->
+                outbox.submit(
+                    MediaSubmissionCommand.Story(mentions),
+                    listOf(media),
+                    StoryUploadResult.serializer(),
+                    onQueued = onQueued,
+                    legacy = { uploadStory.execute(media, mentions) },
+                )
+            },
             followUserUseCase = get(),
             getMyProfileUseCase = get(),
             dataStoreUtil = get(),
             sPrefManager = get(),
             getUnreadCountUseCase = get(),
-            appSocketManager = get(),
+            appSocketManager = get<RealtimeSocketGateway>(),
             appClock = get(),
         )
     }

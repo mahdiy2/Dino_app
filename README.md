@@ -66,8 +66,9 @@ From this directory:
 Open `iosApp/SecMessage.xcodeproj`, select **SecMessage**, and choose an iOS
 simulator. The scheme builds the shared Compose framework with Gradle. Use
 JDK 17 and a configured Android SDK for Gradle project setup. Debug builds
-default to `http://localhost:5000/`. Override the `APP_BASE_URL` build setting
-to use a different local backend. An iPhone needs a backend URL reachable
+default to `http://localhost:5057/`. If you start the backend with its default
+`python run.py` port, set the Xcode `APP_BASE_URL` build setting to
+`http://localhost:5000/`. A physical iPhone needs a backend URL reachable
 from the device.
 
 For the simulator launcher tests, create a disposable `taskios` account
@@ -76,10 +77,16 @@ the local test backend. Select **Product → Test** with the SecMessage scheme
 and the same backend URL.
 
 For the messaging launcher test, make the two fixture accounts contacts and
-members of a group named `Mobile QA`. When running `xcodebuild test`, set
-`TEST_RUNNER_SECMESSAGE_QA_BACKUP` to the disposable `taskios` private-key
-backup. The audio launcher test uses the simulator microphone and the local
-backend's media storage.
+members of a group named `Mobile QA`. The simulator can set up encrypted
+messaging through the in-app phone switch. The audio launcher test uses the
+simulator microphone and the local backend’s media storage.
+
+For the phone-switch launcher tests, seed a fresh disposable account with a
+public key and add `taskandroid` to its contacts. Pass the username as
+`TEST_RUNNER_SECMESSAGE_QA_SWITCH_ACCOUNT` to Xcode or `phoneSwitchAccount`
+to the isolated Android instrumentation runner. Use `phoneSignupAccount`
+for the Android automatic signup case. Use separate fixture accounts for
+these cases. No private-key fixture is needed.
 
 To run `testSimulatedPushOpensGroupFromBackground`, use a simulator with
 notification permission available or already granted and set

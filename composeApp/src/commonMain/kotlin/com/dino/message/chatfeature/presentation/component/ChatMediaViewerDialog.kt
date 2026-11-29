@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -20,6 +21,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dino.message.corefeature.presentation.icons.AppIcons
 import com.dino.message.corefeature.presentation.platform.LocalPlatformMediaRenderer
+import com.dino.message.corefeature.presentation.platform.PlatformBackHandler
 import com.dino.message.corefeature.presentation.platform.SharedPlatformImage
 
 @Composable
@@ -29,14 +31,12 @@ fun ChatMediaViewerDialog(
     onDismiss: () -> Unit,
     onSave: (() -> Unit)? = null,
     saveDescription: String = "Save media",
+    inlineBackHandler: PlatformBackHandler? = null,
     videoContent: @Composable (String, Modifier) -> Unit = { source, modifier ->
         LocalPlatformMediaRenderer.current.video(source, modifier, false, {}, {}, {})
     },
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    val content: @Composable () -> Unit = {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -56,6 +56,7 @@ fun ChatMediaViewerDialog(
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    .then(if (inlineBackHandler != null) Modifier.statusBarsPadding() else Modifier)
                     .padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -89,5 +90,11 @@ fun ChatMediaViewerDialog(
                 }
             }
         }
+    }
+    if (inlineBackHandler != null) {
+        inlineBackHandler.Handle(enabled = true, onBack = onDismiss)
+        content()
+    } else {
+        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false), content = content)
     }
 }

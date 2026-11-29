@@ -8,6 +8,7 @@ internal data class AccountKeyRecord(
     val publicKey: String,
     val pendingRegistrationId: String? = null,
     val registrationNonce: String? = null,
+    val replacedOnPhone: Boolean = false,
 )
 
 internal interface AccountKeyVault {

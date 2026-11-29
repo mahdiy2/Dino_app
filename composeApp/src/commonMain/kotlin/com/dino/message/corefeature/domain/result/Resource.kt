@@ -7,7 +7,8 @@ sealed class Resource<out R> {
 
     class Error<out T>(
         val message: StringResourceContent,
-        val data: T? = null
+        val data: T? = null,
+        val httpStatus: Int? = null,
     ) : Resource<T>()
 
     class Loading<out T>(val data: T? = null) : Resource<T>()

@@ -85,7 +85,7 @@ internal class IosNotificationRegistration(
     private data class AccessToken(@SerialName("access_token") val value: String)
 }
 
-internal data class IosNotificationDestination(val account: String, val route: AppRoute) {
+internal data class IosNotificationDestination(val account: String?, val route: AppRoute) {
     companion object {
         fun parse(account: String, kind: String, sender: String?, groupId: Int): IosNotificationDestination? {
             if (account.isBlank() || account.length > 80) return null

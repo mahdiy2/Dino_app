@@ -17,16 +17,26 @@ internal class SecureStoreAccountKeyVault(
     }
 
     override suspend fun read(account: String, passphrase: String) = withContext(storageDispatcher) {
-        store.getString("account_key:$account")?.let { Json.decodeFromString<AccountKeyRecord>(it) }
+        store.getString("account_key:$account")?.let {
+            val record = Json.decodeFromString<AccountKeyRecord>(it)
+            record.copy(replacedOnPhone = record.replacedOnPhone || store.getString(replacementKey(account)) == "true")
+        }
     }
 
     override suspend fun remove(account: String) {
-        withContext(storageDispatcher) { store.remove("account_key:$account").apply() }
+        withContext(storageDispatcher) {
+            store.remove("account_key:$account").remove(replacementKey(account)).apply()
+        }
     }
 
     override suspend fun write(account: String, passphrase: String, record: AccountKeyRecord) {
         withContext(storageDispatcher) {
-            store.putString("account_key:$account", Json.encodeToString(record))
+            store.putStringsDurably(mapOf(
+                replacementKey(account) to record.replacedOnPhone.toString(),
+                "account_key:$account" to Json.encodeToString(record.copy(replacedOnPhone = false)),
+            ))
         }
     }
+
+    private fun replacementKey(account: String) = "phone_key_replaced:$account"
 }

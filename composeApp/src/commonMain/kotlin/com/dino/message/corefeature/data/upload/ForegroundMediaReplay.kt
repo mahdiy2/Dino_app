@@ -17,16 +17,24 @@ internal class ForegroundMediaReplay(
     private var previousDraft: Any? = null
     private var operationId: String? = null
 
-    data class Prepared(val context: CoroutineContext, val files: List<CreatePostMedia>)
+    suspend fun <T> exclusive(action: suspend () -> T): T =
+        if (pending == null) action() else pending.exclusive(action)
+
+    data class Prepared(
+        val context: CoroutineContext,
+        val files: List<CreatePostMedia>,
+        val stagedId: String? = null,
+    )
 
     suspend fun prepare(
         draft: Any, command: MediaSubmissionCommand, files: List<CreatePostMedia>,
+        initialOperationId: String? = null,
     ): Prepared {
         val replay = supportsReplay ?: http.mediaReplayCapability()?.also { supportsReplay = it }
         if (replay == false) return Prepared(EmptyCoroutineContext, files)
         if (draft != previousDraft) {
             previousDraft = draft
-            operationId = CommonUuid.randomUuidString()
+            operationId = initialOperationId ?: CommonUuid.randomUuidString()
         }
         val id = checkNotNull(operationId)
         val entry = pending?.save(slot, id, command, files)
@@ -35,7 +43,7 @@ internal class ForegroundMediaReplay(
             else "Upload saved. Retry here or from the feed when connected."
         }
         val staged = entry?.let { pending?.files(it) }
-        return Prepared(createRequest(id), staged ?: files)
+        return Prepared(createRequest(id), staged ?: files, entry?.id)
     }
 
     suspend fun completed() {

@@ -1,6 +1,6 @@
 package com.dino.message.chatfeature.data
 
-import com.dino.message.chatfeature.presentation.viewmodel.AttachmentStageStorage
+import com.dino.message.chatfeature.presentation.viewmodel.ListableAttachmentStageStorage
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.SHA256
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -21,7 +21,7 @@ import platform.posix.memcpy
 
 /** Stores encrypted chat and feature drafts in the iOS app sandbox. */
 @OptIn(ExperimentalForeignApi::class)
-internal class IosAttachmentStageStorage(private val directory: String) : AttachmentStageStorage {
+internal class IosAttachmentStageStorage(private val directory: String) : ListableAttachmentStageStorage {
     private val manager = NSFileManager.defaultManager
     private val lock = Mutex()
 
@@ -54,15 +54,41 @@ internal class IosAttachmentStageStorage(private val directory: String) : Attach
         }
     }
 
+    override suspend fun keys(account: String, prefix: String): List<String> =
+        withContext(Dispatchers.Default) {
+            lock.withLock {
+                if (!manager.fileExistsAtPath(directory)) return@withLock emptyList()
+                val names = checkNotNull(manager.contentsOfDirectoryAtPath(directory, null))
+                val filePrefix = "${digest(account, prefix)}-"
+                names.filterIsInstance<String>().mapNotNull { name ->
+                    if (name.startsWith(filePrefix) && name.endsWith(".json")) {
+                        prefix + name.removePrefix(filePrefix).removeSuffix(".json")
+                    } else null
+                }.sorted()
+            }
+        }
+
     private suspend fun <T> access(account: String, conversation: String, action: (String) -> T): T =
         withContext(Dispatchers.Default) {
             lock.withLock {
                 check(manager.createDirectoryAtPath(directory, true, null, null)) { "Unable to open media staging directory" }
-                val scope = "${account.length}:$account$conversation"
-                val digest = CryptographyProvider.Default.get(SHA256).hasher().hash(scope.encodeToByteArray())
-                action("$directory/${digest.toHexString()}.json")
+                val suffix = conversation.substringAfterLast(':')
+                val name = if (conversation.startsWith("feature-media:") && operationId.matches(suffix)) {
+                    val prefix = conversation.dropLast(suffix.length)
+                    "${digest(account, prefix)}-$suffix"
+                } else {
+                    digest(account, conversation)
+                }
+                action("$directory/$name.json")
             }
         }
+
+    private suspend fun digest(account: String, key: String): String {
+        val scope = "${account.length}:$account$key"
+        return CryptographyProvider.Default.get(SHA256).hasher().hash(scope.encodeToByteArray()).toHexString()
+    }
+
+    private val operationId = Regex("[a-f0-9-]{36}")
 
     private fun readFile(path: String): String? {
         if (!manager.fileExistsAtPath(path)) return null

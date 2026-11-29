@@ -19,4 +19,12 @@ fun interface PlatformAudioRecorderFactory {
     fun createRecorder(): PlatformAudioRecorder
 }
 
-internal val LocalPlatformAudioRecorderFactory = staticCompositionLocalOf<PlatformAudioRecorderFactory?> { null }
+val LocalPlatformAudioRecorderFactory = staticCompositionLocalOf<PlatformAudioRecorderFactory?> { null }
+
+fun interface MicrophonePermission {
+    fun request(onResult: (Boolean) -> Unit)
+}
+
+val LocalMicrophonePermission = staticCompositionLocalOf<MicrophonePermission> {
+    MicrophonePermission { it(true) }
+}

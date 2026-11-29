@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
@@ -290,6 +291,7 @@ private fun InputBar(
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .testTag("conversation_draft")
                         .padding(horizontal = 14.dp, vertical = 9.dp),
                     decorationBox = { innerTextField ->
                         if (text.isEmpty()) {
@@ -316,7 +318,7 @@ private fun InputBar(
         ) { hasText ->
             if (hasText) {
                 IconButton(
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier.size(38.dp).testTag("conversation_send"),
                     colors = IconButtonDefaults.iconButtonColors(
                         containerColor = composerElementColor
                     ),

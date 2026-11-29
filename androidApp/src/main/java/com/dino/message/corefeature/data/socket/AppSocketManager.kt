@@ -23,6 +23,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import org.json.JSONObject
+import kotlinx.serialization.json.Json
+import com.dino.message.corefeature.data.socket.SocketRetryPolicy
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonArray
 import org.json.JSONArray
@@ -246,7 +248,7 @@ class AppSocketManager constructor(
                 message = "Direct emit rerouted to retry queue for event=$event"
             )
             return when (emitWithRetry(event = event, payload = payload, dedupeKey = dedupeKey)) {
-                EmitWithRetryResult.QUEUE_FULL -> false
+                EmitWithRetryResult.QUEUE_FULL, EmitWithRetryResult.FAILED -> false
                 EmitWithRetryResult.EMITTED,
                 EmitWithRetryResult.QUEUED,
                 EmitWithRetryResult.ALREADY_QUEUED -> true
@@ -265,7 +267,28 @@ class AppSocketManager constructor(
             category = "socket",
             message = "Non-retryable emit event=$event reason=$normalizedReason"
         )
+        val json = payload.socketJson()
+        if (json != null && SocketRetryPolicy.requiresMessagingKey(event, json)) {
+            val bound = bindPhoneMessage(event, payload) ?: return false
+            return emitImmediate(event, bound)
+        }
         return emitImmediate(event, payload)
+    }
+
+    private fun Any?.socketJson(): JsonObject? = when (this) {
+        is JsonObject -> this
+        is JSONObject -> Json.parseToJsonElement(toString()) as? JsonObject
+        else -> null
+    }
+
+    private fun bindPhoneMessage(event: String, payload: Any?): Any? {
+        val json = payload.socketJson() ?: return payload
+        if (!SocketRetryPolicy.requiresMessagingKey(event, json)) return payload
+        val key = sprefManager.getPublicKey()?.takeIf { it.isNotBlank() } ?: return null
+        if (!sprefManager.canSendEncryptedMessages()) return null
+        val bound = SocketRetryPolicy.senderMessagingKey(json)
+        if (bound != null && bound != key) return null
+        return SocketRetryPolicy.bindMessagingKey(json, key)
     }
 
     private fun emitImmediate(event: String, payload: Any? = null): Boolean {
@@ -277,19 +300,26 @@ class AppSocketManager constructor(
         return true
     }
 
-    override fun emitWithRetry(
+    override suspend fun queueWithRetry(event: String, payload: Any?, dedupeKey: String?): EmitWithRetryResult =
+        emitWithRetry(event, payload, dedupeKey)
+
+    private fun emitWithRetry(
         event: String,
         payload: Any?,
         dedupeKey: String?,
     ): EmitWithRetryResult {
-        if (emitImmediate(event, payload)) {
+        val json = payload.socketJson()
+        val outbound = if (json != null && SocketRetryPolicy.requiresMessagingKey(event, json)) {
+            bindPhoneMessage(event, payload) ?: return EmitWithRetryResult.FAILED
+        } else payload
+        if (emitImmediate(event, outbound)) {
             return EmitWithRetryResult.EMITTED
         }
 
         val enqueueResult = synchronized(lock) {
             val result = outboundRetryQueue.enqueue(
                 event = event,
-                payload = payload.toAndroidSocketPayload(),
+                payload = outbound.toAndroidSocketPayload(),
                 dedupeKey = dedupeKey,
             )
             when (result) {
@@ -360,8 +390,15 @@ class AppSocketManager constructor(
             if (!sprefManager.getUserLogIn() || currentQueueOwner() != owner ||
                 sprefManager.existingMediaSubmissionSessionId() != sessionId
             ) return false
+            val json = payload.socketJson() ?: return false
+            val encrypted = SocketRetryPolicy.requiresMessagingKey(event, json)
+            if (encrypted && (!sprefManager.canSendEncryptedMessages() || !SocketRetryPolicy.canReplayWithKey(
+                    json, sprefManager.getPublicKey(), sprefManager.allowsLegacyEncryptedQueue(),
+                ))
+            ) return false
+            val outbound = if (encrypted) SocketRetryPolicy.bindMessagingKey(json, checkNotNull(sprefManager.getPublicKey())) else json
             val scopedKey = "media-session:$sessionId:$dedupeKey"
-            when (val result = outboundRetryQueue.enqueue(event, payload, scopedKey)) {
+            when (val result = outboundRetryQueue.enqueue(event, outbound.toAndroidSocketPayload(), scopedKey)) {
                 is SocketOutboundRetryQueue.EnqueueResult.Queued -> {
                     val item = result.item
                     when (persistQueueItem(item, owner)) {
@@ -447,7 +484,20 @@ class AppSocketManager constructor(
                 continue
             }
 
-            if (!belongsToCurrentMediaSession(readyItem.dedupeKey)) {
+            val payload = readyItem.payload.socketJson()
+            val isEncrypted = payload != null && SocketRetryPolicy.requiresMessagingKey(readyItem.event, payload)
+            if (isEncrypted && !sprefManager.canSendEncryptedMessages()) {
+                synchronized(lock) {
+                    if (outboundRetryQueue.peekReady()?.queueId == readyItem.queueId) {
+                        outboundRetryQueue.defer(readyItem.queueId, 1_000)
+                    }
+                }
+                continue
+            }
+            val staleKey = isEncrypted && !SocketRetryPolicy.canReplayWithKey(
+                checkNotNull(payload), sprefManager.getPublicKey(), sprefManager.allowsLegacyEncryptedQueue(),
+            )
+            if (staleKey || !belongsToCurrentMediaSession(readyItem.dedupeKey)) {
                 synchronized(lock) {
                     outboundRetryQueue.markSuccess(readyItem.queueId)
                     syncOutboundQueueCountLocked()
@@ -473,7 +523,13 @@ class AppSocketManager constructor(
                 val stillQueued = outboundRetryQueue.peekReady()?.queueId == readyItem.queueId
                 stillQueued && belongsToCurrentMediaSession(readyItem.dedupeKey) &&
                     authToken == requestedSocketToken() &&
-                    emitImmediate(readyItem.event, readyItem.payload)
+                    if (isEncrypted) {
+                        val json = checkNotNull(payload)
+                        val key = sprefManager.getPublicKey()
+                        sprefManager.canSendEncryptedMessages() &&
+                            SocketRetryPolicy.canReplayWithKey(json, key, sprefManager.allowsLegacyEncryptedQueue()) &&
+                            emitImmediate(readyItem.event, SocketRetryPolicy.bindMessagingKey(json, checkNotNull(key)))
+                    } else emitImmediate(readyItem.event, readyItem.payload)
             }
             if (emitted) {
                 var removedItem: SocketOutboundRetryQueue.QueueItem? = null

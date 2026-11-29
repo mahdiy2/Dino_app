@@ -39,6 +39,7 @@ internal class ConversationSender(
                 val attachment = file?.let { upload(clientId) { chats.uploadAttachment(it) } }
                 gateway.send("send_message", buildJsonObject {
                     put("to", route.chatId)
+                    if (ownPublicKey.isNotBlank()) put("sender_public_key", ownPublicKey)
                     put("type", if (attachment == null) "text" else if (body.isBlank()) attachment.type else "mixed")
                     if (attachment != null) put("attachment", attachment.toSocketPayload())
                     put("client_message_id", clientId)
@@ -70,6 +71,7 @@ internal class ConversationSender(
                     put("client_message_id", clientId)
                     put("message", encrypted?.encryptedMessage ?: body)
                     if (encrypted != null) {
+                        if (ownPublicKey.isNotBlank()) put("sender_public_key", ownPublicKey)
                         put("recipient_key_records", buildJsonArray {
                             for ((username, key) in encrypted.encryptedKeys) {
                                 add(buildJsonObject {

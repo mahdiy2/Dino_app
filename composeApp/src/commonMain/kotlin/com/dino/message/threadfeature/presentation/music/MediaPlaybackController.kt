@@ -19,4 +19,4 @@ interface MediaPlaybackController {
     fun setRepeatEnabled(enabled: Boolean)
 }
 
-internal val LocalMediaPlaybackController = staticCompositionLocalOf<MediaPlaybackController?> { null }
+val LocalMediaPlaybackController = staticCompositionLocalOf<MediaPlaybackController?> { null }

@@ -20,16 +20,22 @@ internal fun createHttpImageRenderer(
     loadLocalImage: suspend (String) -> ByteArray? = { null },
     video: @Composable (String, Modifier, Boolean, (Boolean) -> Unit, () -> Unit, () -> Unit) -> Unit =
         { _, _, _, _, _, onPlaybackError -> LaunchedEffect(Unit) { onPlaybackError() } },
+    loadVideoThumbnail: (suspend (String, Long, Int?) -> ByteArray?)? = null,
     decode: (ByteArray) -> ImageBitmap,
 ): PlatformMediaRenderer = PlatformMediaRenderer(
-    image = { source, contentDescription, modifier, contentScale, _, onState ->
-        var bitmap by remember(source) { mutableStateOf<ImageBitmap?>(null) }
-        LaunchedEffect(source) {
+    image = { source, contentDescription, modifier, contentScale, options, onState ->
+        var bitmap by remember(source, options) { mutableStateOf<ImageBitmap?>(null) }
+        LaunchedEffect(source, options) {
             onState(PlatformImageLoadState.Loading)
             try {
-                val bytes = loadLocalImage(source) ?: http.get(source).let { response ->
-                    check(response.status.isSuccess())
-                    response.body<ByteArray>()
+                val frameTime = options.videoFrameMillis
+                val bytes = if (frameTime != null && loadVideoThumbnail != null) {
+                    checkNotNull(loadVideoThumbnail(source, frameTime, options.sizePx))
+                } else {
+                    loadLocalImage(source) ?: http.get(source).let { response ->
+                        check(response.status.isSuccess())
+                        response.body<ByteArray>()
+                    }
                 }
                 bitmap = decode(bytes)
                 onState(PlatformImageLoadState.Success)

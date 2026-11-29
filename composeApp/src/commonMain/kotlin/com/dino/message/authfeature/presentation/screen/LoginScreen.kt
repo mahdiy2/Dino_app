@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.dino.message.authfeature.presentation.viewmodel.LoginScreenViewModel
+import com.dino.message.corefeature.presentation.navigation.UsePhoneForMessagingDialog
 import com.dino.message.corefeature.domain.model.AppLanguage
 import com.dino.message.corefeature.presentation.viewmodel.rememberStateHolder
 
@@ -18,7 +19,7 @@ fun LoginScreen() {
         password = viewModel.password.value,
         usernameIsError = viewModel.usernameTextFieldIsError.value,
         passwordIsError = viewModel.passwordTextFieldIsError.value,
-        loginErrorMessage = loginErrorMessage,
+        loginErrorMessage = loginErrorMessage.takeUnless { viewModel.needsKeySwitch },
         loginLoading = viewModel.loginLoadingState.value,
         currentLanguage = currentLanguage,
         onUsernameChange = viewModel::usernameOnValueChange,
@@ -27,4 +28,13 @@ fun LoginScreen() {
         onCreateAccountClick = viewModel::navigateToRegisterScreen,
         onToggleLanguage = viewModel::toggleLanguage,
     )
+    if (viewModel.needsKeySwitch) {
+        UsePhoneForMessagingDialog(
+            busy = viewModel.loginLoadingState.value,
+            error = loginErrorMessage,
+            needsPassword = false,
+            onDismiss = viewModel::continueWithoutSwitch,
+            onConfirm = { viewModel.useThisPhone() },
+        )
+    }
 }

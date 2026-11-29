@@ -40,11 +40,12 @@ class AuthRepositoryImpl(
         pass: String
     ) = authAPIService.login(userName, pass)
 
-    override suspend fun getKeyStatus() = authAPIService.getKeyStatus()
+    override suspend fun getKeyStatus(accessToken: String?) = authAPIService.getKeyStatus(accessToken)
 
     override suspend fun rotatePublicKey(
-        publicKey: String
-    ) = authAPIService.rotatePublicKey(publicKey)
+        publicKey: String,
+        accessToken: String?,
+    ) = authAPIService.rotatePublicKey(publicKey, accessToken)
 
     override suspend fun updateDeviceId(deviceId: String) =
         authAPIService.updateDeviceId(deviceId)

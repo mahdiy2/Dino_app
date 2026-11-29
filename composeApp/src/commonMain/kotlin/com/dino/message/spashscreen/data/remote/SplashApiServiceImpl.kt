@@ -15,6 +15,7 @@ import io.ktor.http.contentType
 class SplashApiServiceImpl constructor(
     private val httpClient: HttpClient,
     private val httpAPIUtil: HttpAPIUtil,
+    private val platform: String = "android",
 ) : SplashApiService {
 
     override suspend fun checkAppVersion(version: String): Resource<VersionCheckDecision> {
@@ -24,7 +25,7 @@ class SplashApiServiceImpl constructor(
                     contentType(ContentType.Application.Json)
                     setBody(
                         CheckAppVersionRequest(
-                            platform = "android",
+                            platform = platform,
                             version = version,
                         )
                     )

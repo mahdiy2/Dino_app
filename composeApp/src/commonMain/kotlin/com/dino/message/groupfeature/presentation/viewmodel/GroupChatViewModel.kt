@@ -9,8 +9,6 @@ import com.dino.message.threadfeature.domain.model.CreatePostMedia
 import com.dino.message.chatfeature.domain.model.MessageDeliveryStatus
 import com.dino.message.chatfeature.domain.util.encodeMessageReactions
 import com.dino.message.corefeature.domain.upload.ReadableMediaFile
-import com.dino.message.corefeature.domain.upload.PlatformMediaReference
-import com.dino.message.corefeature.domain.upload.PlatformMediaResolver
 import com.dino.message.corefeature.domain.config.AppConfig
 import com.dino.message.corefeature.domain.crypto.MessageCrypto
 import com.dino.message.corefeature.domain.crypto.RsaPublicKey
@@ -87,7 +85,6 @@ class GroupChatViewModel constructor(
     private val appNotificationController: AppNotificationController,
     private val stringResolver: StringResolver,
     private val appConfig: AppConfig,
-    private val mediaResolver: PlatformMediaResolver,
     private val appClock: AppClock,
     private val appLogger: AppLogger,
     private val activeGroupState: ActiveGroupState,
@@ -105,7 +102,7 @@ class GroupChatViewModel constructor(
         private const val HISTORY_PAGE_SIZE = 50
         private const val LOCAL_DB_PAGE_SIZE = 100
         private val HISTORY_STALE_AFTER = 2.minutes
-        private const val GROUP_DECRYPTION_FALLBACK = "Could not decrypt this message"
+        private const val GROUP_DECRYPTION_FALLBACK = "This message can’t be opened on this device."
     }
 
     private data class GroupKeySession(
@@ -727,7 +724,7 @@ class GroupChatViewModel constructor(
                 hasLoggedMissingEncryptedGroupKey = true
             }
             _decryptionError.value =
-                "Unable to decrypt some group messages. Your private key may not match your account key."
+                GROUP_DECRYPTION_FALLBACK
             return GROUP_DECRYPTION_FALLBACK
         }
 
@@ -738,7 +735,7 @@ class GroupChatViewModel constructor(
                     hasLoggedMissingPrivateKey = true
                 }
                 _decryptionError.value =
-                    "Unable to decrypt some group messages. Your private key is missing on this device."
+                    GROUP_DECRYPTION_FALLBACK
                 return GROUP_DECRYPTION_FALLBACK
             }
             messageCrypto.decryptMessage(
@@ -753,7 +750,7 @@ class GroupChatViewModel constructor(
                 lastGroupDecryptFailureSignature = signature
             }
             _decryptionError.value =
-                "Unable to decrypt some group messages. Your private key may not match your account key."
+                GROUP_DECRYPTION_FALLBACK
             GROUP_DECRYPTION_FALLBACK
         }
     }
@@ -942,6 +939,7 @@ class GroupChatViewModel constructor(
         }
 
         appSocketManager.registerListener(socketOwner, "new_group_message") { args ->
+            if (!isPublicRoom && !spref.canSendEncryptedMessages()) return@registerListener
             viewModelScope.launch {
                 try {
                     val payload = parseSocketPayload(args) ?: return@launch
@@ -1219,6 +1217,7 @@ class GroupChatViewModel constructor(
     }
 
     fun sendTextMessage(text: String) {
+        if (!isPublicRoom && !spref.canSendEncryptedMessages()) return
         val trimmed = text.trim()
         if (trimmed.isBlank()) return
 
@@ -1246,6 +1245,7 @@ class GroupChatViewModel constructor(
                 buildJsonObject {
                     put("group_id", groupId)
                     put("message", encryptedMessage)
+                    spref.getPublicKey()?.takeIf { it.isNotBlank() }?.let { put("sender_public_key", it) }
                     put("group_key_ref", keySession.keyRef)
                     put("type", "text")
                     put("client_message_id", clientMessageId)
@@ -1299,20 +1299,22 @@ class GroupChatViewModel constructor(
         }
     }
 
-    fun sendAttachment(media: PlatformMediaReference, mediaType: String) {
-        viewModelScope.launch { uploadAttachment({ mediaResolver.readableMediaFile(media) }, mediaType) }
+    fun sendAttachment(media: ReadableMediaFile, mediaType: String) {
+        viewModelScope.launch { uploadAttachment({ media }, mediaType) }
     }
 
     private suspend fun uploadAttachment(resolveFile: () -> ReadableMediaFile, mediaType: String) {
+        if (!isPublicRoom && !spref.canSendEncryptedMessages()) return
         val uploadFile = resolveFile()
         try {
             stopTypingNow()
             val clientMessageId = Uuid.random().toString()
             val replyTo = _replyingTo.value
             val prepared = prepareGroupAttachmentMessage(mediaType, replyTo) ?: return
+            val stagedMessage = JsonObject(prepared + ("client_message_id" to JsonPrimitive(clientMessageId)))
             var queued = false
             mediaOutbox.submit(
-                command = MediaSubmissionCommand.GroupAttachment(groupId, prepared.toString()),
+                command = MediaSubmissionCommand.GroupAttachment(groupId, stagedMessage.toString()),
                 media = listOf(CreatePostMedia(uploadFile)),
                 serializer = MessageAttachment.serializer(),
                 operationId = clientMessageId,
@@ -1363,6 +1365,7 @@ class GroupChatViewModel constructor(
             } else {
                 val (keySession, encryptedMessage) = encryption
                 put("message", encryptedMessage)
+                spref.getPublicKey()?.takeIf { it.isNotBlank() }?.let { put("sender_public_key", it) }
                 put("group_key_ref", keySession.keyRef)
                 put("recipient_key_records", buildRecipientKeyRecordsJson(keySession.encryptedKeys))
                 preview?.let {
@@ -1372,12 +1375,12 @@ class GroupChatViewModel constructor(
         }
     }
 
-    private fun emitGroupMessageWithRetry(
+    private suspend fun emitGroupMessageWithRetry(
         payload: JsonObject,
         clientMessageId: String,
     ) {
         when (
-            appSocketManager.emitWithRetry(
+            appSocketManager.queueWithRetry(
                 event = "send_group_message",
                 payload = payload,
                 dedupeKey = "group:$groupId:$clientMessageId",
@@ -1386,10 +1389,15 @@ class GroupChatViewModel constructor(
             RealtimeSocketGateway.EmitWithRetryResult.EMITTED -> Unit
             RealtimeSocketGateway.EmitWithRetryResult.QUEUED,
             RealtimeSocketGateway.EmitWithRetryResult.ALREADY_QUEUED -> {
-                _socketError.value = "Disconnected. Message queued and will retry automatically."
+                if (!appSocketManager.isConnected()) {
+                    _socketError.value = "Disconnected. Message queued and will retry automatically."
+                }
             }
             RealtimeSocketGateway.EmitWithRetryResult.QUEUE_FULL -> {
                 _socketError.value = "Send queue is full. Please retry in a moment."
+            }
+            RealtimeSocketGateway.EmitWithRetryResult.FAILED -> {
+                _socketError.value = "Could not queue the message. Please retry."
             }
         }
     }

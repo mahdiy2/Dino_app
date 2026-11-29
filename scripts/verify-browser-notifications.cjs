@@ -93,3 +93,102 @@ test("focuses an existing destination and checks the session again on click", as
     await browser.click(data);
     assert.deepEqual(browser.opened, [browser.scope]);
 });
+
+function launcher({ permission = "granted", configAccount = "alice", providerHangs = false } = {}) {
+    const requests = [];
+    const order = [];
+    const key = Uint8Array.of(4, 8, 15);
+    let registered = false;
+    let local = null;
+    let subscriptions = 0;
+
+    const Notification = {
+        permission,
+        requestPermission: async () => {
+            order.push("permission");
+            return permission;
+        },
+    };
+    const window = { Notification, PushManager: {} };
+    runInNewContext(source, {
+        document: {}, window, Notification, AbortSignal, atob,
+        setTimeout: providerHangs ? callback => setTimeout(callback, 0) : setTimeout,
+        clearTimeout,
+        addEventListener() {},
+        navigator: {
+            serviceWorker: {
+                register: async () => ({
+                    pushManager: {
+                        getSubscription: async () => local,
+                        subscribe: async ({ userVisibleOnly, applicationServerKey }) => {
+                            assert.equal(userVisibleOnly, true);
+                            assert.deepEqual(Array.from(applicationServerKey), Array.from(key));
+                            subscriptions += 1;
+                            if (providerHangs) return new Promise(() => {});
+                            local = {
+                                endpoint: "https://fcm.googleapis.com/wp/fixture",
+                                options: { applicationServerKey: key.buffer },
+                                toJSON() { return { endpoint: this.endpoint, keys: { auth: "fixture" } }; },
+                            };
+                            return local;
+                        },
+                    },
+                }),
+            },
+            locks: {
+                request: async (tag, action) => tag === "secmessage-web-push" ? action() : false,
+            },
+        },
+        fetch: async (url, options) => {
+            assert.equal(url, "/api/notifications/web-push");
+            assert.equal(options.credentials, "same-origin");
+            assert.equal(options.headers["X-Dino-Expected-Account"], "alice");
+            requests.push(options);
+            order.push(options.method);
+            if (options.method === "PUT") registered = true;
+            if (options.method === "DELETE") registered = false;
+            return {
+                ok: true,
+                json: async () => ({ registered, account: configAccount, publicKey: "BAgP" }),
+            };
+        },
+    });
+    return {
+        requests, order, subscriptions: () => subscriptions,
+        manage: action => window.secMessageManagePush("alice", action),
+    };
+}
+
+test("browser opt-in requests permission during the click and registers the subscription", async () => {
+    const browser = launcher();
+    assert.equal(await browser.manage("status"), "disabled");
+    assert.equal(await browser.manage("enable"), "enabled");
+    assert.deepEqual(browser.order, ["GET", "permission", "GET", "PUT"]);
+    assert.equal(browser.subscriptions(), 1);
+    assert.deepEqual(JSON.parse(browser.requests.at(-1).body), {
+        endpoint: "https://fcm.googleapis.com/wp/fixture", keys: { auth: "fixture" },
+    });
+    assert.equal(await browser.manage("status"), "enabled");
+    assert.equal(await browser.manage("disable"), "disabled");
+    assert.equal(browser.requests.at(-1).method, "DELETE");
+    assert.equal(await browser.manage("status"), "disabled");
+    assert.equal(await browser.manage("enable"), "enabled");
+    assert.equal(browser.subscriptions(), 1);
+});
+
+test("denied permission and a changed account do not register a subscription", async () => {
+    const denied = launcher({ permission: "denied" });
+    assert.equal(await denied.manage("enable"), "denied");
+    assert.deepEqual(denied.requests, []);
+    const changed = launcher({ configAccount: "bob" });
+    assert.equal(await changed.manage("enable"), "unavailable");
+    assert.deepEqual(changed.requests.map(({ method }) => method), ["GET"]);
+    assert.equal(changed.subscriptions(), 0);
+});
+
+
+test("a stalled provider exits opt-in without registering a partial subscription", async () => {
+    const browser = launcher({ providerHangs: true });
+    await assert.rejects(browser.manage("enable"), /Push provider timed out/);
+    assert.deepEqual(browser.requests.map(({ method }) => method), ["GET"]);
+});

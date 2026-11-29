@@ -2,10 +2,17 @@ package com.dino.message.preview
 
 import com.dino.message.chatfeature.data.IosAttachmentStageStorage
 import com.dino.message.corefeature.data.db.buildMessageDatabase
+import com.dino.message.corefeature.data.upload.MediaSubmissionCommand
+import com.dino.message.corefeature.data.upload.PendingFeatureMedia
+import com.dino.message.corefeature.domain.upload.MediaFileHandle
+import com.dino.message.corefeature.domain.upload.ReadableMediaFile
+import com.dino.message.threadfeature.domain.model.CreatePostMedia
 import com.dino.message.crashfeature.data.remote.dto.CrashLogUploadRequest
 import com.dino.message.corefeature.presentation.navigation.AppRoute
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.Buffer
+import kotlinx.io.readByteArray
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSUUID
@@ -50,6 +57,39 @@ class IosPlatformServicesTest {
             assertEquals(value, reopened.read("alice", "private:bob"))
             reopened.remove("alice", "private:bob", "draft-1")
             assertNull(reopened.read("alice", "private:bob"))
+        } finally {
+            NSFileManager.defaultManager.removeItemAtPath(directory, null)
+        }
+    }
+
+    @OptIn(ExperimentalForeignApi::class)
+    @Test
+    fun multipleAttachmentJobsRecoverTheirOwnBytesAndSocketIdsAfterRestart() = runTest {
+        val directory = "${NSTemporaryDirectory()}/feature-media-${NSUUID().UUIDString}"
+        val first = "12345678-1234-1234-1234-123456789001"
+        val second = "12345678-1234-1234-1234-123456789002"
+        val slot = PendingFeatureMedia.Slot.PrivateAttachment
+        val command = MediaSubmissionCommand.PrivateAttachment(
+            "bob", """{"client_message_id":"$first"}""",
+        )
+        val bytes = byteArrayOf(1, 2, 3)
+        val media = CreatePostMedia(ReadableMediaFile(
+            MediaFileHandle("fixture", "fixture.png", "image/png", bytes.size.toLong()),
+            { Buffer().apply { write(bytes) } },
+        ))
+        try {
+            val storage = PendingFeatureMedia(IosAttachmentStageStorage(directory), "alice")
+            storage.save(slot, first, command, listOf(media))
+            storage.save(slot, second, command.copy(preparedMessage = """{"client_message_id":"$second"}"""), listOf(media))
+
+            val reopened = PendingFeatureMedia(IosAttachmentStageStorage(directory), "alice")
+            assertEquals(listOf(first, second), reopened.listIds(slot))
+            val entry = checkNotNull(reopened.read(slot, first))
+            assertEquals(command, entry.submission.command)
+            assertTrue(bytes.contentEquals(reopened.files(entry).single().file.openInput.open().use { it.readByteArray() }))
+            assertTrue(PendingFeatureMedia(IosAttachmentStageStorage(directory), "bob").listIds(slot).isEmpty())
+            reopened.remove(slot, first)
+            assertEquals(listOf(second), reopened.listIds(slot))
         } finally {
             NSFileManager.defaultManager.removeItemAtPath(directory, null)
         }

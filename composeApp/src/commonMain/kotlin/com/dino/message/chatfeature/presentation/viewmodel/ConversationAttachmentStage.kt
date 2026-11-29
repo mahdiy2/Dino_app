@@ -26,6 +26,10 @@ internal interface AttachmentStageStorage {
     suspend fun remove(account: String, conversation: String, id: String)
 }
 
+internal interface ListableAttachmentStageStorage : AttachmentStageStorage {
+    suspend fun keys(account: String, prefix: String): List<String>
+}
+
 internal class EncryptedConversationAttachmentStage(
     private val storage: AttachmentStageStorage,
     private val account: String,

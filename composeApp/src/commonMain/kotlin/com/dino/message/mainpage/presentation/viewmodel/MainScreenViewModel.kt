@@ -8,7 +8,7 @@ import com.dino.message.corefeature.domain.logging.AppLogger
 import com.dino.message.corefeature.domain.network.NetworkStatusProvider
 import com.dino.message.corefeature.domain.resource.StringResolver
 import com.dino.message.corefeature.domain.socket.RealtimeSocketEvents
-import com.dino.message.corefeature.domain.socket.RealtimeSocketGateway
+import com.dino.message.corefeature.domain.socket.RealtimeSocketSubscriptions
 import com.dino.message.corefeature.domain.socket.RealtimeSocketPayloadReader
 import com.dino.message.corefeature.presentation.platform.PlatformUiEffect
 import com.dino.message.corefeature.domain.result.Resource
@@ -46,7 +46,7 @@ class MainScreenViewModel constructor(
     private val getDetailedContactsUseCase: GetDetailedContactsUseCase,
     private val listGroupsUseCase: ListGroupsUseCase,
     private val isTrackInPlaylistUseCase: IsTrackInPlaylistUseCase,
-    private val appSocketManager: RealtimeSocketGateway,
+    private val appSocketManager: RealtimeSocketSubscriptions,
     private val networkStatusProvider: NetworkStatusProvider,
     private val stringResolver: StringResolver,
     private val appLogger: AppLogger,

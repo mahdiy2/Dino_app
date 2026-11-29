@@ -20,6 +20,10 @@ class IosAppSettingsStore(
     } ?: 0L)
     private val badgeDialogDismissed = MutableStateFlow(defaults.boolForKey(AppSettingsKeys.BADGE_FEATURES_DIALOG_DISMISSED))
 
+    init {
+        if (hasLanguage.value) applyResourceLanguage(language.value)
+    }
+
     override fun getTheme(): Flow<AppTheme> = theme
     override suspend fun saveTheme(darkThemeEnabled: String) {
         defaults.setObject(darkThemeEnabled, AppSettingsKeys.DARK_THEME_SETTINGS)
@@ -31,6 +35,7 @@ class IosAppSettingsStore(
     override fun hasCompletedLanguageOnboarding(): Flow<Boolean> = onboardingDone
     override suspend fun saveLanguage(appLanguage: AppLanguage) {
         defaults.setObject(appLanguage.name, AppSettingsKeys.LANGUAGE)
+        applyResourceLanguage(appLanguage)
         language.value = appLanguage
         hasLanguage.value = true
     }
@@ -54,6 +59,11 @@ class IosAppSettingsStore(
     override suspend fun setBadgeFeaturesDialogDismissed(dismissed: Boolean) {
         defaults.setBool(dismissed, AppSettingsKeys.BADGE_FEATURES_DIALOG_DISMISSED)
         badgeDialogDismissed.value = dismissed
+    }
+
+    private fun applyResourceLanguage(language: AppLanguage) {
+        val tag = if (language == AppLanguage.Farsi) "fa-IR" else "en"
+        defaults.setObject(listOf(tag), "AppleLanguages")
     }
 
     private fun readTheme(): AppTheme = defaults.stringForKey(AppSettingsKeys.DARK_THEME_SETTINGS)

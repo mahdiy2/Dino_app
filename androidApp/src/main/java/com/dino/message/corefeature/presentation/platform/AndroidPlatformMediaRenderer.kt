@@ -16,6 +16,7 @@ fun rememberAndroidPlatformMediaRenderer(): PlatformMediaRenderer = remember {
                     enableDiskCache = options.enableDiskCache,
                     videoFrameMillis = options.videoFrameMillis,
                     crossfade = options.crossfade,
+                    sizePx = options.sizePx,
                 ),
             ),
             contentDescription = contentDescription,

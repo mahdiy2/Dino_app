@@ -1,8 +1,11 @@
 package com.dino.message.corefeature.presentation.activity
 
+import com.dino.message.BuildConfig
 import com.dino.message.corefeature.presentation.util.LocalRelativeTimeFormatter
 import com.dino.message.corefeature.presentation.util.getRelativeTimeLabel
-import com.dino.message.threadfeature.presentation.component.AndroidThreadPostMedia
+import com.dino.message.threadfeature.presentation.component.MobileThreadPostMedia
+import com.dino.message.threadfeature.presentation.component.AndroidPostGallerySaver
+import com.dino.message.threadfeature.presentation.component.LocalPostGallerySaver
 import com.dino.message.threadfeature.presentation.component.LocalThreadPostMedia
 import android.Manifest
 import android.content.Intent
@@ -12,18 +15,23 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import androidx.compose.runtime.LaunchedEffect
-import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
-import com.dino.message.chatfeature.presentation.component.AndroidChatVoiceBubble
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.dino.message.chatfeature.presentation.component.LocalMobileConversationPlatform
+import com.dino.message.chatfeature.presentation.screen.rememberAndroidConversationPlatform
+import com.dino.message.chatfeature.presentation.component.AndroidVoicePlaybackEngine
+import com.dino.message.chatfeature.presentation.component.ChatVoiceBubble
 import com.dino.message.chatfeature.presentation.component.LocalChatTextDirection
 import com.dino.message.chatfeature.presentation.component.LocalChatVoiceBubble
 import com.dino.message.chatfeature.presentation.component.LocalConversationListPlatform
@@ -43,10 +51,12 @@ import com.dino.message.corefeature.presentation.platform.rememberAndroidPlatfor
 import com.dino.message.corefeature.presentation.platform.rememberAndroidPlatformMediaRenderer
 import com.dino.message.corefeature.presentation.platform.rememberAndroidPlatformUiEffect
 import com.dino.message.corefeature.presentation.navigation.AndroidIntentDeepLinkHandler
-import com.dino.message.corefeature.presentation.navigation.AndroidRouteContent
+import com.dino.message.corefeature.data.upload.rememberAndroidUploadMediaPicker
+import com.dino.message.corefeature.presentation.navigation.MobileRouteContent
 import com.dino.message.corefeature.presentation.navigation.AppShell
 import com.dino.message.corefeature.presentation.navigation.AppRoute
 import com.dino.message.corefeature.presentation.navigation.NotificationClearTarget
+import com.dino.message.corefeature.presentation.navigation.acceptsMobileNotification
 import com.dino.message.corefeature.presentation.util.LocaleUtils
 import com.dino.message.corefeature.presentation.util.UiEventBus
 import com.dino.message.corefeature.presentation.viewmodel.KoinStateHolderFactory
@@ -54,11 +64,31 @@ import com.dino.message.corefeature.presentation.viewmodel.LocalStateHolderFacto
 import com.dino.message.corefeature.presentation.viewmodel.MainActivityViewModel
 import com.dino.message.corefeature.presentation.viewmodel.rememberStateHolder
 import com.dino.message.threadfeature.presentation.music.MusicPlaybackManager
+import com.dino.message.threadfeature.presentation.music.LocalMediaPlaybackController
+import com.dino.message.threadfeature.presentation.music.LocalPlaylistTrackSaver
+import com.dino.message.threadfeature.presentation.music.AndroidPlaylistTrackSaver
+import com.dino.message.threadfeature.presentation.component.LocalMobileVideoSurface
+import com.dino.message.threadfeature.presentation.component.AndroidStoryExporter
+import com.dino.message.threadfeature.presentation.component.LocalStoryExporter
+import com.dino.message.threadfeature.presentation.component.rememberAndroidStoryPicker
+import com.dino.message.profilefeature.presentation.screen.AndroidMediaSubmissionsDialog
+import com.dino.message.threadfeature.presentation.screen.rememberAndroidPostMediaPicker
+import com.dino.message.chatfeature.presentation.component.LocalMicrophonePermission
+import com.dino.message.chatfeature.presentation.component.LocalPlatformAudioRecorderFactory
+import com.dino.message.chatfeature.presentation.component.PlatformAudioRecorderFactory
+import com.dino.message.chatfeature.presentation.component.rememberAndroidMicrophonePermission
+import com.dino.message.corefeature.presentation.platform.PlatformVideoPlayer
+import com.dino.message.corefeature.presentation.platform.PlatformVideoResizeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import org.koin.android.ext.android.inject
+import androidx.lifecycle.lifecycleScope
+import com.dino.message.corefeature.data.socket.AppSocketManager
+import com.dino.message.corefeature.presentation.navigation.StoredAccountKeyRecovery
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -71,6 +101,9 @@ class MainActivity : ComponentActivity() {
     private val uiEventBus: UiEventBus by inject()
 
     private val sessionProvider: SessionProvider by inject()
+    private val keyRecovery: StoredAccountKeyRecovery by inject()
+    private val appSocket: AppSocketManager by inject()
+    private val audioRecorderFactory: PlatformAudioRecorderFactory by inject()
     private val pendingRoute = MutableStateFlow<AppRoute?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,6 +118,8 @@ class MainActivity : ComponentActivity() {
         }
         if (savedInstanceState == null) handleDeepLink(intent)
         connectNotificationSocket()
+        appSocket.registerListener("phone-key", "account_public_key_updated") { refreshPhoneKey() }
+        appSocket.registerListener("phone-key", "connect") { refreshPhoneKey() }
 
         requestPostNotificationsPermissionIfNeeded()
 
@@ -96,6 +131,7 @@ class MainActivity : ComponentActivity() {
                 else -> false
             }
 
+        val fixedPalette = BuildConfig.DEBUG && intent.getBooleanExtra("secmessage.qa.fixedPalette", false)
         enableEdgeToEdge()
         setContent {
             val stateHolderFactory = remember { KoinStateHolderFactory() }
@@ -110,8 +146,14 @@ class MainActivity : ComponentActivity() {
                 val platformBackHandler = rememberAndroidPlatformBackHandler()
                 val platformMediaRenderer = rememberAndroidPlatformMediaRenderer()
                 val conversationListPlatform = rememberAndroidConversationListPlatform()
+                val playlistSaver = remember { AndroidPlaylistTrackSaver(applicationContext) }
+                val conversationPlatform = rememberAndroidConversationPlatform()
+                val microphonePermission = rememberAndroidMicrophonePermission()
+                val postGallerySaver = remember { AndroidPostGallerySaver(applicationContext) }
+                val storyExporter = remember { AndroidStoryExporter(applicationContext) }
 
                 val navController = rememberNavController()
+                val messagingAccount = keyRecovery.sendingAccount.collectAsState().value
                 LaunchedEffect(navController) { routeNotificationIntents(navController) }
 
                 // Set the app's locale based on the selected language
@@ -119,21 +161,62 @@ class MainActivity : ComponentActivity() {
 
                 SecMessageTheme(
                     darkTheme = theme.value,
-                    appLanguage = appLanguage.value
+                    appLanguage = appLanguage.value,
+                    dynamicColor = !fixedPalette,
                 ) {
                     CompositionLocalProvider(
                         LocalPlatformUiEffect provides platformUiEffect,
                         LocalPlatformBackHandler provides platformBackHandler,
                         LocalPlatformMediaRenderer provides platformMediaRenderer,
+                        LocalMediaPlaybackController provides MusicPlaybackManager,
+                        LocalPlaylistTrackSaver provides playlistSaver,
+                        LocalPlatformAudioRecorderFactory provides audioRecorderFactory,
+                        LocalMicrophonePermission provides microphonePermission,
+                        LocalPostGallerySaver provides postGallerySaver,
+                        LocalStoryExporter provides storyExporter,
+                        LocalMobileVideoSurface provides { story, modifier ->
+                            PlatformVideoPlayer(
+                                url = story.source,
+                                modifier = modifier,
+                                useController = story.controls,
+                                repeat = story.repeat,
+                                resizeMode = if (story.zoom) PlatformVideoResizeMode.Zoom else PlatformVideoResizeMode.Fit,
+                                isPaused = story.paused,
+                                playWhenReady = !story.paused,
+                                pauseCompetingAudio = story.pauseCompetingAudio,
+                                transparentShutter = story.transparentShutter,
+                                onBufferingChanged = story.onBuffering,
+                                onDurationKnown = story.onDuration,
+                                onStarted = story.onStarted,
+                                onProgress = story.onProgress,
+                                onCompleted = story.onCompleted,
+                                onPlaybackError = story.onError,
+                            )
+                        },
+                        LocalMobileConversationPlatform provides conversationPlatform,
                         LocalConversationListPlatform provides conversationListPlatform,
                         LocalChatTextDirection provides { text -> rememberLayoutDirection(text) },
-                        LocalChatVoiceBubble provides { url, sent -> AndroidChatVoiceBubble(url, sent) },
+                        LocalChatVoiceBubble provides { url, sent ->
+                            val scope = rememberCoroutineScope()
+                            ChatVoiceBubble(url, sent) { AndroidVoicePlaybackEngine(scope) }
+                        },
                         LocalRelativeTimeFormatter provides ::getRelativeTimeLabel,
-                        LocalThreadPostMedia provides AndroidThreadPostMedia,
+                        LocalThreadPostMedia provides MobileThreadPostMedia,
                         LocalLayoutDirection provides appLanguage.value.toLayoutDirection()
                     ) {
                         AppShell(navController, uiEventBus, stateHolderFactory) { route ->
-                            AndroidRouteContent(navController, route)
+                            MobileRouteContent(
+                                route,
+                                encryptedMessagingReady = messagingAccount != null,
+                                mediaPicker = { rememberAndroidUploadMediaPicker() },
+                                storyPicker = { rememberAndroidStoryPicker() },
+                                mediaSubmissions = { dismiss -> AndroidMediaSubmissionsDialog(dismiss) },
+                                postPicker = { rememberAndroidPostMediaPicker() },
+                                audioPicker = { rememberAndroidUploadMediaPicker(allowUnknownAudioMime = true) },
+                                observeResume = { refresh ->
+                                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh() }
+                                },
+                            )
                         }
                     }
                 }
@@ -157,6 +240,19 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         connectNotificationSocket()
+        refreshPhoneKey()
+    }
+
+    private fun refreshPhoneKey() {
+        lifecycleScope.launch {
+            try {
+                keyRecovery.refreshMessagingKey()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A failed key check does not make the stored key obsolete.
+            }
+        }
     }
 
     override fun onStop() {
@@ -168,6 +264,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        appSocket.unregisterOwner("phone-key")
         notificationSocketController.disconnect()
         super.onDestroy()
     }
@@ -198,12 +295,7 @@ class MainActivity : ComponentActivity() {
         combine(pendingRoute, navigator.currentBackStackEntryFlow) { route, entry ->
             val destination = entry.destination
             route?.takeIf {
-                sessionProvider.hasActiveSession() &&
-                    !destination.hasRoute<AppRoute.Splash>() &&
-                    !destination.hasRoute<AppRoute.Login>() &&
-                    !destination.hasRoute<AppRoute.Register>() &&
-                    !destination.hasRoute<AppRoute.PrivateKeyAlert>() &&
-                    !destination.hasRoute<AppRoute.AppUpdate>()
+                sessionProvider.hasActiveSession() && destination.acceptsMobileNotification()
             }
         }.collect { route ->
             if (route != null && pendingRoute.compareAndSet(route, null)) {

@@ -134,6 +134,7 @@ class HttpAPIUtil constructor(
                     }
 
                     status == HttpStatusCode.NotFound -> Resource.Error(
+                        httpStatus = status.value,
                         message = (
                             extractServerErrorMessage(rawErrorBody)
                                 ?.asStringResourceContent()
@@ -142,6 +143,7 @@ class HttpAPIUtil constructor(
                     )
 
                     status == HttpStatusCode.Conflict -> Resource.Error(
+                        httpStatus = status.value,
                         message = (
                             extractServerErrorMessage(rawErrorBody)
                                 ?.asStringResourceContent()
@@ -158,6 +160,7 @@ class HttpAPIUtil constructor(
                     )
 
                     status == HttpStatusCode.Gone -> Resource.Error(
+                        httpStatus = status.value,
                         message = (
                             extractServerErrorMessage(rawErrorBody)
                                 ?.asStringResourceContent()

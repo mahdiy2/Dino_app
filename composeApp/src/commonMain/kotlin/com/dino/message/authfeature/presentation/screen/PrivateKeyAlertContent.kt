@@ -3,13 +3,10 @@ package com.dino.message.authfeature.presentation.screen
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -23,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dino.message.composeapp.generated.resources.Res
@@ -54,12 +52,13 @@ fun PrivateKeyAlertContent(
     onCopyPrivateKey: () -> Unit,
     onToggleShowFullKey: () -> Unit,
     onContinue: () -> Unit,
+    confirmationFields: @Composable () -> Unit = {},
 ) {
     LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
+            .safeDrawingPadding()
             .padding(vertical = DPMedium, horizontal = DPExtraLarge)
-            .windowInsetsPadding(WindowInsets.statusBars)
     ) {
         item {
             Text(
@@ -100,6 +99,7 @@ fun PrivateKeyAlertContent(
                 }
             } else {
                 FilledTonalButton(
+                    modifier = Modifier.testTag("signup_copy_backup"),
                     shape = MaterialTheme.shapes.extraLarge,
                     onClick = onCopyPrivateKey
                 ) {
@@ -133,6 +133,8 @@ fun PrivateKeyAlertContent(
                 }
             }
 
+            confirmationFields()
+
             if (!confirmErrorMessage.isNullOrBlank()) {
                 Spacer(Modifier.size(DPMedium))
                 Text(
@@ -145,13 +147,12 @@ fun PrivateKeyAlertContent(
 
         item {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Spacer(Modifier.size(DPExtraLarge))
                 FloatingActionButton(
+                    modifier = Modifier.testTag("signup_confirm"),
                     shape = CircleShape,
                     containerColor = if (isSystemInDarkTheme())
                         if (hasCopied && !privateKey.isNullOrEmpty()) MaterialTheme.colorScheme.primaryContainer

@@ -7,14 +7,15 @@ import androidx.security.crypto.MasterKey
 import com.dino.message.corefeature.data.util.Constants.SEC_MESSAGE_SHARED_PREFERENCES_NAME
 
 class AndroidEncryptedSecureKeyValueStore(
-    context: Context
+    context: Context,
+    preferencesName: String = SEC_MESSAGE_SHARED_PREFERENCES_NAME,
 ) : SecureKeyValueStore {
     private val masterKey: MasterKey =
         MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
 
     private val sharedPreferences: SharedPreferences = EncryptedSharedPreferences.create(
         context,
-        SEC_MESSAGE_SHARED_PREFERENCES_NAME,
+        preferencesName,
         masterKey,
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
@@ -22,6 +23,12 @@ class AndroidEncryptedSecureKeyValueStore(
 
     override fun putString(key: String, value: String) {
         sharedPreferences.edit().putString(key, value).apply()
+    }
+
+    override fun putStringsDurably(values: Map<String, String>) {
+        val editor = sharedPreferences.edit()
+        values.forEach { (key, value) -> editor.putString(key, value) }
+        check(editor.commit()) { "Could not save the messaging key." }
     }
 
     override fun getString(key: String, defaultValue: String?): String? =

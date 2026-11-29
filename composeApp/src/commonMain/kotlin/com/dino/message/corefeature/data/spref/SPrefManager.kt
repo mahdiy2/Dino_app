@@ -70,6 +70,17 @@ class SPrefManager constructor(
         return secureStore.getString(REFRESH_TOKEN_KEY, "") ?: ""
     }
 
+    private val encryptedMessagingEnabled = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    override fun setEncryptedMessagingEnabled(enabled: Boolean) {
+        encryptedMessagingEnabled.value = enabled
+    }
+
+    override fun allowsLegacyEncryptedQueue(): Boolean =
+        !secureStore.getBoolean("phone_key_replaced:${getUsername().orEmpty()}", false)
+
+    override fun canSendEncryptedMessages(): Boolean = encryptedMessagingEnabled.value && getUserLogIn()
+
     override fun savePrivateKey(privateKey: String) {
         secureStore.putString(PRIVATE_KEY, privateKey)
     }
@@ -82,12 +93,19 @@ class SPrefManager constructor(
         secureStore.putString(PUBLIC_KEY, publicKey)
     }
 
+    override fun saveKeyPair(privateKey: String, publicKey: String) {
+        secureStore.putStringsDurably(mapOf(PRIVATE_KEY to privateKey, PUBLIC_KEY to publicKey))
+    }
+
     override fun getPublicKey(): String? {
         return secureStore.getString(PUBLIC_KEY, null)
     }
 
     override fun setUserLogIn(isLogIn: Boolean){
-        if (!isLogIn) invalidateMediaSubmissionSession()
+        if (!isLogIn) {
+            setEncryptedMessagingEnabled(false)
+            invalidateMediaSubmissionSession()
+        }
         secureStore.putBoolean(USER_LOG_IN, isLogIn)
     }
 
@@ -101,6 +119,16 @@ class SPrefManager constructor(
     }
     override fun getUsername(): String?{
         return secureStore.getString(USER_NAME, null)
+    }
+
+    override fun stageRegistration(username: String, privateKey: String, publicKey: String, nonce: String) {
+        secureStore.putStringsDurably(mapOf(
+            PENDING_REGISTRATION_USERNAME to username,
+            PENDING_PRIVATE_KEY to privateKey,
+            PENDING_PUBLIC_KEY to publicKey,
+            PENDING_REGISTRATION_NONCE to nonce,
+            PENDING_REGISTRATION_ID to "",
+        ))
     }
 
     override fun savePendingPrivateKey(privateKey: String) {
@@ -120,11 +148,11 @@ class SPrefManager constructor(
     }
 
     override fun savePendingRegistrationId(registrationId: String) {
-        secureStore.putString(PENDING_REGISTRATION_ID, registrationId)
+        secureStore.putStringsDurably(mapOf(PENDING_REGISTRATION_ID to registrationId))
     }
 
     override fun getPendingRegistrationId(): String? {
-        return secureStore.getString(PENDING_REGISTRATION_ID, null)
+        return secureStore.getString(PENDING_REGISTRATION_ID, null)?.takeIf { it.isNotBlank() }
     }
 
     override fun savePendingRegistrationUsername(username: String) {
@@ -160,11 +188,8 @@ class SPrefManager constructor(
     override fun finalizePendingRegistration() {
         val pendingPrivateKey = getPendingPrivateKey()
         val pendingPublicKey = getPendingPublicKey()
-        if (!pendingPrivateKey.isNullOrBlank()) {
-            savePrivateKey(pendingPrivateKey)
-        }
-        if (!pendingPublicKey.isNullOrBlank()) {
-            savePublicKey(pendingPublicKey)
+        if (!pendingPrivateKey.isNullOrBlank() && !pendingPublicKey.isNullOrBlank()) {
+            saveKeyPair(pendingPrivateKey, pendingPublicKey)
         }
         clearPendingRegistration()
     }
@@ -193,6 +218,7 @@ class SPrefManager constructor(
     }
 
     override fun clearAuthSession() {
+        setEncryptedMessagingEnabled(false)
         invalidateMediaSubmissionSession()
         secureStore
             .remove(TOKEN_KEY)
@@ -206,6 +232,7 @@ class SPrefManager constructor(
     }
 
     override fun clearAll() {
+        setEncryptedMessagingEnabled(false)
         invalidateMediaSubmissionSession()
         secureStore.clear()
     }

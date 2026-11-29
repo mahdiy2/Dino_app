@@ -177,6 +177,15 @@ fun RegisterContent(
 
                     extraFields()
 
+                    if (!registerErrorMessage.isNullOrBlank()) {
+                        Spacer(Modifier.size(DPMedium))
+                        Text(
+                            text = registerErrorMessage,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+
                     AnimatedVisibility(
                         modifier = Modifier.align(Alignment.CenterHorizontally),
                         visible = trimmedUsername.length >= minUsernameLength &&
@@ -204,21 +213,13 @@ fun RegisterContent(
                                 }
                             }
 
-                            if (!registerErrorMessage.isNullOrBlank()) {
-                                Spacer(Modifier.size(DPMedium))
-                                Text(
-                                    text = registerErrorMessage,
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
                         }
                     }
 
                     Spacer(Modifier.size(DPTopAppBar))
                 }
 
-                TextButton(onClick = onAlreadyHaveAccountClick) {
+                TextButton(onClick = onAlreadyHaveAccountClick, modifier = Modifier.testTag("signup_login")) {
                     Text(stringResource(Res.string.already_have_account))
                 }
             }
