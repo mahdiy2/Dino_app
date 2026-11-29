@@ -9,7 +9,7 @@ platform shell supplying its own system integrations.
 | Android | `:androidApp` launches the full app. Feed state, post details, search, accounts, and activity use shared code. Android supplies its existing story, playback, and messaging integrations. |
 | Linux desktop | The desktop launcher uses the shared sign-in, feed, search, account, and activity routes. Task 3 was verified on Debian 13 ARM64. |
 | Chrome / Wasm | The Compose browser launcher opens the shared feed, search, account, and activity routes with a same-origin server session. |
-| iOS | Kotlin/Native targets and platform adapters exist. A full app shell and macOS verification are pending. |
+| iOS | The SecMessage Xcode host launches the shared app. Simulator checks passed. Signed-iPhone release verification is pending. |
 | macOS and Windows desktop | Runtime verification is deferred. Linux results apply to Linux. |
 
 The desktop and Chrome launchers support sign-in, session restoration, and
@@ -283,12 +283,13 @@ Verification (macOS host, disposable local backend):
 
 - [x] Complete Android notification tap routing across cold and warm starts,
   API 33+ permission denial and grant, and crash queue and restart checks.
-- [ ] Define the OS-level notification, background work, and crash-reporting
-  requirements for Linux, Chrome, and iOS. Implement and verify the required
-  platform adapters.
-- [ ] Run end-to-end checks against a local backend on Android, native Linux,
-  and Chrome. Verify signup and sign-in, feed and search, account operations,
-  private and group messages, media, and logout through each normal launcher.
+- [ ] Verify the iOS APNs, background retry, and crash-reporting adapters.
+  Confirm device enrollment, permission handling, notification routing, and
+  crash queue recovery with a signed iPhone.
+- [x] Run end-to-end checks against a local backend on Android and iOS.
+  Verify signup and sign-in, session restoration, feed and search, account
+  operations, private and group messages, media, and logout through each
+  normal launcher.
 
 Task 6 verification on macOS ARM64 with JDK 17, Gradle 8.11.1, and a
 disposable Flask, Redis, and SQLite backend. Client implementation and
@@ -333,35 +334,150 @@ Android completion are in `b505ee7`.
   adds the browser-session subscription API and revokes subscriptions at
   logout or session replacement. All 14 browser-session tests passed.
   Chrome opt-in and end-to-end delivery through the push provider remain open.
-- Native Linux runtime checks remain deferred. Linux desktop notifications
-  and iOS APNs and background scheduling remain open.
-  The checked-in iOS target hits the Room 2.8.4 ABI mismatch with Kotlin
-  2.1.20. A temporary checkout compiled the simulator target and shared
-  launcher entry point using Kotlin 2.2.21 and Core Foundation Keychain
-  interop. The Xcode app build and cross-target regression checks stopped
-  when the Mac ran out of build space. Full launcher verification still
-  needs the Linux run and the remaining Android and Chrome scenarios.
+- The mobile toolchain uses Kotlin 2.2.21 and Core Foundation Keychain
+  interop for Room 2.8.4. The checked-in SecMessage scheme built the iOS
+  simulator app with Xcode 27.2. The Android debug and test APKs rebuilt and
+  the Android unit suite and shared boundaries passed. Backend APNs tests
+  verified authenticated account binding, revocation, signed HTTP/2 alert
+  requests, and cleanup on HTTP 410. The paired physical iPhone was
+  unavailable during the mobile pass.
+- The Android API 37 emulator exercised the normal launcher against the local
+  backend. A new account registered, signed in, and reached the feed. The
+  fixture account found the iOS fixture account through search, restored its
+  session after a process restart, and opened its profile and settings. Both a
+  private and a group message reached the Sent state. Logout persisted across
+  relaunch. All 53 Android unit tests and 16 Android instrumentation tests
+  passed, including media and storage checks.
+- On the iPhone 17 Pro simulator (iOS 26.5, Xcode 27.2), all 83 Kotlin/Native
+  tests passed, including iOS notification destination parsing, staged-media
+  recovery, and crash queue retry with a stable event ID. Both shared
+  architecture checks and both backend APNs tests passed. Xcode launcher tests
+  verified signup with key-backup confirmation, sign-in, feed, search, profile
+  settings, session restoration, and logout. The iOS launcher imported the
+  fixture account's key backup, sent a private and a group message, and
+  displayed both in conversation history. The backend persisted both messages.
+  The iOS launcher also recorded and published an audio post, then played it
+  from the author's profile. The backend stored the recording as `audio/mp4`,
+  and the Android launcher played the same clip from the author's profile.
+  An iPhone 17 simulator granted notification permission and displayed a
+  `simctl push` alert for the signed-in fixture account. Opening it from
+  Notification Center brought the app forward to the expected group ID.
+  Task 7 covers opening the Members screen after the notification tap.
+  The arm64 iPhone build compiled with the iPhoneOS 27.2 SDK. Xcode could
+  reach the simulator, but the paired iPhone was unavailable and the host
+  had no installed development provisioning profile. The device pass needs
+  a profile with sandbox push enabled for `com.sec.message.ios`, a backend
+  URL reachable from the iPhone, and sandbox APNs provider configuration.
+  The local launcher fixture listens on loopback and has no APNs provider
+  configuration.
 
-### 7. Deferred platform bring-up
+### 7. iOS bring-up and mobile regression verification
 
-- [ ] Resolve the Kotlin/Native and Room ABI mismatch. Add an iOS host that
-  starts the shared app and wires iOS storage, networking, and platform
-  services. Verify startup, Keychain, Room, crypto, realtime, and media on
-  macOS using an iOS simulator and a device where required.
-- [ ] Run the desktop build and end-to-end checks on macOS and Windows.
-  Track these results independently of Linux acceptance.
+- [x] Resolve the Kotlin/Native and Room ABI mismatch and build the iOS host
+  with shared storage, networking, and platform services.
+- [x] Verify startup, Keychain, Room, crypto, realtime, and media on the iOS
+  simulator. Exercise notification routing through the group Members screen.
+- [x] Build the unsigned arm64 iPhone app and run the Android debug build,
+  Android unit tests, and shared architecture checks.
+
+Task 7 verification ran on macOS 27.0 ARM64 with Xcode 27.2, JDK 17, and
+Gradle 8.11.1.
+
+- `:composeApp:iosSimulatorArm64Test` passed all 83 tests on the iPhone 17 Pro
+  simulator (iOS 26.5). The tests verified Room outbox persistence across
+  reopen, legacy and current ciphertext, and authenticated events over both
+  WebSocket and polling against a local Socket.IO fixture. The AVPlayer PCM
+  smoke also passed inside the booted iPhone 17 simulator.
+  [Playback test command](kmp-media-runtime.md#verification).
+- Three SecMessage `xcodebuild test` launcher tests passed on the iPhone 17
+  Pro simulator against a disposable Flask, Redis, and SQLite backend.
+  They covered startup, signup and key backup, Keychain session restoration,
+  feed and search, private and group messages, audio recording and playback,
+  and logout across relaunch. The backend persisted the messages and the
+  audio post.
+- The simulated push launcher test passed on the iPhone 17 simulator. The
+  alert opened the expected group from Notification Center. Both fixture
+  members appeared when the test opened Members, and Back returned to the
+  conversation. Supplying the shared UI effect adapter fixed the crash on
+  that route.
+- The SecMessage scheme built an unsigned arm64 app against the iPhoneOS
+  27.2 SDK. Android `:androidApp:assembleDebug`, all 53 tests in
+  `:androidApp:testDebugUnitTest`, `checkDomainBoundaries`, and
+  `checkSharedUiBoundaries` passed.
 
 ## Completion gates
 
-- [ ] Verify the real app through the Android, Linux, and Chrome launchers.
-  Record per-target results and any remaining platform-specific gaps.
-- [ ] Verify shared compilation and required tests on every claimed target.
+- [x] Verify the real app through the Android and iOS launchers. Record
+  per-target results and any remaining platform-specific gaps.
+- [ ] Verify APNs enrollment and delivery, background retry, and crash queue
+  recovery on a signed physical iPhone as specified in Task 6.
+- [x] Verify shared compilation and required tests on every claimed target.
   Record the exact host, target, and test environment for each result.
-- [ ] Confirm compatibility with existing database migrations, secure-storage
+- [x] Confirm compatibility with existing database migrations, secure-storage
   keys, crypto payloads, route arguments, server wire shapes, and multipart
   uploads. Keep shared UI and domain boundary checks passing.
-- [ ] Associate every completed task with a scoped commit and verification
+- [x] Associate every completed task with a scoped commit and verification
   evidence.
+
+The paired iPhone was unavailable, and Xcode had no development provisioning
+profile installed. The signed-device pass needs the connected iPhone, a
+development profile with Push Notifications for `com.sec.message.ios`, and
+a backend reachable from the device with the sandbox APNs worker configured.
+[iOS device setup](../README.md#run-ios-in-xcode).
+
+### Mobile verification record
+
+The mobile snapshot in `f0b0bc9` was tested on macOS 27.0 ARM64 with JDK 17,
+Gradle 8.11.1, and Xcode 27.2. Launcher tests used a disposable Flask,
+Redis, and SQLite backend.
+
+- **Android.** `:androidApp:assembleDebug` and
+  `:androidApp:assembleDebugAndroidTest` built, and
+  `:androidApp:testDebugUnitTest` passed all 53 tests. All 17
+  instrumentation tests passed on the API 37 emulator using
+  `adb shell am instrument -w -r` and the isolated debug app
+  `com.sec.message.mobileqa`. The launcher signed in, loaded the feed,
+  found the iOS fixture account through live search, and restored its
+  session after a force-stop. Task 6 records the broader Android flows.
+- **iOS.** `:composeApp:iosSimulatorArm64Test` passed all 83 tests on
+  iPhone 17 Pro (iOS 26.5), with live Socket.IO WebSocket and polling
+  checks enabled. The AVPlayer smoke passed on iPhone 17. SecMessage
+  `xcodebuild test` passed three launcher tests on iPhone 17 Pro and the
+  simulated notification test on iPhone 17. The backend persisted the
+  private message, group message, and audio post. The SecMessage scheme
+  built unsigned arm64 with the iPhoneOS 27.2 SDK and
+  `CODE_SIGNING_ALLOWED=NO`.
+- **Compatibility.** Room opened the exported version 13 schema at
+  version 14, preserved private and group messages and both queues, and
+  supported reads and writes to the new conversation history cache.
+  Android kept its `sec_message` encrypted preference store and existing
+  keys. The iOS launcher restored its Keychain session. Crypto fixtures,
+  notification routes and arguments, request serialization, and
+  `checkDomainBoundaries` and `checkSharedUiBoundaries` passed.
+- **Backend.** On Python 3.12, 52 focused tests passed at `74a4726`.
+  Coverage included Socket.IO, APNs server behavior, multipart replay
+  through the upload endpoints, and native attachment account binding.
+
+### Task commit references
+
+The task sections above record the verification for each commit.
+
+| Task | Client commits | Backend commits |
+| --- | --- | --- |
+| 1. Shared app shell | `22e3a5c`, `559fd65` | `deab63a` |
+| 2. Authentication and sessions | `6aa8810` | `0546899` |
+| 3. Feed, search, and accounts | `e01d2f3`, `c74b292` | `30f4524` |
+| 4. Private and group messaging | `c8ac036`, `d225808`, `023051d`, `d2dd135` | `34ffb66`, `682fdd0` |
+| 5. Posts, stories, and media | `5757581` | `9320e63` |
+| 6. Verified platform behavior | `b505ee7`, `f0b0bc9` | `74a4726` |
+| 7. iOS bring-up and mobile regression | `f0b0bc9` | |
+
+## Deferred web and desktop release work
+
+Prioritize getting iOS and Android ready for release. Resume web and desktop
+release work after the mobile release checks pass. The macOS and Windows
+desktop builds and end-to-end runs each need their own verification, with
+results tracked independently of Linux.
 
 ## Completed foundations and evidence
 

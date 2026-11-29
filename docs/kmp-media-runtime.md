@@ -117,8 +117,17 @@ recording, and playback adapters have the requirements described above.
   includes `DinoMediaSmoke`. Launch test Chrome with a synthetic microphone
   and the fake permission prompt flags.
 - The iOS adapters and smoke tests were type-checked with Kotlin/Native's
-  `ios_simulator_arm64` platform libraries on Linux. iOS runtime testing was
-  outside this verification pass. On macOS, set
-  `SIMCTL_CHILD_DINO_MEDIA_SMOKE=1` for the simulator playback test. To run the
-  microphone smoke test, also set `SIMCTL_CHILD_DINO_MEDIA_MIC_SMOKE=1` and use
-  a test host with a microphone usage description and an available input.
+  `ios_simulator_arm64` platform libraries on Linux. On macOS, build the test
+  binary with `./gradlew :composeApp:linkDebugTestIosSimulatorArm64`. Run
+  playback inside a booted simulator so AVFoundation can reach its media
+  services. Set `SIMULATOR_ID` to the booted simulator's UUID.
+
+  ```sh
+  SIMCTL_CHILD_DINO_MEDIA_SMOKE=1 xcrun simctl spawn "$SIMULATOR_ID" \
+    "$PWD/composeApp/build/bin/iosSimulatorArm64/debugTest/test.kexe" \
+    '--ktest_filter=*IosMediaRuntimeSmokeTest.avPlayerPlaysLocalPcmMedia'
+  ```
+
+  The microphone smoke case uses `SIMCTL_CHILD_DINO_MEDIA_MIC_SMOKE=1` and
+  requires a test host with a microphone usage description and an available
+  input. The SecMessage launcher tests cover microphone recording.
