@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import com.dino.message.chatfeature.domain.model.MessageDeliveryStatus
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.dino.message.chatfeature.domain.model.MessageEntity
 import com.dino.message.chatfeature.domain.util.encodeMessageReactions
@@ -97,7 +98,10 @@ internal fun ConversationHistoryScreen(
         Row {
             TextButton(onClick = onBack) { Text("Back") }
             if (route is AppRoute.GroupChat) {
-                TextButton(onClick = { holder.open(AppRoute.GroupMembers(route.groupId, route.groupName)) }) {
+                TextButton(
+                    onClick = { holder.open(AppRoute.GroupMembers(route.groupId, route.groupName)) },
+                    modifier = Modifier.testTag("group_members_${route.groupId}"),
+                ) {
                     Text("Members")
                 }
             }

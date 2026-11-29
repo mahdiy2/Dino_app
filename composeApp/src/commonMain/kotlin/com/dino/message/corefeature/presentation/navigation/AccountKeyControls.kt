@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -78,7 +79,7 @@ internal fun AccountKeyControls(
                     if (key != null) passphrase = ""
                 }
             }) { Text("Unlock key") }
-            SecretField("Private-key backup", backup, { backup = it })
+            SecretField("Private-key backup", backup, { backup = it }, Modifier.testTag("private_key_backup"))
             Button(enabled = canOpen && backup.isNotBlank(), onClick = {
                 run {
                     onUnlock(keys.importBackup(passphrase, backup.trim()))
@@ -177,7 +178,7 @@ internal fun RegistrationControls(
         Text("Confirm registration")
         if (status.isNotEmpty()) Text(status)
         BackupAcknowledgment(record.privateKey, acknowledged, { acknowledged = it })
-        Button(enabled = !busy && acknowledged && password.isNotEmpty(), onClick = {
+        Button(modifier = Modifier.testTag("signup_confirm"), enabled = !busy && acknowledged && password.isNotEmpty(), onClick = {
             run {
                 when (keys.confirmRegistration(username.trim(), passphrase)) {
                     in 200..299, 404, 409 -> onSignIn(username.trim(), password)
@@ -195,8 +196,8 @@ internal fun RegistrationControls(
 }
 
 @Composable
-private fun SecretField(label: String, value: String, onChange: (String) -> Unit) {
-    OutlinedTextField(value, onChange, label = { Text(label) }, singleLine = true,
+private fun SecretField(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    OutlinedTextField(value, onChange, modifier = modifier, label = { Text(label) }, singleLine = true,
         visualTransformation = PasswordVisualTransformation())
 }
 
@@ -205,5 +206,5 @@ private fun BackupAcknowledgment(privateKey: String, checked: Boolean, onChecked
     val clipboard = LocalClipboardManager.current
     TextButton(onClick = { clipboard.setText(AnnotatedString(privateKey)) }) { Text("Copy private-key backup") }
     Text("I saved the backup somewhere safe.")
-    Checkbox(checked = checked, onCheckedChange = onChecked)
+    Checkbox(checked = checked, onCheckedChange = onChecked, modifier = Modifier.testTag("backup_acknowledge"))
 }

@@ -1,5 +1,6 @@
 package com.dino.message.chatfeature.data.db
 
+import android.content.Context
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -14,7 +15,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.json.JSONObject
 import java.time.Instant
+import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class ChatStorageRegressionTest {
@@ -118,6 +121,69 @@ class ChatStorageRegressionTest {
     fun messageTables_keepCompositeIndexesForHistoryQueries() {
         assertIndexExists(tableName = "messages", expectedIndex = "index_messages_chatId_timestamp_id")
         assertIndexExists(tableName = "group_messages", expectedIndex = "index_group_messages_groupId_timestamp_id")
+    }
+
+    @Test
+    fun upgradeFromVersion13_preservesMessagesAndQueues() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val name = "migration-${UUID.randomUUID()}.db"
+        val schema = instrumentation.context.assets
+            .open("${MessageDatabase::class.java.name}/13.json")
+            .bufferedReader().use { JSONObject(it.readText()).getJSONObject("database") }
+
+        try {
+            context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { old ->
+                val entities = schema.getJSONArray("entities")
+                for (index in 0 until entities.length()) {
+                    val entity = entities.getJSONObject(index)
+                    val table = entity.getString("tableName")
+                    old.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+                    val indices = entity.getJSONArray("indices")
+                    for (indexPosition in 0 until indices.length()) {
+                        old.execSQL(indices.getJSONObject(indexPosition).getString("createSql").replace("\${TABLE_NAME}", table))
+                    }
+                }
+                val setup = schema.getJSONArray("setupQueries")
+                for (index in 0 until setup.length()) old.execSQL(setup.getString(index))
+                old.version = schema.getInt("version")
+                old.execSQL("""
+                    INSERT INTO messages (messageId, chatId, senderOrReceiver, content, timestamp, messageType, isSeen)
+                    VALUES ('private-13', 'chat-a', 'alice', 'private payload', '2025-01-01T00:00:00Z', 'text', 0)
+                """.trimIndent())
+                old.execSQL("""
+                    INSERT INTO group_messages (messageId, groupId, sender, content, timestamp, messageType, isSeen)
+                    VALUES ('group-13', 7, 'alice', 'group payload', '2025-01-01T00:00:00Z', 'text', 0)
+                """.trimIndent())
+                old.execSQL("""
+                    INSERT INTO socket_outbound_queue (queueId, event, ownerUsername, payloadType, attempts, nextAttemptAtMs, createdAtMs)
+                    VALUES ('queued-13', 'send_message', 'alice', 'json', 2, 100, 50)
+                """.trimIndent())
+                old.execSQL("""
+                    INSERT INTO crash_logs_queue
+                    (eventId, appVersion, appVersionCode, threadName, exceptionType, stackTrace, occurredAtEpochMillis,
+                    createdAtEpochMillis, deviceModel, deviceManufacturer, osVersion, sdkInt, buildType, sendAttempts)
+                    VALUES ('crash-13', '1', 1, 'main', 'TestCrash', 'test stack', 50, 50, 'test', 'test', 'test', 37, 'debug', 1)
+                """.trimIndent())
+            }
+
+            val migrated = MessageDatabase.configure(Room.databaseBuilder(context, MessageDatabase::class.java, name))
+            try {
+                assertEquals("private payload", migrated.messageDao().getMessagesByChatId("chat-a", 1, 0).single().content)
+                assertEquals("group payload", migrated.groupMessageDao().getMessagesByGroupId(7, 1, 0).single().content)
+                val queued = migrated.socketOutboundQueueDao().getAll().single()
+                assertEquals("queued-13", queued.queueId)
+                assertEquals(2, queued.attempts)
+                assertEquals("crash-13", migrated.crashLogDao().getOldestPending(1).single().eventId)
+                val history = migrated.conversationHistoryDao()
+                history.write(ConversationHistoryCacheEntity("alice", "chat-a", "[]"))
+                assertEquals("[]", history.read("alice", "chat-a"))
+            } finally {
+                migrated.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
     }
 
     private fun assertIndexExists(tableName: String, expectedIndex: String) {

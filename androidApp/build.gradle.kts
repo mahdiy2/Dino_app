@@ -74,6 +74,7 @@ android {
         compose = true
         buildConfig = true
     }
+    sourceSets.getByName("androidTest").assets.srcDir(project(":composeApp").file("schemas"))
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

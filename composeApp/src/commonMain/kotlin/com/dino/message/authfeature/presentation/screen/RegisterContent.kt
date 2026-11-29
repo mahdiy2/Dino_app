@@ -7,10 +7,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -24,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontFamily
@@ -98,7 +102,7 @@ fun RegisterContent(
             }
 
             Column(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().imePadding(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
@@ -113,8 +117,13 @@ fun RegisterContent(
                     )
                 }
 
-                Column(modifier = Modifier.padding(horizontal = DPMedium)) {
+                Column(
+                    modifier = Modifier.weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = DPMedium)
+                ) {
                     OutlinedTextField(
+                        modifier = Modifier.testTag("signup_username"),
                         colors = authTextFieldColors(),
                         shape = MaterialTheme.shapes.extraLarge,
                         value = username,
@@ -136,6 +145,7 @@ fun RegisterContent(
                     OutlinedTextField(
                         colors = authTextFieldColors(),
                         shape = MaterialTheme.shapes.extraLarge,
+                        modifier = Modifier.testTag("signup_password"),
                         value = password,
                         visualTransformation = PasswordVisualTransformation(),
                         onValueChange = onPasswordChange,
@@ -176,6 +186,7 @@ fun RegisterContent(
                         Column {
                             Spacer(Modifier.size(DPExtraLarge))
                             FloatingActionButton(
+                                modifier = Modifier.testTag("signup_submit"),
                                 shape = CircleShape,
                                 containerColor = if (isSystemInDarkTheme())
                                     MaterialTheme.colorScheme.primaryContainer

@@ -1,0 +1,76 @@
+package com.dino.message.chatfeature.data
+
+import com.dino.message.chatfeature.presentation.viewmodel.AttachmentStageStorage
+import dev.whyoleg.cryptography.CryptographyProvider
+import dev.whyoleg.cryptography.algorithms.SHA256
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import platform.Foundation.NSData
+import platform.Foundation.NSFileManager
+import platform.Foundation.NSUUID
+import platform.Foundation.create
+import platform.posix.memcpy
+
+/** Stores encrypted chat and feature drafts in the iOS app sandbox. */
+@OptIn(ExperimentalForeignApi::class)
+internal class IosAttachmentStageStorage(private val directory: String) : AttachmentStageStorage {
+    private val manager = NSFileManager.defaultManager
+    private val lock = Mutex()
+
+    override suspend fun read(account: String, conversation: String): String? =
+        access(account, conversation, ::readFile)
+
+    override suspend fun write(account: String, conversation: String, value: String) {
+        access(account, conversation) { path ->
+            check(!manager.fileExistsAtPath(path)) { "An attachment is already staged for this conversation" }
+            val bytes = value.encodeToByteArray()
+            bytes.usePinned { pinned ->
+                val data = NSData.create(bytes = pinned.addressOf(0), length = bytes.size.toULong())
+                val temporary = "$directory/${NSUUID().UUIDString}.pending"
+                try {
+                    check(manager.createFileAtPath(temporary, data, null)) { "Unable to stage media" }
+                    check(manager.moveItemAtPath(temporary, path, null)) { "Unable to commit staged media" }
+                } finally {
+                    if (manager.fileExistsAtPath(temporary)) manager.removeItemAtPath(temporary, null)
+                }
+            }
+        }
+    }
+
+    override suspend fun remove(account: String, conversation: String, id: String) {
+        access(account, conversation) { path ->
+            val stored = readFile(path) ?: return@access
+            if (Json.parseToJsonElement(stored).jsonObject["id"]?.jsonPrimitive?.content == id) {
+                check(manager.removeItemAtPath(path, null)) { "Unable to clear staged media" }
+            }
+        }
+    }
+
+    private suspend fun <T> access(account: String, conversation: String, action: (String) -> T): T =
+        withContext(Dispatchers.Default) {
+            lock.withLock {
+                check(manager.createDirectoryAtPath(directory, true, null, null)) { "Unable to open media staging directory" }
+                val scope = "${account.length}:$account$conversation"
+                val digest = CryptographyProvider.Default.get(SHA256).hasher().hash(scope.encodeToByteArray())
+                action("$directory/${digest.toHexString()}.json")
+            }
+        }
+
+    private fun readFile(path: String): String? {
+        if (!manager.fileExistsAtPath(path)) return null
+        val data = checkNotNull(manager.contentsAtPath(path)) { "Unable to read staged media" }
+        return ByteArray(data.length.toInt()).also { bytes ->
+            if (bytes.isNotEmpty()) bytes.usePinned { pinned ->
+                memcpy(pinned.addressOf(0), data.bytes, data.length)
+            }
+        }.decodeToString()
+    }
+}

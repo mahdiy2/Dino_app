@@ -61,6 +61,49 @@ From this directory:
 ./gradlew :androidApp:installDebug
 ```
 
+## Run iOS in Xcode
+
+Open `iosApp/SecMessage.xcodeproj`, select **SecMessage**, and choose an iOS
+simulator. The scheme builds the shared Compose framework with Gradle. Use
+JDK 17 and a configured Android SDK for Gradle project setup. Debug builds
+default to `http://localhost:5000/`. Override the `APP_BASE_URL` build setting
+to use a different local backend. An iPhone needs a backend URL reachable
+from the device.
+
+For the simulator launcher tests, create a disposable `taskios` account
+with password `Disposable123!` and a searchable `taskandroid` account on
+the local test backend. Select **Product → Test** with the SecMessage scheme
+and the same backend URL.
+
+For the messaging launcher test, make the two fixture accounts contacts and
+members of a group named `Mobile QA`. When running `xcodebuild test`, set
+`TEST_RUNNER_SECMESSAGE_QA_BACKUP` to the disposable `taskios` private-key
+backup. The audio launcher test uses the simulator microphone and the local
+backend's media storage.
+
+To run `testSimulatedPushOpensGroupFromBackground`, use a simulator with
+notification permission available or already granted and set
+`TEST_RUNNER_SECMESSAGE_SIMULATED_PUSH=1` for `xcodebuild test`. When the test
+prints `SECMESSAGE_READY_FOR_SIMULATED_PUSH` followed by a title, insert that
+title into the payload below and send it using
+`xcrun simctl push <simulator-id> com.sec.message.ios <payload-file>`.
+Replace `1` with the ID of the fixture group and set
+`TEST_RUNNER_SECMESSAGE_SIMULATED_PUSH_GROUP_ID` to the same ID when it differs.
+
+```json
+{
+  "aps": { "alert": { "title": "<printed-title>", "body": "Open the fixture conversation" } },
+  "destination": { "account": "taskios", "kind": "group", "groupId": 1 }
+}
+```
+
+For APNs device testing, select an Apple development team and use a bundle
+identifier with the Push Notifications capability enabled. Configure the
+matching sandbox topic and the other `APNS_*` settings on the backend,
+mount the private provider key outside the repo, and run the existing
+async worker. iOS schedules crash-log retries opportunistically and also
+retries when the app comes to the foreground.
+
 ## Run Linux and web in Android Studio
 
 Sync Gradle, select **Run Linux Desktop** or **Run Web** from the

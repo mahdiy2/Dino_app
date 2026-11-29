@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontFamily
@@ -103,6 +104,7 @@ fun LoginContent(
 
                 Column(modifier = Modifier.padding(horizontal = DPMedium)) {
                     OutlinedTextField(
+                        modifier = Modifier.testTag("login_username"),
                         isError = usernameIsError,
                         colors = authTextFieldColors(),
                         shape = MaterialTheme.shapes.extraLarge,
@@ -115,6 +117,7 @@ fun LoginContent(
                     Spacer(Modifier.size(DPExtraLarge))
 
                     OutlinedTextField(
+                        modifier = Modifier.testTag("login_password"),
                         isError = passwordIsError,
                         colors = authTextFieldColors(),
                         shape = MaterialTheme.shapes.extraLarge,
@@ -143,6 +146,7 @@ fun LoginContent(
                         Column {
                             Spacer(Modifier.size(DPExtraLarge))
                             FloatingActionButton(
+                                modifier = Modifier.testTag("login_submit"),
                                 shape = CircleShape,
                                 containerColor = if (isSystemInDarkTheme())
                                     MaterialTheme.colorScheme.primaryContainer
@@ -165,7 +169,7 @@ fun LoginContent(
                     Spacer(Modifier.size(DPTopAppBar))
                 }
 
-                TextButton(onClick = onCreateAccountClick) {
+                TextButton(onClick = onCreateAccountClick, modifier = Modifier.testTag("login_signup")) {
                     Text(stringResource(Res.string.create_account))
                 }
             }

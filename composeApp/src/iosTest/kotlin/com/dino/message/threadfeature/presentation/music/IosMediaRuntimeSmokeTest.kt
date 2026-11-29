@@ -6,11 +6,14 @@ import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import platform.CoreFoundation.CFRunLoopRunInMode
+import platform.CoreFoundation.kCFRunLoopDefaultMode
 import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSProcessInfo
@@ -22,13 +25,15 @@ import platform.Foundation.writeToURL
 import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 class IosMediaRuntimeSmokeTest {
     @Test
-    fun avPlayerPlaysLocalPcmMedia() = runTest {
-        if (!enabled("DINO_MEDIA_SMOKE")) return@runTest
-        withContext(Dispatchers.Main) {
+    fun avPlayerPlaysLocalPcmMedia() {
+        if (!enabled("DINO_MEDIA_SMOKE")) return
+        runWithMainRunLoop {
             val fixture = NSURL.fileURLWithPath("${NSTemporaryDirectory()}/dino-${NSUUID().UUIDString}.wav")
             val data = waveFixture().usePinned { bytes ->
                 NSData.create(bytes = bytes.addressOf(0), length = 16_044uL)
@@ -61,9 +66,9 @@ class IosMediaRuntimeSmokeTest {
     }
 
     @Test
-    fun avAudioRecorderProducesReadableMedia() = runTest {
-        if (!enabled("DINO_MEDIA_MIC_SMOKE")) return@runTest
-        withContext(Dispatchers.Main) {
+    fun avAudioRecorderProducesReadableMedia() {
+        if (!enabled("DINO_MEDIA_MIC_SMOKE")) return
+        runWithMainRunLoop {
             val recorder = IosAudioRecorder()
             try {
                 assertTrue(recorder.startRecording())
@@ -79,6 +84,20 @@ class IosMediaRuntimeSmokeTest {
                 recorder.release()
             }
         }
+    }
+
+    private fun runWithMainRunLoop(test: suspend CoroutineScope.() -> Unit) {
+        // The standalone Native test runner owns the main thread that AVFoundation callbacks need.
+        val result = CoroutineScope(Dispatchers.Main).async(block = test)
+        val start = TimeSource.Monotonic.markNow()
+        while (!result.isCompleted && start.elapsedNow() < 20.seconds) {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, false)
+        }
+        if (!result.isCompleted) {
+            result.cancel()
+            error("The iOS media smoke test timed out")
+        }
+        runBlocking { result.await() }
     }
 
     private fun enabled(key: String) = NSProcessInfo.processInfo.environment[key] == "1"

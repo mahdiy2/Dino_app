@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.dino.message.corefeature.presentation.component.UserBadgeIcon
 import com.dino.message.corefeature.presentation.ui.theme.DPMedium
@@ -39,7 +40,7 @@ fun SearchUserItem(user: SearchUser, onClick: () -> Unit, modifier: Modifier = M
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(user.username, style = MaterialTheme.typography.titleSmall)
+                Text(user.username, style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("search_user_${user.username}"))
                 UserBadgeIcon(badge = user.badge, size = 16.dp)
             }
             user.name?.let {

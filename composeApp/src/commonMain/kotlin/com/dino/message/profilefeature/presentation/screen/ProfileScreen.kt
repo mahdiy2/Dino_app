@@ -79,6 +79,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -593,7 +594,7 @@ fun ProfileScreen(username: String? = null, canCreatePosts: Boolean = true, show
         if (isOwnProfile) {
             FloatingActionButton(
                 onClick = viewModel::openProfileSettingsScreen,
-                modifier = Modifier
+                modifier = Modifier.testTag("profile_settings")
                     .align(Alignment.BottomEnd)
                     .padding(16.dp)
                     .windowInsetsPadding(WindowInsets.navigationBars)

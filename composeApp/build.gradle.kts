@@ -1,6 +1,6 @@
 import java.util.Properties
-import org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsRootExtension
-import org.jetbrains.kotlin.gradle.targets.js.yarn.YarnRootExtension
+import org.jetbrains.kotlin.gradle.targets.wasm.nodejs.WasmNodeJsEnvSpec
+import org.jetbrains.kotlin.gradle.targets.wasm.yarn.WasmYarnRootEnvSpec
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -15,9 +15,12 @@ plugins {
 @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
 kotlin {
     androidTarget()
-    iosX64()
-    iosArm64()
-    iosSimulatorArm64()
+    listOf(iosX64(), iosArm64(), iosSimulatorArm64()).forEach { target ->
+        target.binaries.framework {
+            baseName = "SecMessageKit"
+            isStatic = true
+        }
+    }
 
     jvm("desktop")
 
@@ -153,13 +156,15 @@ val webTools = Properties().apply {
 }
 
 gradle.projectsEvaluated {
-    rootProject.extensions.findByType<NodeJsRootExtension>()?.apply {
-        download = false
-        nodeCommand = webTools.getProperty("web.node", "node")
-    }
-    rootProject.extensions.findByType<YarnRootExtension>()?.apply {
-        download = false
-        command = webTools.getProperty("web.yarn", "yarn")
+    listOf(project, rootProject).forEach { owner ->
+        owner.extensions.findByType<WasmNodeJsEnvSpec>()?.apply {
+            download.set(false)
+            command.set(webTools.getProperty("web.node", "node"))
+        }
+        owner.extensions.findByType<WasmYarnRootEnvSpec>()?.apply {
+            download.set(false)
+            command.set(webTools.getProperty("web.yarn", "yarn"))
+        }
     }
 }
 

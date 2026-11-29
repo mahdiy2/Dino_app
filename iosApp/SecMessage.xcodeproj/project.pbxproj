@@ -1,0 +1,151 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 56;
+    objects = {
+        A10000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITests/MobileLauncherTests.swift; sourceTree = "<group>"; };
+        A10000000000000000000011 = {isa = PBXBuildFile; fileRef = A10000000000000000000010; };
+        A10000000000000000000012 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = SecMessageUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+        A10000000000000000000013 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = A10000000000000000000014;
+            buildPhases = (A10000000000000000000015, );
+            dependencies = (A10000000000000000000016, );
+            name = SecMessageUITests;
+            productName = SecMessageUITests;
+            productReference = A10000000000000000000012;
+            productType = "com.apple.product-type.bundle.ui-testing";
+        };
+        A10000000000000000000014 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000017, A10000000000000000000018, ); defaultConfigurationName = Debug; };
+        A10000000000000000000015 = {
+            isa = PBXSourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = (A10000000000000000000011, );
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        A10000000000000000000016 = {isa = PBXTargetDependency; target = A10000000000000000000006; targetProxy = A10000000000000000000019; };
+        A10000000000000000000017 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                ALWAYS_SEARCH_USER_PATHS = NO;
+                GENERATE_INFOPLIST_FILE = YES;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+                PRODUCT_BUNDLE_IDENTIFIER = com.sec.message.ios.uitests;
+                SDKROOT = iphoneos;
+                SWIFT_VERSION = 5.0;
+                TEST_TARGET_NAME = SecMessage;
+            };
+            name = Debug;
+        };
+        A10000000000000000000018 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                ALWAYS_SEARCH_USER_PATHS = NO;
+                GENERATE_INFOPLIST_FILE = YES;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+                PRODUCT_BUNDLE_IDENTIFIER = com.sec.message.ios.uitests;
+                SDKROOT = iphoneos;
+                SWIFT_VERSION = 5.0;
+                TEST_TARGET_NAME = SecMessage;
+            };
+            name = Release;
+        };
+        A10000000000000000000019 = {
+            isa = PBXContainerItemProxy;
+            containerPortal = A10000000000000000000007;
+            proxyType = 1;
+            remoteGlobalIDString = A10000000000000000000006;
+            remoteInfo = SecMessage;
+        };
+        A10000000000000000000001 = {isa = PBXBuildFile; fileRef = A10000000000000000000002; };
+        A10000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecMessageApp.swift; sourceTree = "<group>"; };
+        A10000000000000000000003 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = SecMessage.app; sourceTree = BUILT_PRODUCTS_DIR; };
+        A10000000000000000000004 = {isa = PBXGroup; children = (A10000000000000000000002, A10000000000000000000010, A10000000000000000000005, ); sourceTree = "<group>"; };
+        A10000000000000000000005 = {isa = PBXGroup; children = (A10000000000000000000003, A10000000000000000000012, ); name = Products; sourceTree = "<group>"; };
+        A10000000000000000000006 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = A1000000000000000000000C;
+            buildPhases = (A10000000000000000000008, A10000000000000000000009, );
+            name = SecMessage;
+            productName = SecMessage;
+            productReference = A10000000000000000000003;
+            productType = "com.apple.product-type.application";
+        };
+        A10000000000000000000007 = {
+            isa = PBXProject;
+            buildConfigurationList = A1000000000000000000000D;
+            compatibilityVersion = "Xcode 14.0";
+            developmentRegion = en;
+            knownRegions = (en, Base, );
+            mainGroup = A10000000000000000000004;
+            productRefGroup = A10000000000000000000005;
+            targets = (A10000000000000000000006, A10000000000000000000013, );
+        };
+        A10000000000000000000008 = {
+            isa = PBXShellScriptBuildPhase;
+            alwaysOutOfDate = 1;
+            buildActionMask = 2147483647;
+            name = "Build Kotlin framework";
+            runOnlyForDeploymentPostprocessing = 0;
+            shellPath = /bin/sh;
+            shellScript = "set -e\nif [ \"$OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED\" = YES ]; then exit 0; fi\ncd \"$SRCROOT/..\"\n\"${GRADLE_EXECUTABLE:-./gradlew}\" :composeApp:embedAndSignAppleFrameworkForXcode\n";
+        };
+        A10000000000000000000009 = {
+            isa = PBXSourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = (A10000000000000000000001, );
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        A1000000000000000000000A = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                APP_BASE_URL = "http://localhost:5000/";
+                APS_ENVIRONMENT = development;
+                ALWAYS_SEARCH_USER_PATHS = NO;
+                CODE_SIGN_ENTITLEMENTS = SecMessage.entitlements;
+                CURRENT_PROJECT_VERSION = 1;
+                ENABLE_USER_SCRIPT_SANDBOXING = NO;
+                FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/../composeApp/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)", );
+                INFOPLIST_FILE = Info.plist;
+                IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+                MARKETING_VERSION = 1.0;
+                OTHER_LDFLAGS = ("$(inherited)", "-framework", SecMessageKit, );
+                PRODUCT_BUNDLE_IDENTIFIER = com.sec.message.ios;
+                PRODUCT_NAME = SecMessage;
+                SDKROOT = iphoneos;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            };
+            name = Debug;
+        };
+        A1000000000000000000000B = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                APS_ENVIRONMENT = production;
+                ALWAYS_SEARCH_USER_PATHS = NO;
+                CODE_SIGN_ENTITLEMENTS = SecMessage.entitlements;
+                CURRENT_PROJECT_VERSION = 1;
+                ENABLE_USER_SCRIPT_SANDBOXING = NO;
+                FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/../composeApp/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)", );
+                INFOPLIST_FILE = Info.plist;
+                IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+                MARKETING_VERSION = 1.0;
+                OTHER_LDFLAGS = ("$(inherited)", "-framework", SecMessageKit, );
+                PRODUCT_BUNDLE_IDENTIFIER = com.sec.message.ios;
+                PRODUCT_NAME = SecMessage;
+                SDKROOT = iphoneos;
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = "1,2";
+            };
+            name = Release;
+        };
+        A1000000000000000000000C = {isa = XCConfigurationList; buildConfigurations = (A1000000000000000000000A, A1000000000000000000000B, ); defaultConfigurationName = Release; };
+        A1000000000000000000000D = {isa = XCConfigurationList; buildConfigurations = (A1000000000000000000000E, A1000000000000000000000F, ); defaultConfigurationName = Release; };
+        A1000000000000000000000E = {isa = XCBuildConfiguration; buildSettings = {}; name = Debug; };
+        A1000000000000000000000F = {isa = XCBuildConfiguration; buildSettings = {}; name = Release; };
+    };
+    rootObject = A10000000000000000000007;
+}

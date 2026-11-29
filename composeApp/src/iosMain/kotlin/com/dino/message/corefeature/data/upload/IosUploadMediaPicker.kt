@@ -52,13 +52,18 @@ import platform.darwin.dispatch_get_main_queue
 import platform.posix.memcpy
 
 @OptIn(ExperimentalForeignApi::class)
-class IosUploadMediaPicker(private val presenter: UIViewController) : UploadMediaPicker {
+class IosUploadMediaPicker(private val presenter: () -> UIViewController?) : UploadMediaPicker {
     private var delegate: UIDocumentPickerDelegateProtocol? = null
 
     override fun pick(
         categories: Set<UploadMediaCategory>,
         onResult: (Result<ReadableMediaFile?>) -> Unit,
     ) {
+        val viewController = presenter()
+        if (viewController == null) {
+            onResult(Result.failure(IllegalStateException("Media picker has no active window")))
+            return
+        }
         check(delegate == null) { "A media selection is already pending" }
         val types = categories.map {
             when (it) {
@@ -91,7 +96,7 @@ class IosUploadMediaPicker(private val presenter: UIViewController) : UploadMedi
         }
         picker.delegate = delegate
         picker.allowsMultipleSelection = false
-        presenter.presentViewController(picker, animated = true, completion = null)
+        viewController.presentViewController(picker, animated = true, completion = null)
     }
 
     private fun readImportedFile(url: NSURL): ReadableMediaFile {

@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.dino.message.activitynotificationfeature.presentation.screen.ActivityNotificationScreen
 import com.dino.message.authfeature.domain.model.AccountKeyRecord
@@ -122,11 +123,11 @@ private fun SignedInFeed(username: String, features: SignedInFeatures?) {
             Text("SecMessage", style = MaterialTheme.typography.headlineMedium)
             Row {
                 TextButton(onClick = { holder.open(AppRoute.Inbox) }) { Text("Messages") }
-                TextButton(onClick = { holder.open(AppRoute.Search) }) { Text("Search") }
+                TextButton(onClick = { holder.open(AppRoute.Search) }, modifier = Modifier.testTag("feed_search")) { Text("Search") }
                 TextButton(onClick = { holder.open(AppRoute.ActivityNotification) }) {
                     Text(if (unread == 0) "Activity" else "Activity (${unread})")
                 }
-                TextButton(onClick = { holder.open(AppRoute.Profile()) }) { Text("Account") }
+                TextButton(onClick = { holder.open(AppRoute.Profile()) }, modifier = Modifier.testTag("feed_account")) { Text("Account") }
             }
             Row {
                 TextButton(onClick = { holder.open(AppRoute.ThreadWithStory()) }) { Text("Stories") }

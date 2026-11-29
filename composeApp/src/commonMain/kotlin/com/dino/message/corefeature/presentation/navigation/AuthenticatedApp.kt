@@ -1,11 +1,15 @@
 package com.dino.message.corefeature.presentation.navigation
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,8 +23,10 @@ import com.dino.message.chatfeature.presentation.viewmodel.AttachmentStageStorag
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,7 +48,9 @@ import com.dino.message.threadfeature.presentation.music.LocalMediaPlaybackContr
 import com.dino.message.threadfeature.presentation.music.MediaPlaybackEngine
 import io.ktor.client.HttpClient
 import com.dino.message.corefeature.presentation.platform.LocalPlatformMediaRenderer
+import com.dino.message.corefeature.presentation.platform.LocalPlatformUiEffect
 import com.dino.message.corefeature.presentation.platform.PlatformMediaRenderer
+import com.dino.message.corefeature.presentation.platform.PlatformUiEffect
 import com.dino.message.corefeature.presentation.util.PopBackStackLevel
 import com.dino.message.corefeature.presentation.util.UIEvent
 import com.dino.message.corefeature.presentation.util.UiEventBus
@@ -85,6 +93,23 @@ internal fun AuthenticatedApp(
                 LaunchedEffect(holder) { holder.restore() }
                 val account = holder.account
                 val clipboard = rememberUpdatedState(LocalClipboardManager.current)
+                val uriHandler = rememberUpdatedState(LocalUriHandler.current)
+                val snackbar = remember { SnackbarHostState() }
+                val uiScope = rememberCoroutineScope()
+                val uiEffect = remember {
+                    object : PlatformUiEffect {
+                        override fun showToast(message: String) {
+                            uiScope.launch { snackbar.showSnackbar(message) }
+                        }
+
+                        override fun copyPlainText(label: String, text: String) {
+                            clipboard.value.setText(AnnotatedString(text))
+                        }
+
+                        override fun openUrl(url: String): Boolean =
+                            runCatching { uriHandler.value.openUri(url) }.isSuccess
+                    }
+                }
                 val featureFactory = remember(account, session, http, settings, picker) {
                     account?.let {
                         SignedInFeatures(http, baseUrl, session, it, settings, events,
@@ -107,6 +132,7 @@ internal fun AuthenticatedApp(
                 DisposableEffect(player) { onDispose { player?.dispose() } }
                 CompositionLocalProvider(
                     LocalMediaPlaybackController provides player,
+                    LocalPlatformUiEffect provides uiEffect,
                     LocalStoryImageCodec provides storyImageCodec,
                     LocalPlatformAudioRecorderFactory provides audioRecorderFactory,
                 ) {
@@ -124,6 +150,9 @@ internal fun AuthenticatedApp(
                             SessionContent(route, holder, keys)
                         }
                     }
+                }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    SnackbarHost(snackbar, Modifier.navigationBarsPadding())
                 }
                 bindNavigation(navigator, holder.account != null)
             }
