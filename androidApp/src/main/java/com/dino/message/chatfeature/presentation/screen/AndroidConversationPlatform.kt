@@ -12,8 +12,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.dino.message.chatfeature.presentation.component.MediaAccessLevel
-import com.dino.message.chatfeature.presentation.component.MediaPermissionHandler
 import com.dino.message.chatfeature.presentation.component.MobileConversationPlatform
 import com.dino.message.corefeature.data.upload.AndroidUploadContentProvider
 import com.dino.message.corefeature.domain.upload.ReadableMediaFile
@@ -27,7 +25,6 @@ import java.time.format.DateTimeFormatter
 
 @Composable
 internal fun rememberAndroidConversationPlatform(): MobileConversationPlatform {
-    val context = LocalContext.current
     val provider = koinInject<AndroidUploadContentProvider>()
     val pending = remember { arrayOfNulls<(Result<ReadableMediaFile?>) -> Unit>(1) }
     val selected = remember { arrayOfNulls<UploadMediaCategory>(1) }
@@ -44,25 +41,13 @@ internal fun rememberAndroidConversationPlatform(): MobileConversationPlatform {
         attachmentPicker.launch(PickVisualMediaRequest(type))
     }
 
-    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-        if (MediaPermissionHandler.resolveAccessLevel(grants) != MediaAccessLevel.DENIED) {
-            openPicker()
-        } else {
-            val callback = pending[0]
-            pending[0] = null
-            selected[0] = null
-            callback?.invoke(Result.failure(IllegalStateException()))
-        }
-    }
-
-    val picker = remember(attachmentPicker, permissions, context) {
+    val picker = remember(attachmentPicker) {
         UploadMediaPicker { types, callback ->
             check(pending[0] == null) { "A conversation media selection is already pending" }
             pending[0] = callback
             selected[0] = types.single()
             try {
-                if (MediaPermissionHandler.checkAccessLevel(context) != MediaAccessLevel.DENIED) openPicker()
-                else permissions.launch(MediaPermissionHandler.getRequiredPermissions())
+                openPicker()
             } catch (error: Exception) {
                 if (callback === pending[0]) {
                     pending[0] = null

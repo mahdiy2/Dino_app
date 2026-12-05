@@ -1,13 +1,17 @@
 package com.dino.message.threadfeature.presentation.music
 
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import com.dino.message.corefeature.presentation.platform.saveAndroidMedia
 import com.dino.message.threadfeature.domain.model.PlaylistTrack
 
-internal class AndroidPlaylistTrackSaver(private val context: Context) : PlaylistTrackSaver {
+internal class AndroidPlaylistTrackSaver(
+    private val context: Context,
+    private val saveDocument: suspend (String, String) -> Uri?,
+) : PlaylistTrackSaver {
     override suspend fun save(track: PlaylistTrack): Boolean {
         val now = System.currentTimeMillis()
         val name = track.displayName?.substringBeforeLast('.')?.ifBlank { null }
@@ -20,7 +24,7 @@ internal class AndroidPlaylistTrackSaver(private val context: Context) : Playlis
         }
         return saveAndroidMedia(
             context, track.trackUrl, destination, "${name}_$now.$extension",
-            track.mimeType.ifBlank { "audio/mpeg" }, Environment.DIRECTORY_MUSIC,
+            track.mimeType.ifBlank { "audio/mpeg" }, Environment.DIRECTORY_MUSIC, saveDocument,
         )
     }
 }

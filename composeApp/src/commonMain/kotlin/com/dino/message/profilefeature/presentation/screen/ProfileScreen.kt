@@ -1,5 +1,7 @@
 package com.dino.message.profilefeature.presentation.screen
 
+import com.dino.message.reportfeature.presentation.screen.SafetyReportButton
+import com.dino.message.reportfeature.presentation.screen.SafetyTarget
 import com.dino.message.composeapp.generated.resources.Res
 import com.dino.message.composeapp.generated.resources.close
 import com.dino.message.composeapp.generated.resources.back
@@ -316,6 +318,9 @@ fun ProfileScreen(username: String? = null, canCreatePosts: Boolean = true, show
                                 }
 
                             } else {
+                                profile?.username?.let { author ->
+                                    SafetyReportButton(SafetyTarget("profile", author, author))
+                                }
                                 FilledTonalButton(
                                     onClick = viewModel::toggleFollow,
                                     enabled = !isActionLoading,

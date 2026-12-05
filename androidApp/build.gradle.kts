@@ -21,7 +21,7 @@ val BASE_URL: String =
     (project.findProperty("APP_BASE_URL") as? String)
         ?: System.getenv("APP_BASE_URL")
         ?: localProperties.getProperty("APP_BASE_URL")
-        ?: "http://10.0.2.2:5000/"
+        ?: "http://10.0.2.2:5057/"
 
 val AUTH_PASSWORD_REQUIRE_SYMBOL: Boolean =
     (project.findProperty("AUTH_PASSWORD_REQUIRE_SYMBOL") as? String)

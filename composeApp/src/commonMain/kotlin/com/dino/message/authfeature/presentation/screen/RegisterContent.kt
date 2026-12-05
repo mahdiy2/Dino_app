@@ -168,6 +168,7 @@ fun RegisterContent(
                     OutlinedTextField(
                         colors = authTextFieldColors(),
                         shape = MaterialTheme.shapes.extraLarge,
+                        modifier = Modifier.testTag("signup_referral"),
                         value = referralCode,
                         onValueChange = onReferralCodeChange,
                         placeholder = { Text(stringResource(Res.string.referral_code_optional)) },

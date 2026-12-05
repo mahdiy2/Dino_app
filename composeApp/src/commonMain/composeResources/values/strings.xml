@@ -468,4 +468,17 @@
     <string name="messaging_phone_ready">Encrypted messaging is ready on this phone.</string>
     <string name="messaging_checking_phone">Checking encrypted messaging…</string>
     <string name="messaging_history_unavailable">This message can’t be opened on this device.</string>
+    <string name="safety_report">Report</string>
+    <string name="safety_terms_title">Accept the terms of use</string>
+    <string name="safety_terms_body">Read and accept the current terms before sharing content. You can continue reading or report abuse without accepting.</string>
+    <string name="safety_terms_accept">Accept terms</string>
+    <string name="safety_later">Later</string>
+    <string name="safety_request_failed">Unable to complete the request. Please try again.</string>
+    <string name="safety_include_excerpt">Include selected message text</string>
+    <string name="safety_excerpt_notice">This sends the preview below to authorized moderators. It is removed after 30 days.</string>
+    <string name="safety_report_sent">Report sent</string>
+    <string name="safety_user_blocked">User blocked</string>
+    <string name="safety_block_confirm">Block @%1$s?</string>
+    <string name="safety_child_safety">Child safety</string>
+    <string name="safety_delete_on_web">Delete account on the web</string>
 </resources>

@@ -1,5 +1,7 @@
 package com.dino.message.corefeature.presentation.navigation
 
+import com.dino.message.reportfeature.presentation.screen.LocalSafetyControls
+import com.dino.message.reportfeature.presentation.screen.SafetyDialogs
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -228,6 +230,7 @@ internal fun AuthenticatedApp(
                 DisposableEffect(player) { onDispose { player?.dispose() } }
                 if (player != null) playbackControls(player)
                 CompositionLocalProvider(
+                    LocalSafetyControls provides featureFactory?.safetyControls,
                     LocalConversationListPlatform provides conversationListPlatform(),
                     LocalMediaPlaybackController provides player,
                     LocalPlatformUiEffect provides uiEffect,
@@ -298,6 +301,7 @@ internal fun AuthenticatedApp(
                             }
                         }
                     }
+                    featureFactory?.safetyControls?.let { SafetyDialogs(it, account, language == AppLanguage.Farsi) }
                 }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                     SnackbarHost(snackbar, Modifier.navigationBarsPadding())

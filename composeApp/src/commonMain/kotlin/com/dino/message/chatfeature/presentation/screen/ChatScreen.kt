@@ -1,5 +1,8 @@
 package com.dino.message.chatfeature.presentation.screen
 
+import com.dino.message.reportfeature.presentation.screen.LocalSafetyControls
+import com.dino.message.reportfeature.presentation.screen.SafetyTarget
+import com.dino.message.composeapp.generated.resources.safety_report
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -627,6 +630,21 @@ fun ChatScreen(
                                 }
                             )
 
+                            val safety = LocalSafetyControls.current
+                            val reportId = message.messageId
+                            if (!isMine && reportId != null && reportId.isNotBlank() && safety?.canReport(chatId) == true) {
+                                MessageMenuRow(
+                                    icon = AppIcons.WarningAmber,
+                                    title = stringResource(Res.string.safety_report),
+                                    onClick = {
+                                        safety.report(SafetyTarget(
+                                            "private_message", reportId, chatId,
+                                            message.content.takeIf { message.messageType == "text" },
+                                        ))
+                                        dismissPopup()
+                                    },
+                                )
+                            }
                             MessageMenuRow(
                                 icon = AppIcons.Delete,
                                 title = stringResource(Res.string.delete),

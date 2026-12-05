@@ -5,7 +5,7 @@
 # sdk.dir=/path/to/Android/Sdk
 
 # Backend base URL for this app build
-APP_BASE_URL=http://10.0.2.2:5000/
+APP_BASE_URL=http://10.0.2.2:5057/
 
 # Password rule toggle used by auth screens
 AUTH_PASSWORD_REQUIRE_SYMBOL=false

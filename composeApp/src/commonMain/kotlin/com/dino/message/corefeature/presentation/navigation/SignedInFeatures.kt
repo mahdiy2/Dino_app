@@ -1,5 +1,7 @@
 package com.dino.message.corefeature.presentation.navigation
 
+import com.dino.message.reportfeature.data.remote.SafetyApi
+import com.dino.message.reportfeature.presentation.screen.SafetyControls
 import com.dino.message.authfeature.domain.model.AccountKeyRecord
 import com.dino.message.chatfeature.data.notification.ActiveChatTracker
 import com.dino.message.chatfeature.data.notification.ActiveGroupTracker
@@ -189,6 +191,7 @@ internal class SignedInFeatures(
         renewFeatureSession = { previous ->
             session.renewFeatureAccessToken(previous).also { if (it.isBlank()) expireSession() }
         })
+    val safetyControls = SafetyControls(SafetyApi(http, auth, api) { username }, baseUrl)
     private val codec = KmpBase64Codec()
     private val threadApi = ThreadApiServiceImpl(
         http, auth, api, NoOpNetworkIssueReporter, strings,

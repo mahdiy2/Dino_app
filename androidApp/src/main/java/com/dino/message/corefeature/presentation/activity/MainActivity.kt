@@ -1,5 +1,13 @@
 package com.dino.message.corefeature.presentation.activity
 
+import androidx.compose.runtime.getValue
+import androidx.navigation.compose.currentBackStackEntryAsState
+import com.dino.message.corefeature.domain.config.AppConfig
+import com.dino.message.reportfeature.data.remote.SafetyApi
+import com.dino.message.reportfeature.presentation.screen.LocalSafetyControls
+import com.dino.message.reportfeature.presentation.screen.SafetyControls
+import com.dino.message.reportfeature.presentation.screen.SafetyDialogs
+import com.dino.message.corefeature.presentation.platform.rememberAndroidSaveDocument
 import com.dino.message.BuildConfig
 import com.dino.message.corefeature.presentation.util.LocalRelativeTimeFormatter
 import com.dino.message.corefeature.presentation.util.getRelativeTimeLabel
@@ -100,6 +108,8 @@ class MainActivity : ComponentActivity() {
 
     private val uiEventBus: UiEventBus by inject()
 
+    private val safetyApi: SafetyApi by inject()
+    private val appConfig: AppConfig by inject()
     private val sessionProvider: SessionProvider by inject()
     private val keyRecovery: StoredAccountKeyRecovery by inject()
     private val appSocket: AppSocketManager by inject()
@@ -146,13 +156,17 @@ class MainActivity : ComponentActivity() {
                 val platformBackHandler = rememberAndroidPlatformBackHandler()
                 val platformMediaRenderer = rememberAndroidPlatformMediaRenderer()
                 val conversationListPlatform = rememberAndroidConversationListPlatform()
-                val playlistSaver = remember { AndroidPlaylistTrackSaver(applicationContext) }
+                val saveDocument = rememberAndroidSaveDocument()
+                val playlistSaver = remember(saveDocument) { AndroidPlaylistTrackSaver(applicationContext, saveDocument) }
                 val conversationPlatform = rememberAndroidConversationPlatform()
                 val microphonePermission = rememberAndroidMicrophonePermission()
-                val postGallerySaver = remember { AndroidPostGallerySaver(applicationContext) }
+                val postGallerySaver = remember(saveDocument) { AndroidPostGallerySaver(applicationContext, saveDocument) }
                 val storyExporter = remember { AndroidStoryExporter(applicationContext) }
 
                 val navController = rememberNavController()
+                val backStackEntry by navController.currentBackStackEntryAsState()
+                val safety = remember { SafetyControls(safetyApi, appConfig.baseUrl) }
+                val signedInAccount = backStackEntry?.let { safetyApi.username }
                 val messagingAccount = keyRecovery.sendingAccount.collectAsState().value
                 LaunchedEffect(navController) { routeNotificationIntents(navController) }
 
@@ -165,6 +179,7 @@ class MainActivity : ComponentActivity() {
                     dynamicColor = !fixedPalette,
                 ) {
                     CompositionLocalProvider(
+                        LocalSafetyControls provides safety,
                         LocalPlatformUiEffect provides platformUiEffect,
                         LocalPlatformBackHandler provides platformBackHandler,
                         LocalPlatformMediaRenderer provides platformMediaRenderer,
@@ -218,6 +233,7 @@ class MainActivity : ComponentActivity() {
                                 },
                             )
                         }
+                        SafetyDialogs(safety, signedInAccount, appLanguage.value == AppLanguage.Farsi)
                     }
                 }
             }

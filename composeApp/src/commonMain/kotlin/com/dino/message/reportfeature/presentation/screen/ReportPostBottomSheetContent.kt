@@ -1,5 +1,6 @@
 package com.dino.message.reportfeature.presentation.screen
 
+import com.dino.message.composeapp.generated.resources.safety_child_safety
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
@@ -329,8 +330,9 @@ fun ReportPostBottomSheetContent(
 }
 
 @Composable
-private fun reportTypeLabel(type: String): String {
+internal fun reportTypeLabel(type: String): String {
     return when (type) {
+        "child_safety" -> stringResource(Res.string.safety_child_safety)
         "scam" -> stringResource(Res.string.report_type_scam)
         "unethical_content" -> stringResource(Res.string.report_type_unethical_content)
         "violence" -> stringResource(Res.string.report_type_violence)

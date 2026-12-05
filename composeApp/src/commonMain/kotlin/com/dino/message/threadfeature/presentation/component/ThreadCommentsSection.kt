@@ -1,5 +1,7 @@
 package com.dino.message.threadfeature.presentation.component
 
+import com.dino.message.reportfeature.presentation.screen.SafetyReportButton
+import com.dino.message.reportfeature.presentation.screen.SafetyTarget
 import com.dino.message.composeapp.generated.resources.empty_comments
 import com.dino.message.composeapp.generated.resources.ic_dislike_filled
 import com.dino.message.composeapp.generated.resources.ic_like_filled
@@ -535,6 +537,7 @@ private fun CommentItem(
                             }
                         )
                     }
+                    SafetyReportButton(SafetyTarget("comment", comment.id.toString(), comment.author.username))
                     if (viewModel.canDeleteComment(comment)) {
                         TextButton(
                             onClick = { viewModel.deleteOwnComment(comment.id) },

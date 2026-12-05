@@ -1,5 +1,8 @@
 package com.dino.message.groupfeature.presentation.screen
 
+import com.dino.message.reportfeature.presentation.screen.LocalSafetyControls
+import com.dino.message.reportfeature.presentation.screen.SafetyTarget
+import com.dino.message.composeapp.generated.resources.safety_report
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -451,6 +454,21 @@ fun GroupChatScreen(
                                     dismissPopup()
                                 }
                             )
+                            val safety = LocalSafetyControls.current
+                            val reportId = message.messageId
+                            if (!isMine && reportId.isNotBlank() && safety?.canReport(message.sender) == true) {
+                                GroupMessageMenuRow(
+                                    icon = AppIcons.WarningAmber,
+                                    title = stringResource(Res.string.safety_report),
+                                    onClick = {
+                                        safety.report(SafetyTarget(
+                                            "group_message", reportId, message.sender,
+                                            message.content.takeIf { message.messageType == "text" },
+                                        ))
+                                        dismissPopup()
+                                    },
+                                )
+                            }
                             GroupMessageMenuRow(
                                 icon = AppIcons.Delete,
                                 title = stringResource(Res.string.delete),

@@ -1,5 +1,6 @@
 package com.dino.message.di
 
+import com.dino.message.reportfeature.data.remote.SafetyApi
 import androidx.room.Room
 import com.dino.message.corefeature.presentation.navigation.StoredAccountKeyRecovery
 import com.dino.message.corefeature.data.upload.AndroidMediaOutbox
@@ -212,6 +213,7 @@ val coreModule = module {
             appConfig = get(),
         )
     }
+    single { SafetyApi(get(), get(), get()) }
     single { createSettingsDataStore(context = androidContext()) }
     single { DataStoreUtil(dataStore = get()) }
     single<AppSettingsStore> { get<DataStoreUtil>() }

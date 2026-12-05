@@ -1,5 +1,9 @@
 package com.dino.message.profilefeature.presentation.screen
 
+import com.dino.message.reportfeature.presentation.screen.LocalSafetyControls
+import com.dino.message.corefeature.presentation.platform.LocalPlatformUiEffect
+import com.dino.message.composeapp.generated.resources.safety_child_safety
+import com.dino.message.composeapp.generated.resources.safety_delete_on_web
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -42,6 +46,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -123,6 +128,9 @@ fun ProfileSettingsScreen(
     val deleteAccountError by viewModel.deleteAccountError.collectAsState()
     val logoutLoading by viewModel.logoutLoading.collectAsState()
     val currentLanguage by viewModel.currentLanguage.collectAsState(initial = AppLanguage.Farsi)
+    val safety = LocalSafetyControls.current
+    val platformUi = LocalPlatformUiEffect.current
+    val farsi = currentLanguage == AppLanguage.Farsi
     var showTermsDialog by rememberSaveable { mutableStateOf(false) }
     var showPrivacyDialog by rememberSaveable { mutableStateOf(false) }
     var showMediaSubmissions by rememberSaveable { mutableStateOf(false) }
@@ -301,7 +309,7 @@ fun ProfileSettingsScreen(
                         SettingsActionCard(
                             title = stringResource(Res.string.terms_and_conditions),
                             subtitle = stringResource(Res.string.terms_and_conditions_description),
-                            onClick = { showTermsDialog = true },
+                            onClick = { if (safety != null) safety.reviewTerms() else showTermsDialog = true },
                             icon = { tint ->
                                 Icon(
                                     imageVector = AppIcons.Forum,
@@ -318,7 +326,10 @@ fun ProfileSettingsScreen(
                         SettingsActionCard(
                             title = stringResource(Res.string.privacy_policy),
                             subtitle = stringResource(Res.string.privacy_policy_description),
-                            onClick = { showPrivacyDialog = true },
+                            onClick = {
+                                if (safety != null) platformUi.openUrl(safety.policyUrl("privacy", farsi))
+                                else showPrivacyDialog = true
+                            },
                             icon = { tint ->
                                 Icon(
                                     imageVector = AppIcons.Settings,
@@ -327,6 +338,19 @@ fun ProfileSettingsScreen(
                                 )
                             },
                         )
+                    }
+                }
+
+                if (safety != null) {
+                    item("public_safety_pages") {
+                        Column {
+                            TextButton(onClick = { platformUi.openUrl(safety.policyUrl("delete-account", farsi)) }) {
+                                Text(stringResource(Res.string.safety_delete_on_web))
+                            }
+                            TextButton(onClick = { platformUi.openUrl(safety.policyUrl("child-safety", farsi)) }) {
+                                Text(stringResource(Res.string.safety_child_safety))
+                            }
+                        }
                     }
                 }
 

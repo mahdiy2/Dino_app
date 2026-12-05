@@ -5,12 +5,14 @@ import com.dino.message.authfeature.data.remote.dto.RegisterStartRequest
 import com.dino.message.authfeature.data.remote.dto.RegisterStartResponse
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.expectSuccess
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.request.bearerAuth
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
@@ -55,13 +57,32 @@ internal data class RotateShellKey(
     @SerialName("public_key") val publicKey: String,
 )
 
+internal class RegistrationStartRejected(val reason: String?) : IllegalStateException(reason)
+
+@Serializable
+private data class RegistrationErrorResponse(val error: String)
+
 internal class ShellRegistrationApi(private val http: HttpClient) {
     suspend fun start(request: RegisterStartRequest): String {
         val response = http.post("api/auth/register/start") {
+            expectSuccess = false
             contentType(ContentType.Application.Json)
             setBody(request)
         }
-        check(response.status.isSuccess()) { "Could not start registration." }
+        if (!response.status.isSuccess()) {
+            val reason = if (response.status.value in 400..499) {
+                try {
+                    response.body<RegistrationErrorResponse>().error.trim().takeIf { it.isNotEmpty() }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            } else {
+                null
+            }
+            throw RegistrationStartRejected(reason)
+        }
         return response.body<RegisterStartResponse>().registration_id.also { check(it.isNotBlank()) }
     }
 

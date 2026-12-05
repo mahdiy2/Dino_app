@@ -444,4 +444,17 @@
     <string name="messaging_phone_ready">پیام‌رسانی رمزگذاری‌شده در این گوشی آماده است.</string>
     <string name="messaging_checking_phone">در حال بررسی پیام‌رسانی رمزگذاری‌شده…</string>
     <string name="messaging_history_unavailable">این پیام در این دستگاه باز نمی‌شود.</string>
+    <string name="safety_report">گزارش</string>
+    <string name="safety_terms_title">پذیرش شرایط استفاده</string>
+    <string name="safety_terms_body">پیش از انتشار محتوا شرایط استفاده را بخوانید و بپذیرید. بدون پذیرش همچنان می‌توانید محتوا را بخوانید یا تخلف را گزارش کنید.</string>
+    <string name="safety_terms_accept">پذیرش شرایط</string>
+    <string name="safety_later">بعداً</string>
+    <string name="safety_request_failed">درخواست انجام نشد. دوباره تلاش کنید.</string>
+    <string name="safety_include_excerpt">افزودن متن پیام انتخاب‌شده</string>
+    <string name="safety_excerpt_notice">متن زیر برای مدیران مجاز ارسال می‌شود و پس از ۳۰ روز حذف خواهد شد.</string>
+    <string name="safety_report_sent">گزارش ارسال شد</string>
+    <string name="safety_user_blocked">کاربر مسدود شد</string>
+    <string name="safety_block_confirm">@%1$s مسدود شود؟</string>
+    <string name="safety_child_safety">ایمنی کودک</string>
+    <string name="safety_delete_on_web">حذف حساب از طریق وب</string>
 </resources>

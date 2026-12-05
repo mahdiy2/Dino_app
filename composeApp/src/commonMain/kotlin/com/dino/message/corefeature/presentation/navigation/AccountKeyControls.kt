@@ -41,6 +41,8 @@ import com.dino.message.composeapp.generated.resources.Res
 import com.dino.message.composeapp.generated.resources.password
 import com.dino.message.composeapp.generated.resources.confirm
 import com.dino.message.composeapp.generated.resources.dismiss
+import com.dino.message.composeapp.generated.resources.error_password_require_letter
+import com.dino.message.composeapp.generated.resources.error_password_require_number
 import com.dino.message.composeapp.generated.resources.import_key_backup
 import com.dino.message.composeapp.generated.resources.paste_key_backup
 import com.dino.message.composeapp.generated.resources.private_key_backup_label
@@ -359,14 +361,19 @@ internal fun RegistrationControls(
     var status by remember(initialError) { mutableStateOf(initialError.orEmpty()) }
     var referralCode by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val passwordNeedsLetter = stringResource(Res.string.error_password_require_letter)
+    val passwordNeedsNumber = stringResource(Res.string.error_password_require_number)
     fun run(action: suspend () -> Unit) {
         if (busy) return
+        status = ""
         busy = true
         scope.launch {
             try {
                 action()
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (rejected: RegistrationStartRejected) {
+                status = rejected.reason ?: "The server could not start registration. Try again."
             } catch (_: Exception) {
                 status = "Registration could not be completed. Verify the details and retry."
             } finally {
@@ -385,15 +392,27 @@ internal fun RegistrationControls(
             registerLoading = busy || registrationInProgress,
             currentLanguage = if (mobileAppearance) currentLanguage else AppLanguage.English,
             isUsernameFormatValid = { it.matches(Regex("[A-Za-z0-9._-]+")) },
-            onUsernameChange = { username = it },
-            onPasswordChange = { password = it },
-            onReferralCodeChange = { referralCode = it },
+            onUsernameChange = {
+                username = it
+                status = ""
+            },
+            onPasswordChange = {
+                password = it
+                status = ""
+            },
+            onReferralCodeChange = {
+                referralCode = it
+                status = ""
+            },
             onRegisterClick = {
-                if (registrationInProgress) return@RegisterContent
-                if (keys.needsPassphrase && passphrase.length < 12) {
-                    status = "Use a vault passphrase of at least 12 characters."
-                } else {
-                    run {
+                if (busy || registrationInProgress) return@RegisterContent
+                when {
+                    password.none { it in 'A'..'Z' || it in 'a'..'z' } -> status = passwordNeedsLetter
+                    password.none { it.isDigit() } -> status = passwordNeedsNumber
+                    keys.needsPassphrase && passphrase.length < 12 -> {
+                        status = "Use a vault passphrase of at least 12 characters."
+                    }
+                    else -> run {
                         val account = username.trim()
                         val record = keys.beginRegistration(account, password, passphrase, referralCode.trim().ifBlank { null })
                         if (onRegistrationStarted == null) {

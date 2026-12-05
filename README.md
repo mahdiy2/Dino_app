@@ -43,7 +43,7 @@ cp local.properties.example local.properties
 2. Set your values in `local.properties`:
 
 ```properties
-APP_BASE_URL=http://10.0.2.2:5000/
+APP_BASE_URL=http://10.0.2.2:5057/
 AUTH_PASSWORD_REQUIRE_SYMBOL=false
 ```
 
@@ -51,7 +51,7 @@ The build resolves values in this order:
 1. Gradle property (`-PAPP_BASE_URL=...`)
 2. Environment variable (`APP_BASE_URL`)
 3. `local.properties`
-4. Fallback default (`http://10.0.2.2:5000/`)
+4. Fallback default (`http://10.0.2.2:5057/`)
 
 ## Build and Run
 From this directory:
@@ -66,9 +66,8 @@ From this directory:
 Open `iosApp/SecMessage.xcodeproj`, select **SecMessage**, and choose an iOS
 simulator. The scheme builds the shared Compose framework with Gradle. Use
 JDK 17 and a configured Android SDK for Gradle project setup. Debug builds
-default to `http://localhost:5057/`. If you start the backend with its default
-`python run.py` port, set the Xcode `APP_BASE_URL` build setting to
-`http://localhost:5000/`. A physical iPhone needs a backend URL reachable
+default to `http://localhost:5057/` for the backend started with `python run.py`.
+For a physical iPhone, set `APP_BASE_URL` in Xcode to a backend URL reachable
 from the device.
 
 For the simulator launcher tests, create a disposable `taskios` account

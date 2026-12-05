@@ -1,5 +1,7 @@
 package com.dino.message.threadfeature.presentation.component
 
+import com.dino.message.reportfeature.presentation.screen.SafetyReportButton
+import com.dino.message.reportfeature.presentation.screen.SafetyTarget
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -401,6 +403,9 @@ fun StoryViewerOverlay(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.weight(1f))
+                if (!isOwnerViewing) {
+                    SafetyReportButton(SafetyTarget("story", current.story_id.toString(), bundle.owner.username))
+                }
                 IconButton(onClick = onDismiss) {
                     Icon(
                         imageVector = AppIcons.Close,

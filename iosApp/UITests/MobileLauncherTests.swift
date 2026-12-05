@@ -126,6 +126,23 @@ final class MobileLauncherTests: XCTestCase {
         signOut(app)
     }
 
+    func testSignupShowsPasswordAndReferralErrors() {
+        let app = XCUIApplication()
+        app.launch()
+        _ = openNewRegistration(app, replaceUsername: true)
+
+        submitRegistration(app, password: "LettersOnly")
+        let passwordError = app.staticTexts["Password must include at least one number."]
+        XCTAssertTrue(passwordError.waitForExistence(timeout: 10))
+
+        let referral = element(app, "signup_referral")
+        enter("BAD!", in: referral, app: app)
+        XCTAssertFalse(passwordError.exists)
+        submitRegistration(app, password: "7")
+        let referralError = app.staticTexts["Referral code must contain 6 to 16 English letters or numbers"]
+        XCTAssertTrue(referralError.waitForExistence(timeout: 10))
+    }
+
     func testRegistrationReusesDraftAfterLostStartResponse() throws {
         guard let fixture = ProcessInfo.processInfo.environment["SECMESSAGE_QA_AUTH_FAULT_URL"] else {
             throw XCTSkip("Enable the disposable registration connection faults")
@@ -231,9 +248,9 @@ final class MobileLauncherTests: XCTestCase {
         return username
     }
 
-    private func submitRegistration(_ app: XCUIApplication) {
+    private func submitRegistration(_ app: XCUIApplication, password enteredPassword: String? = nil) {
         let form = element(app, "signup_password")
-        enter(password, in: form, app: app)
+        enter(enteredPassword ?? password, in: form, app: app)
         let submit = element(app, "signup_submit")
         XCTAssertTrue(submit.waitForExistence(timeout: 10))
         for _ in 0..<3 where !submit.isHittable {
