@@ -238,7 +238,14 @@ internal fun AuthenticatedApp(
                     LocalStoryImageCodec provides storyImageCodec,
                     LocalPlatformAudioRecorderFactory provides audioRecorderFactory,
                 ) {
-                    AppShell(navigator, events, featureFactory ?: factory) { route ->
+                    AppShell(
+                        navigator, events, featureFactory ?: factory,
+                        overlay = {
+                            featureFactory?.safetyControls?.let {
+                                SafetyDialogs(it, account, language == AppLanguage.Farsi)
+                            }
+                        },
+                    ) { route ->
                         val accountSettings: @Composable () -> Unit = {
                             if (account != null) {
                                 Text("Signed in as @$account")
@@ -302,7 +309,6 @@ internal fun AuthenticatedApp(
                             }
                         }
                     }
-                    featureFactory?.safetyControls?.let { SafetyDialogs(it, account, language == AppLanguage.Farsi) }
                 }
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                     SnackbarHost(snackbar, Modifier.navigationBarsPadding())

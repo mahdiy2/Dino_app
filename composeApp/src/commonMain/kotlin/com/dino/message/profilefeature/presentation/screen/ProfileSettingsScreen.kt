@@ -116,8 +116,10 @@ import com.dino.message.corefeature.presentation.navigation.LocalSettingsBackHis
 import com.dino.message.threadfeature.presentation.component.PostContainer
 import kotlinx.coroutines.delay
 import com.dino.message.corefeature.presentation.icons.AppIcons
-import com.dino.message.corefeature.presentation.ui.dino.DinoButton
-import com.dino.message.corefeature.presentation.ui.dino.DinoDialog
+import com.dino.message.corefeature.presentation.ui.dino.DinoAlertAction
+import com.dino.message.corefeature.presentation.ui.dino.DinoAlertRole
+import com.dino.message.corefeature.presentation.ui.dino.DinoSettingsAlert
+import com.dino.message.corefeature.presentation.ui.dino.DinoSettingsSheet
 import com.dino.message.corefeature.presentation.ui.dino.DinoStatus
 import com.dino.message.corefeature.presentation.ui.dino.DinoText
 import com.dino.message.corefeature.presentation.ui.dino.LocalDinoSettings
@@ -168,18 +170,19 @@ fun ProfileSettingsScreen(
         )
     }
 
-    if (showDeleteAccountDialog && mobileDesign) {
-        DinoDialog(
+    if (mobileDesign) {
+        DinoSettingsAlert(
             title = stringResource(Res.string.delete_account_title),
             onDismiss = viewModel::dismissDeleteAccountDialog,
+            visible = showDeleteAccountDialog,
             busy = deleteAccountLoading,
-            actions = {
-                DinoButton(stringResource(Res.string.cancel), viewModel::dismissDeleteAccountDialog, enabled = !deleteAccountLoading)
-                DinoButton(
+            actions = listOf(
+                DinoAlertAction(stringResource(Res.string.cancel), viewModel::dismissDeleteAccountDialog, DinoAlertRole.Cancel),
+                DinoAlertAction(
                     stringResource(Res.string.delete_account), viewModel::confirmDeleteAccount,
-                    filled = true, destructive = true, busy = deleteAccountLoading,
-                )
-            },
+                    DinoAlertRole.Destructive, busy = deleteAccountLoading,
+                ),
+            ),
         ) {
             DinoText(stringResource(Res.string.delete_account_body))
             deleteAccountError?.let { DinoStatus(it, error = true) }
@@ -802,17 +805,17 @@ private fun LegalTextDialogFa(
     content: String,
     onDismissRequest: () -> Unit
 ) {
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        if (LocalDinoSettings.current != null) {
-            DinoDialog(
-                title = title,
-                onDismiss = onDismissRequest,
-                actions = { DinoButton(stringResource(Res.string.close), onDismissRequest) },
-            ) {
-                DinoText(content)
+    if (LocalDinoSettings.current != null) {
+        DinoSettingsSheet(title, stringResource(Res.string.close), onDismissRequest) { padding ->
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding)) {
+                    DinoText(content)
+                }
             }
-            return@CompositionLocalProvider
         }
+        return
+    }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         AlertDialog(
             onDismissRequest = onDismissRequest,
             title = { Text(text = title) },

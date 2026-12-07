@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -16,6 +17,7 @@ import com.dino.message.composeapp.generated.resources.*
 import com.dino.message.corefeature.presentation.icons.AppIcons
 import com.dino.message.corefeature.presentation.platform.SharedPlatformImage
 import com.dino.message.corefeature.presentation.ui.dino.*
+import com.dino.message.corefeature.presentation.navigation.LocalSettingsBackHistory
 import com.dino.message.profilefeature.domain.model.AboutUs
 import com.dino.message.profilefeature.domain.model.AboutUsLink
 import com.dino.message.profilefeature.domain.model.AboutUsTeamMember
@@ -32,22 +34,27 @@ internal fun MobileAbout(
     onLink: (AboutUsLink) -> Unit,
     onProfile: (String) -> Unit,
 ) {
-    DinoToolbarScreen(
-        stringResource(Res.string.about_us), onBack,
-        onRefresh = onRefresh,
-    ) { toolbarInset ->
+    val title = stringResource(Res.string.about_us)
+    val list = rememberLazyListState()
+    DinoSettingsPage(
+        title, list, onBack, LocalSettingsBackHistory.current, onRefresh,
+    ) { toolbarInset, headerScroll ->
         Box(Modifier.fillMaxSize()) {
             DinoPullToRefresh(refreshing = about != null && isLoading, onRefresh = onRefresh, indicatorInset = toolbarInset) {
                 LazyColumn(
+                    state = list,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = toolbarInset + 8.dp, bottom = 16.dp),
                 ) {
+                    item("settings-title") { DinoCollapsingLargeTitle(title, headerScroll, "settings_large_title") }
                     item("description") {
-                        DinoText(
-                            about?.description?.takeIf { it.isNotBlank() }
-                                ?: stringResource(Res.string.about_us_description),
-                            Modifier.padding(bottom = 24.dp),
-                        )
+                        DinoGroup(modifier = Modifier.padding(vertical = 12.dp)) {
+                            DinoText(
+                                about?.description?.takeIf { it.isNotBlank() }
+                                    ?: stringResource(Res.string.about_us_description),
+                                Modifier.padding(16.dp),
+                            )
+                        }
                     }
                     if (error != null) item("error") {
                         Box(Modifier.padding(bottom = 16.dp)) {
@@ -60,7 +67,11 @@ internal fun MobileAbout(
                     } else {
                         item("links_title") { DinoSectionTitle(stringResource(Res.string.about_us_links)) }
                         if (about.links.isEmpty()) item("links_empty") {
-                            DinoStatus(stringResource(Res.string.about_us_links_empty))
+                            DinoGroup {
+                                Box(Modifier.padding(16.dp)) {
+                                    DinoStatus(stringResource(Res.string.about_us_links_empty))
+                                }
+                            }
                         }
                         itemsIndexed(about.links, key = { index, link -> "link:${link.type}:${link.title}:$index" }) { index, link ->
                             DinoGroupedItem(index == 0, index == about.links.lastIndex) {
@@ -85,7 +96,11 @@ internal fun MobileAbout(
                             }
                         }
                         if (about.teamMembers.isEmpty()) item("team_empty") {
-                            DinoStatus(stringResource(Res.string.about_us_team_empty))
+                            DinoGroup {
+                                Box(Modifier.padding(16.dp)) {
+                                    DinoStatus(stringResource(Res.string.about_us_team_empty))
+                                }
+                            }
                         }
                         itemsIndexed(about.teamMembers, key = { _, member -> "team:${member.userId}" }) { index, member ->
                             DinoGroupedItem(index == 0, index == about.teamMembers.lastIndex) {

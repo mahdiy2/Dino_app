@@ -2,19 +2,23 @@ package com.dino.message.corefeature.presentation.ui.dino
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
 
 @Composable
 internal fun DinoGroupedItem(first: Boolean, last: Boolean, content: @Composable () -> Unit) {
-    val top = if (first) 14.dp else 0.dp
-    val bottom = if (last) 14.dp else 0.dp
+    val shape = if (first && last) DinoGroupShape else ContinuousRoundedCornerShape(
+        topStart = if (first) 26.dp else 0.dp,
+        topEnd = if (first) 26.dp else 0.dp,
+        bottomStart = if (last) 26.dp else 0.dp,
+        bottomEnd = if (last) 26.dp else 0.dp,
+    )
     Column(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(top, top, bottom, bottom))
+            .clip(shape)
             .background(dinoSettings.surface),
     ) {
         content()

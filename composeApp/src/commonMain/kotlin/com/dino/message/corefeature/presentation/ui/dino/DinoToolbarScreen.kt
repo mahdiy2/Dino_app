@@ -52,8 +52,9 @@ internal fun DinoToolbarScreen(
     onBack: () -> Unit,
     onRefresh: (() -> Unit)? = null,
     collapsingTitle: DinoSettingsHeaderScroll? = null,
-    liquidBack: Boolean = false,
+    liquidControls: Boolean = false,
     backHistory: DinoBackHistory? = null,
+    captureAlertBackdrop: Boolean = false,
     backIcon: @Composable () -> Unit = {
         DinoIcon(AppIcons.ArrowBackIosNew, sharedBackIconModifier(), dinoSettings.accent)
     },
@@ -61,12 +62,13 @@ internal fun DinoToolbarScreen(
 ) {
     val colors = dinoSettings
     val mode = LocalDinoBackdropMode.current
+    val alertBackdrop = LocalDinoAlertBackdrop.current.takeIf { captureAlertBackdrop }
     val haze = when (mode) {
-        DinoBackdropMode.Masked, DinoBackdropMode.Progressive -> rememberHazeState()
+        DinoBackdropMode.Masked, DinoBackdropMode.Progressive -> alertBackdrop ?: rememberHazeState()
         else -> null
     }
     val rim = LocalDinoGlassRim.current
-    val liquidInput = if (liquidBack && haze != null) {
+    val liquidInput = if (liquidControls && haze != null) {
         remember(haze) { HazeInput.Sources(haze, retention = HazeSourceRetention.ClearWhenUnavailable) }
     } else null
     val liquidStyle = remember(colors) {
@@ -143,7 +145,7 @@ internal fun DinoToolbarScreen(
                 DinoGlassIconButton(
                     label = backLabel,
                     onClick = onBack,
-                    liquidPress = liquidBack,
+                    liquidPress = liquidControls,
                     glass = glass,
                     longClickLabel = historyLabel.takeIf { history != null },
                     onLongClick = if (history != null) ({
@@ -197,7 +199,11 @@ internal fun DinoToolbarScreen(
             }
             if (onRefresh != null) {
                 DinoGlassIconButton(
-                    stringResource(Res.string.refresh), onRefresh, glass, Modifier.align(Alignment.CenterEnd),
+                    label = stringResource(Res.string.refresh),
+                    onClick = onRefresh,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                    liquidPress = liquidControls,
                 ) {
                     DinoIcon(AppIcons.Refresh, tint = colors.accent)
                 }

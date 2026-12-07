@@ -2,10 +2,12 @@ package com.dino.message.corefeature.presentation.navigation
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -28,10 +30,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.dino.message.composeapp.generated.resources.*
+import com.dino.message.corefeature.presentation.icons.AppIcons
 import com.dino.message.corefeature.presentation.ui.dino.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
 
 @Composable
 internal fun PhoneMessagingUnavailableBar(onUsePhone: () -> Unit) {
@@ -61,27 +65,21 @@ internal fun UsePhoneForMessagingDialog(
     }
     val canSubmit = !busy && (!needsPassword || password.isNotEmpty())
     if (settingsStyle) {
-        DinoDialog(
-            title = stringResource(Res.string.messaging_use_phone_title),
-            onDismiss = onDismiss,
-            busy = busy,
-            actions = {
-                DinoButton(stringResource(Res.string.messaging_not_now), onDismiss, enabled = !busy)
-                DinoButton(
-                    stringResource(Res.string.messaging_use_phone), submit,
-                    Modifier.testTag("phone_switch_confirm"), enabled = canSubmit, filled = true, busy = busy,
-                )
-            },
-        ) {
+        val title = stringResource(Res.string.messaging_use_phone_title)
+        val cancel = stringResource(Res.string.messaging_not_now)
+        val confirm = stringResource(Res.string.messaging_use_phone)
+        val form: @Composable ColumnScope.() -> Unit = {
             DinoText(stringResource(Res.string.messaging_use_phone_body))
             if (needsPassword) {
                 val label = stringResource(Res.string.password)
+                val fieldShape = if (LocalSettingsEncryptionAlert.current != null) ContinuousRoundedCornerShape(14.dp)
+                    else RoundedCornerShape(14.dp)
                 DinoText(label, style = DinoTextStyle.Detail, color = dinoSettings.secondary)
                 BasicTextField(
                     value = password,
                     onValueChange = { password = it },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .border(1.dp, dinoSettings.divider, DinoGroupShape).padding(12.dp)
+                        .border(1.dp, dinoSettings.divider, fieldShape).padding(12.dp)
                         .semantics { contentDescription = label }
                         .testTag("phone_switch_password"),
                     textStyle = dinoTextStyle().copy(color = dinoSettings.text),
@@ -93,6 +91,30 @@ internal fun UsePhoneForMessagingDialog(
                 )
             }
             error?.let { DinoStatus(it, error = true) }
+        }
+        val alertVisible = LocalSettingsEncryptionAlert.current
+        if (alertVisible != null) {
+            DinoSettingsAlert(
+                title, onDismiss, visible = alertVisible, busy = busy,
+                actions = listOf(
+                    DinoAlertAction(cancel, onDismiss, DinoAlertRole.Cancel),
+                    DinoAlertAction(
+                        confirm, submit, enabled = canSubmit, busy = busy,
+                        modifier = Modifier.testTag("phone_switch_confirm"),
+                        icon = AppIcons.VpnKey,
+                    ),
+                ),
+                body = form,
+            )
+        } else {
+            DinoDialog(
+                title, onDismiss, busy = busy,
+                actions = {
+                    DinoButton(cancel, onDismiss, enabled = !busy)
+                    DinoButton(confirm, submit, Modifier.testTag("phone_switch_confirm"), enabled = canSubmit, filled = true, busy = busy)
+                },
+                body = form,
+            )
         }
         return
     }
@@ -191,13 +213,23 @@ internal fun PhoneMessagingSettingsDialog(
         }) else dismiss
         val actionLabel = stringResource(if (retry) Res.string.retry else Res.string.dismiss)
         if (settingsStyle) {
-            DinoDialog(
-                title = stringResource(Res.string.fix_message_encryption),
-                onDismiss = dismiss,
-                actions = { DinoButton(actionLabel, action) },
-            ) {
+            val title = stringResource(Res.string.fix_message_encryption)
+            val detail: @Composable ColumnScope.() -> Unit = {
                 if (busy) DinoProgress()
                 if (error != null) DinoStatus(message, error = true) else DinoText(message)
+            }
+            val alertVisible = LocalSettingsEncryptionAlert.current
+            if (alertVisible != null) {
+                DinoSettingsAlert(
+                    title, dismiss, visible = alertVisible,
+                    actions = listOf(DinoAlertAction(
+                        actionLabel, action, if (retry) DinoAlertRole.Default else DinoAlertRole.Cancel,
+                        icon = if (retry) AppIcons.Refresh else AppIcons.Close,
+                    )),
+                    body = detail,
+                )
+            } else {
+                DinoDialog(title, dismiss, actions = { DinoButton(actionLabel, action) }, body = detail)
             }
             return
         }

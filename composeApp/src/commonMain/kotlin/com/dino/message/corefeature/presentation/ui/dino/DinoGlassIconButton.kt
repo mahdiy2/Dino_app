@@ -54,6 +54,7 @@ internal fun DinoGlassIconButton(
     longClickLabel: String? = null,
     onLongClick: (() -> Unit)? = null,
     historyDrag: DinoBackHistoryDrag? = null,
+    enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val colors = dinoSettings
@@ -117,6 +118,7 @@ internal fun DinoGlassIconButton(
                 interactionSource = interactions,
                 indication = null,
                 role = Role.Button,
+                enabled = enabled,
                 onClick = onClick,
                 onLongClickLabel = longClickLabel,
                 onLongClick = onLongClick,

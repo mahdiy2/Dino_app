@@ -219,7 +219,10 @@ class MainActivity : ComponentActivity() {
                         LocalThreadPostMedia provides MobileThreadPostMedia,
                         LocalLayoutDirection provides appLanguage.value.toLayoutDirection()
                     ) {
-                        AppShell(navController, uiEventBus, stateHolderFactory) { route ->
+                        AppShell(
+                            navController, uiEventBus, stateHolderFactory,
+                            overlay = { SafetyDialogs(safety, signedInAccount, appLanguage.value == AppLanguage.Farsi) },
+                        ) { route ->
                             MobileRouteContent(
                                 route,
                                 encryptedMessagingReady = messagingAccount != null,
@@ -233,7 +236,6 @@ class MainActivity : ComponentActivity() {
                                 },
                             )
                         }
-                        SafetyDialogs(safety, signedInAccount, appLanguage.value == AppLanguage.Farsi)
                     }
                 }
             }

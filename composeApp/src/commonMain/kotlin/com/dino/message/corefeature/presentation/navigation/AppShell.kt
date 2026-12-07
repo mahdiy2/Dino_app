@@ -15,11 +15,12 @@ fun AppShell(
     navController: NavHostController,
     uiEventBus: UiEventBus,
     stateHolderFactory: StateHolderFactory,
+    overlay: @Composable () -> Unit = {},
     render: @Composable (AppRoute) -> Unit,
 ) {
     val modal = remember { mutableStateOf<AppRoute?>(null) }
     CompositionLocalProvider(LocalStateHolderFactory provides stateHolderFactory) {
         HandleUIEvent(uiEventBus, navController, modal)
-        AppNavGraph(navController, modal, render)
+        AppNavGraph(navController, modal, overlay, render)
     }
 }

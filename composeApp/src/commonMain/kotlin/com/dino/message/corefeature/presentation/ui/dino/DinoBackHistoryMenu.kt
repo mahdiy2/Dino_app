@@ -140,6 +140,7 @@ internal fun DinoBackHistoryMenu(
                     DinoRow(
                         title = item.title,
                         showsChevron = false,
+                        rowHeight = 48.dp,
                         onClick = { if (expanded) onSelect(item.id) },
                         modifier = Modifier.fillMaxWidth()
                             .onGloballyPositioned { drag.setItemCoordinates(item.id, it) }

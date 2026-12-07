@@ -11,3 +11,10 @@ for the Apache License, Version 2.0.
 The Back press geometry and navigation history interaction were adapted from
 GlassSurface.kt, InteractiveHighlight.kt, and GlasmioNavigationBackMenu.kt
 at the same revision.
+
+Settings card, alert, and sheet recipes reference IosLists.kt, IosAlerts.kt,
+and IosAlertMotion.kt at the same revision. Dino uses shared Compose Unstyled
+and Haze for the presentation and rendering.
+
+The Settings dialog surface and action rows reference the Menus demo in sample
+MainActivity.kt and IosMenus.kt at the same revision.

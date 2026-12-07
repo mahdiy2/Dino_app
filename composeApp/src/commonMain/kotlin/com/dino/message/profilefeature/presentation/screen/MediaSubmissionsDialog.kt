@@ -29,25 +29,26 @@ fun MediaSubmissionsDialog(
     onRemove: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    DinoDialog(
+    DinoSettingsSheet(
         title = stringResource(Res.string.media_submission_title),
+        closeLabel = stringResource(Res.string.media_submission_close),
         onDismiss = onDismiss,
-        scrollBody = false,
-        actions = { DinoButton(stringResource(Res.string.media_submission_close), onDismiss) },
-    ) {
-        if (entries.isEmpty()) {
-            DinoStatus(stringResource(Res.string.media_submission_empty))
-        } else {
-            LazyColumn {
-                itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
-                    if (index > 0) DinoDivider()
-                    MediaSubmissionRow(
-                        entry = entry,
-                        hasProgress = entry.state == "pending" && entry.id in progress,
-                        progress = progress[entry.id],
-                        onRetry = { onRetry(entry.id) },
-                        onRemove = { onRemove(entry.id) },
-                    )
+    ) { padding ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+            if (entries.isEmpty()) {
+                item("empty") { DinoStatus(stringResource(Res.string.media_submission_empty)) }
+            }
+            itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
+                DinoGroupedItem(index == 0, index == entries.lastIndex) {
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        MediaSubmissionRow(
+                            entry = entry,
+                            hasProgress = entry.state == "pending" && entry.id in progress,
+                            progress = progress[entry.id],
+                            onRetry = { onRetry(entry.id) },
+                            onRemove = { onRemove(entry.id) },
+                        )
+                    }
                 }
             }
         }

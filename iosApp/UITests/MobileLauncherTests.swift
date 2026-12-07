@@ -124,27 +124,40 @@ final class MobileLauncherTests: XCTestCase {
         media.tap()
         let close = app.buttons["Close"].firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 10))
+        let sheet = element(app, "settings_sheet")
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        addSettingsScreenshot(app, named: "glasmio-media-sheet")
         close.tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
 
         let blockList = element(app, "settings_block_list")
         XCTAssertTrue(blockList.isHittable)
         blockList.tap()
         let refresh = app.buttons["Refresh"].firstMatch
         XCTAssertTrue(refresh.waitForExistence(timeout: 10))
-        assertCenteredSettingsTitle(app)
+        assertExpandedSettingsTitle(app)
+        addSettingsScreenshot(app, named: "glasmio-block-list")
         refresh.tap()
-        app.buttons["Back"].firstMatch.tap()
+        app.buttons["Back"].firstMatch.press(forDuration: 0.75)
+        let blockHistory = element(app, "settings_back_history")
+        XCTAssertTrue(blockHistory.waitForExistence(timeout: 5))
+        blockHistory.buttons["Settings"].firstMatch.tap()
 
         let encryption = element(app, "settings_encryption")
         XCTAssertTrue(encryption.waitForExistence(timeout: 10))
         encryption.tap()
         let closeEncryption = app.buttons.matching(NSPredicate(format: "label IN %@", ["Dismiss", "Not now"])).firstMatch
         XCTAssertTrue(closeEncryption.waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "settings_alert").exists)
+        addSettingsScreenshot(app, named: "glasmio-encryption-alert")
         closeEncryption.tap()
 
         tapSettingsRow(app, identifier: "settings_about")
-        XCTAssertTrue(app.buttons["Refresh"].firstMatch.waitForExistence(timeout: 10))
-        assertCenteredSettingsTitle(app)
+        let aboutRefresh = app.buttons["Refresh"].firstMatch
+        XCTAssertTrue(aboutRefresh.waitForExistence(timeout: 10))
+        aboutRefresh.tap()
+        assertExpandedSettingsTitle(app)
+        addSettingsScreenshot(app, named: "glasmio-about")
         app.buttons["Back"].firstMatch.tap()
 
         let confirmation = settingsLabel(app, "Delete account?")
@@ -154,6 +167,8 @@ final class MobileLauncherTests: XCTestCase {
             tapSettingsRow(app, identifier: "settings_delete_account")
         }
         XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "settings_alert").exists)
+        addSettingsScreenshot(app, named: "glasmio-delete-alert")
         app.buttons["Cancel"].firstMatch.tap()
         XCTAssertTrue(element(app, "settings_logout").waitForExistence(timeout: 10))
 
@@ -198,6 +213,67 @@ final class MobileLauncherTests: XCTestCase {
             .press(forDuration: 0.9, thenDragTo: feedPosition, withVelocity: .slow, thenHoldForDuration: 0.2)
         XCTAssertTrue(account.waitForExistence(timeout: 15))
         XCTAssertFalse(settings.exists)
+    }
+
+    func testFixtureSettingsDialogWithReduceTransparency() {
+        continueAfterFailure = true
+        let preferences = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        let toggle = preferences.switches["Reduce Transparency"].firstMatch
+        let switchControl = toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5))
+
+        func openTransparencySettings() {
+            preferences.launch()
+            if !toggle.exists {
+                let accessibility = preferences.staticTexts["Accessibility"].firstMatch
+                for _ in 0..<4 where !accessibility.isHittable { preferences.swipeUp() }
+                XCTAssertTrue(accessibility.isHittable)
+                accessibility.tap()
+                preferences.staticTexts["Display & Text Size"].firstMatch.tap()
+            }
+            for _ in 0..<4 where !toggle.isHittable { preferences.swipeUp() }
+            XCTAssertTrue(toggle.isHittable)
+        }
+
+        func waitForTransparencyValue(_ value: String) {
+            let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: toggle)
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 4), .completed)
+        }
+
+        openTransparencySettings()
+        let originallyDisabled = toggle.value as? String == "0"
+        defer {
+            if originallyDisabled {
+                openTransparencySettings()
+                if toggle.value as? String == "1" { switchControl.tap() }
+                waitForTransparencyValue("0")
+            }
+            preferences.terminate()
+        }
+        if originallyDisabled { switchControl.tap() }
+        waitForTransparencyValue("1")
+        preferences.terminate()
+
+        let app = XCUIApplication()
+        app.launch()
+        let account = element(app, "feed_account")
+        XCTAssertTrue(account.waitForExistence(timeout: 20))
+        account.tap()
+        let settings = element(app, "profile_settings")
+        XCTAssertTrue(settings.waitForExistence(timeout: 15))
+        settings.tap()
+        let language = element(app, "settings_language")
+        XCTAssertTrue(language.waitForExistence(timeout: 10))
+        if !settingsLabel(app, "Settings").exists { language.tap() }
+        let confirmation = settingsLabel(app, "Delete account?")
+        tapSettingsRow(app, identifier: "settings_delete_account")
+        if !confirmation.waitForExistence(timeout: 2) {
+            tapSettingsRow(app, identifier: "settings_delete_account")
+        }
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "settings_alert").exists)
+        addSettingsScreenshot(app, named: "glasmio-delete-alert-opaque")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
     }
 
     private func assertExpandedSettingsTitle(_ app: XCUIApplication) {

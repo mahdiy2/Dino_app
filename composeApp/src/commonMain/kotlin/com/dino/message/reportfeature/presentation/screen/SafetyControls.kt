@@ -3,6 +3,7 @@ package com.dino.message.reportfeature.presentation.screen
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -22,10 +23,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.composeunstyled.DialogHost
 import com.dino.message.composeapp.generated.resources.*
 import com.dino.message.corefeature.domain.result.Resource
+import com.dino.message.corefeature.presentation.icons.AppIcons
 import com.dino.message.corefeature.presentation.platform.LocalPlatformUiEffect
 import com.dino.message.corefeature.presentation.ui.dino.DinoButton
+import com.dino.message.corefeature.presentation.ui.dino.DinoAlertAction
+import com.dino.message.corefeature.presentation.ui.dino.DinoAlertRole
+import com.dino.message.corefeature.presentation.ui.dino.DinoSettingsAlert
 import com.dino.message.corefeature.presentation.ui.dino.DinoDialog
 import com.dino.message.corefeature.presentation.ui.dino.DinoStatus
 import com.dino.message.corefeature.presentation.ui.dino.DinoText
@@ -73,6 +79,7 @@ fun SafetyDialogs(controls: SafetyControls, account: String?, farsi: Boolean) {
     var showTerms by remember(account) { mutableStateOf(false) }
     var termsError by remember(account) { mutableStateOf(false) }
     var accepting by remember(account) { mutableStateOf(false) }
+    var settingsReview by remember(account) { mutableStateOf(false) }
 
     var handledReviewRequest by remember(controls) { mutableStateOf(0) }
     LaunchedEffect(account) { controls.target = null }
@@ -84,15 +91,17 @@ fun SafetyDialogs(controls: SafetyControls, account: String?, farsi: Boolean) {
         if (controls.api.username != account) return@LaunchedEffect
         if (result is Resource.Success) {
             terms = result.data
-            if (!result.data.accepted) showTerms = true
-            else if (requested) platform.openUrl(controls.policyUrl("terms", farsi))
+            if (!result.data.accepted) {
+                settingsReview = requested
+                showTerms = true
+            } else if (requested) platform.openUrl(controls.policyUrl("terms", farsi))
         } else if (requested) {
             platform.openUrl(controls.policyUrl("terms", farsi))
         }
     }
 
     val currentTerms = terms
-    if (showTerms && currentTerms != null && account != null) {
+    if ((showTerms || settingsReview) && currentTerms != null && account != null) {
         val dismiss = { if (!accepting) showTerms = false }
         val openTerms: () -> Unit = { platform.openUrl(controls.policyUrl("terms", farsi)) }
         val accept: () -> Unit = {
@@ -112,7 +121,24 @@ fun SafetyDialogs(controls: SafetyControls, account: String?, farsi: Boolean) {
                 }
             }
         }
-        if (LocalDinoSettings.current != null) {
+        if (settingsReview && LocalDinoSettings.current != null) {
+            DialogHost(Modifier.fillMaxSize()) {
+                DinoSettingsAlert(
+                    title = stringResource(Res.string.safety_terms_title),
+                    onDismiss = dismiss,
+                    visible = showTerms,
+                    busy = accepting,
+                    actions = listOf(
+                        DinoAlertAction(stringResource(Res.string.terms_and_conditions), openTerms, icon = AppIcons.Link),
+                        DinoAlertAction(stringResource(Res.string.safety_later), dismiss, DinoAlertRole.Cancel),
+                        DinoAlertAction(stringResource(Res.string.safety_terms_accept), accept, busy = accepting),
+                    ),
+                ) {
+                    DinoText(stringResource(Res.string.safety_terms_body))
+                    if (termsError) DinoStatus(stringResource(Res.string.safety_request_failed), error = true)
+                }
+            }
+        } else if (showTerms && LocalDinoSettings.current != null) {
             DinoDialog(
                 title = stringResource(Res.string.safety_terms_title),
                 onDismiss = dismiss,
@@ -126,7 +152,7 @@ fun SafetyDialogs(controls: SafetyControls, account: String?, farsi: Boolean) {
                 DinoButton(stringResource(Res.string.terms_and_conditions), openTerms)
                 if (termsError) DinoStatus(stringResource(Res.string.safety_request_failed), error = true)
             }
-        } else {
+        } else if (showTerms) {
             AlertDialog(
                 onDismissRequest = dismiss,
                 title = { Text(stringResource(Res.string.safety_terms_title)) },
