@@ -53,6 +53,7 @@ import com.dino.message.corefeature.domain.upload.UploadMediaCategory
 import com.dino.message.corefeature.presentation.ui.dino.DinoBackdropMode
 import com.dino.message.corefeature.presentation.ui.dino.DinoGlassRim
 import com.dino.message.corefeature.presentation.ui.dino.LocalDinoBackdropMode
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoReduceMotion
 import com.dino.message.corefeature.presentation.ui.dino.LocalDinoGlassRim
 import com.dino.message.corefeature.presentation.ui.theme.appTypography
 import com.dino.message.corefeature.presentation.ui.theme.secMessageColorScheme
@@ -103,6 +104,8 @@ import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.defaultTimeZone
 import platform.UIKit.UIViewController
 import platform.UIKit.UIActivityViewController
+import platform.UIKit.UIAccessibilityIsReduceMotionEnabled
+import platform.UIKit.UIAccessibilityReduceMotionStatusDidChangeNotification
 import platform.UIKit.UIAccessibilityIsReduceTransparencyEnabled
 import platform.UIKit.UIAccessibilityReduceTransparencyStatusDidChangeNotification
 import platform.UIKit.popoverPresentationController
@@ -182,6 +185,10 @@ class IosLauncher(backendUrl: String) {
             }
             CompositionLocalProvider(
                 LocalDinoBackdropMode provides rememberIosDinoBackdropMode(),
+                LocalDinoReduceMotion provides rememberIosAccessibilitySetting(
+                    UIAccessibilityReduceMotionStatusDidChangeNotification,
+                    ::UIAccessibilityIsReduceMotionEnabled,
+                ),
                 LocalDinoGlassRim provides rim,
                 LocalMobileConversationPlatform provides conversationPlatform,
                 LocalChatVoiceBubble provides { url, sent ->
@@ -408,16 +415,24 @@ private class IosRuntime(baseUrl: String) {
 
 @Composable
 private fun rememberIosDinoBackdropMode(): DinoBackdropMode {
-    var reduceTransparency by remember { mutableStateOf(UIAccessibilityIsReduceTransparencyEnabled()) }
-    DisposableEffect(Unit) {
+    val reduceTransparency = rememberIosAccessibilitySetting(
+        UIAccessibilityReduceTransparencyStatusDidChangeNotification,
+        ::UIAccessibilityIsReduceTransparencyEnabled,
+    )
+    return if (reduceTransparency) DinoBackdropMode.Opaque else DinoBackdropMode.Masked
+}
+
+@Composable
+private fun rememberIosAccessibilitySetting(notification: String?, read: () -> Boolean): Boolean {
+    if (notification == null) return read()
+    var enabled by remember(notification) { mutableStateOf(read()) }
+    DisposableEffect(notification) {
         val center = NSNotificationCenter.defaultCenter
-        val observer = center.addObserverForName(
-            UIAccessibilityReduceTransparencyStatusDidChangeNotification,
-            `object` = null,
-            queue = NSOperationQueue.mainQueue,
-        ) { reduceTransparency = UIAccessibilityIsReduceTransparencyEnabled() }
-        reduceTransparency = UIAccessibilityIsReduceTransparencyEnabled()
+        val observer = center.addObserverForName(notification, `object` = null, queue = NSOperationQueue.mainQueue) {
+            enabled = read()
+        }
+        enabled = read()
         onDispose { center.removeObserver(observer) }
     }
-    return if (reduceTransparency) DinoBackdropMode.Opaque else DinoBackdropMode.Masked
+    return enabled
 }

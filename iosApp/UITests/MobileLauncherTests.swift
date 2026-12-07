@@ -113,10 +113,11 @@ final class MobileLauncherTests: XCTestCase {
 
         language.tap()
         XCTAssertTrue(settingsLabel(app, "تنظیمات").waitForExistence(timeout: 10))
-        assertCenteredSettingsTitle(app)
+        assertExpandedSettingsTitle(app)
         language.tap()
         XCTAssertTrue(title.waitForExistence(timeout: 10))
-        assertCenteredSettingsTitle(app)
+        assertExpandedSettingsTitle(app)
+        exerciseSettingsTitleScroll(app)
 
         let media = element(app, "settings_media_submissions")
         XCTAssertTrue(media.isHittable)
@@ -159,6 +160,67 @@ final class MobileLauncherTests: XCTestCase {
         if ProcessInfo.processInfo.environment["SECMESSAGE_QA_SETTINGS_PREVIEW"] == "1" {
             captureSettingsToolbar(app)
         }
+        app.buttons["Back"].firstMatch.tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+
+        settings.tap()
+        let back = app.buttons["Back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        back.press(forDuration: 0.75)
+        let history = element(app, "settings_back_history")
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.85)).tap()
+        XCTAssertTrue(history.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(back.exists)
+
+        back.press(forDuration: 0.75)
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        let feedHistoryItem = history.buttons["Feed"].firstMatch
+        XCTAssertTrue(feedHistoryItem.waitForExistence(timeout: 5))
+        addSettingsScreenshot(app, named: "settings-back-history")
+        feedHistoryItem.tap()
+        XCTAssertTrue(account.waitForExistence(timeout: 15))
+        XCTAssertFalse(settings.exists)
+
+        account.tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        back.press(forDuration: 0.75)
+        XCTAssertTrue(feedHistoryItem.waitForExistence(timeout: 5))
+        let feedFrame = feedHistoryItem.frame
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.85)).tap()
+        XCTAssertTrue(history.waitForNonExistence(timeout: 5))
+
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let feedPosition = origin.withOffset(CGVector(dx: feedFrame.midX - app.frame.minX, dy: feedFrame.midY - app.frame.minY))
+        back.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.9, thenDragTo: feedPosition, withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(account.waitForExistence(timeout: 15))
+        XCTAssertFalse(settings.exists)
+    }
+
+    private func assertExpandedSettingsTitle(_ app: XCUIApplication) {
+        let title = element(app, "settings_large_title")
+        let back = app.buttons.matching(NSPredicate(format: "label IN %@", ["Back", "بازگشت"])).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(back.exists)
+        XCTAssertGreaterThan(title.frame.midY, back.frame.midY)
+        XCTAssertFalse(element(app, "settings_toolbar_title").exists)
+    }
+
+    private func exerciseSettingsTitleScroll(_ app: XCUIApplication) {
+        let back = app.buttons["Back"].firstMatch
+        let backY = back.frame.midY
+        app.swipeUp(velocity: .slow)
+        assertCenteredSettingsTitle(app)
+        XCTAssertFalse(element(app, "settings_large_title").exists)
+        XCTAssertEqual(back.frame.midY, backY, accuracy: 1)
+        app.swipeDown(velocity: .fast)
+        for _ in 0..<4 where !element(app, "settings_large_title").exists {
+            app.swipeDown(velocity: .fast)
+        }
+        assertExpandedSettingsTitle(app)
     }
 
     private func assertCenteredSettingsTitle(_ app: XCUIApplication) {
@@ -169,15 +231,15 @@ final class MobileLauncherTests: XCTestCase {
     }
 
     private func captureSettingsToolbar(_ app: XCUIApplication) {
-        for _ in 0..<4 where !element(app, "settings_language").isHittable { app.swipeDown() }
-        assertCenteredSettingsTitle(app)
+        for _ in 0..<4 where !element(app, "settings_large_title").exists {
+            app.swipeDown(velocity: .fast)
+        }
+        assertExpandedSettingsTitle(app)
         addSettingsScreenshot(app, named: "settings-top")
 
-        let title = element(app, "settings_toolbar_title")
-        let titleY = title.frame.midY
-        app.swipeUp()
+        app.swipeUp(velocity: .fast)
         assertCenteredSettingsTitle(app)
-        XCTAssertEqual(title.frame.midY, titleY, accuracy: 1)
+        XCTAssertFalse(element(app, "settings_large_title").exists)
         addSettingsScreenshot(app, named: "settings-scrolled")
     }
 

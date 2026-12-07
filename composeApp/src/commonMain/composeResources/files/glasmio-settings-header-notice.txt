@@ -1,0 +1,13 @@
+Settings header scroll thresholds, spring, and large-title transition adapted
+from Glasmio's IosPinnedListPage.kt and sample MainActivity.kt at commit
+e90b0c550d799c7d7610f8a97cc72099e95077ce.
+https://github.com/NEORUAA/Glasmio/tree/e90b0c550d799c7d7610f8a97cc72099e95077ce
+
+Copyright 2026 NEORUAA.
+Licensed under the Apache License, Version 2.0.
+The Dino adaptation uses shared Compose and Haze. See material-symbols-license.txt
+for the Apache License, Version 2.0.
+
+The Back press geometry and navigation history interaction were adapted from
+GlassSurface.kt, InteractiveHighlight.kt, and GlasmioNavigationBackMenu.kt
+at the same revision.

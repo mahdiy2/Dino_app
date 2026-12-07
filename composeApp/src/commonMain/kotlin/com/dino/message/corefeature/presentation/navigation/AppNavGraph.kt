@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.Dialog
@@ -38,7 +39,13 @@ fun AppNavGraph(
         composable<AppRoute.AddGroupMembers> { render(it.toRoute<AppRoute.AddGroupMembers>()) }
         composable<AppRoute.Profile> { render(it.toRoute<AppRoute.Profile>()) }
         composable<AppRoute.EditProfile> { render(AppRoute.EditProfile) }
-        composable<AppRoute.ProfileSettings> { render(AppRoute.ProfileSettings) }
+        composable<AppRoute.ProfileSettings> { entry ->
+            val history = if (LocalDinoSettings.current == null) null
+            else settingsBackHistory(navController, entry) { activeModalRoute.value != null }
+            CompositionLocalProvider(LocalSettingsBackHistory provides history) {
+                render(AppRoute.ProfileSettings)
+            }
+        }
         composable<AppRoute.BlockList> { render(AppRoute.BlockList) }
         composable<AppRoute.AboutUs> { render(AppRoute.AboutUs) }
         composable<AppRoute.Referral> { render(AppRoute.Referral) }

@@ -71,6 +71,9 @@
     <string name="delete_post_body">This action cannot be undone.</string>
     <string name="delete_post_title">Delete post?</string>
     <string name="back">Back</string>
+    <string name="settings_back_history">Back history</string>
+    <string name="settings_history_feed">Feed</string>
+    <string name="settings_history_search">Search</string>
     <string name="notifications">Notifications</string>
     <string name="no_notifications_yet">No notifications yet.</string>
     <string name="follow_back">Follow Back</string>

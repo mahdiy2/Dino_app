@@ -1,0 +1,12 @@
+Settings toolbar and preference icons
+
+The settings_icon_* vectors are from Google's Material Design Icons
+(Material Icons, 24dp), adapted to Compose vector drawable XML.
+
+Upstream: https://github.com/google/material-design-icons/tree/master/src
+Copyright Google LLC and contributors.
+License: Apache License, Version 2.0. See material-symbols-license.txt.
+
+The icon choices follow Glasmio 0.1.6's open Material fallback mapping
+in GlasmioIcons.kt (https://github.com/NEORUAA/Glasmio).
+Glasmio code is Copyright 2026 NEORUAA, Apache License, Version 2.0.

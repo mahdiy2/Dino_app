@@ -7,95 +7,19 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.dino.message.composeapp.generated.resources.*
-import com.dino.message.corefeature.presentation.component.UserBadgeIcon
 import com.dino.message.corefeature.presentation.icons.AppIcons
 import com.dino.message.corefeature.presentation.platform.SharedPlatformImage
 import com.dino.message.corefeature.presentation.ui.dino.*
 import com.dino.message.profilefeature.domain.model.AboutUs
 import com.dino.message.profilefeature.domain.model.AboutUsLink
 import com.dino.message.profilefeature.domain.model.AboutUsTeamMember
-import com.dino.message.profilefeature.domain.model.ProfileUserSummary
-import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
-
-@Composable
-internal fun MobileBlockList(
-    users: List<ProfileUserSummary>,
-    isLoading: Boolean,
-    error: String?,
-    actionUsername: String?,
-    feedback: SnackbarHostState,
-    onBack: () -> Unit,
-    onRefresh: () -> Unit,
-    onUnblock: (String) -> Unit,
-    avatar: @Composable (ProfileUserSummary, Modifier) -> Unit,
-) {
-    DinoSettingsScreen(
-        stringResource(Res.string.block_list), onBack,
-        onRefresh = onRefresh,
-    ) { toolbarInset ->
-        Box(Modifier.fillMaxSize()) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = toolbarInset + 8.dp, bottom = 16.dp),
-            ) {
-                if (error != null) item("error") {
-                    Box(Modifier.padding(bottom = 16.dp)) { DinoStatus(error, error = true) }
-                }
-                when {
-                    isLoading -> item("loading") { CenteredProgress() }
-                    users.isEmpty() -> item("empty") { DinoStatus(stringResource(Res.string.block_list_empty)) }
-                    else -> itemsIndexed(users, key = { _, user -> user.id }) { index, user ->
-                        DinoGroupedItem(index == 0, index == users.lastIndex) {
-                            MobileBlockedUser(user, actionUsername, onUnblock, avatar)
-                        }
-                    }
-                }
-            }
-            SettingsFeedback(feedback, Modifier.align(Alignment.BottomCenter))
-        }
-    }
-}
-
-@Composable
-private fun MobileBlockedUser(
-    user: ProfileUserSummary,
-    actionUsername: String?,
-    onUnblock: (String) -> Unit,
-    avatar: @Composable (ProfileUserSummary, Modifier) -> Unit,
-) {
-    val stacked = LocalDensity.current.fontScale >= 1.4f
-    val unblock: @Composable () -> Unit = {
-        DinoButton(
-            text = stringResource(Res.string.unblock),
-            onClick = { onUnblock(user.username) },
-            enabled = actionUsername == null,
-            busy = actionUsername == user.username,
-        )
-    }
-    Column(Modifier.fillMaxWidth()) {
-        DinoRow(
-            title = user.name?.takeIf { it.isNotBlank() } ?: user.username,
-            subtitle = "@${user.username}",
-            leading = {
-                Box {
-                    avatar(user, Modifier.size(44.dp))
-                    Box(Modifier.align(Alignment.BottomEnd)) { UserBadgeIcon(user.badge, size = 14.dp) }
-                }
-            },
-            trailing = if (stacked) null else unblock,
-        )
-        if (stacked) Box(Modifier.align(Alignment.End).padding(end = 8.dp, bottom = 4.dp)) { unblock() }
-    }
-}
 
 @Composable
 internal fun MobileAbout(
@@ -108,7 +32,7 @@ internal fun MobileAbout(
     onLink: (AboutUsLink) -> Unit,
     onProfile: (String) -> Unit,
 ) {
-    DinoSettingsScreen(
+    DinoToolbarScreen(
         stringResource(Res.string.about_us), onBack,
         onRefresh = onRefresh,
     ) { toolbarInset ->
@@ -199,23 +123,5 @@ private fun AboutMemberAvatar(member: AboutUsTeamMember) {
                 placeholder = { DinoIcon(AppIcons.Person) },
             )
         }
-    }
-}
-
-@Composable
-private fun CenteredProgress() {
-    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { DinoProgress() }
-}
-
-@Composable
-private fun SettingsFeedback(state: SnackbarHostState, modifier: Modifier) {
-    val data = state.currentSnackbarData ?: return
-    LaunchedEffect(data) {
-        delay(4000)
-        data.dismiss()
-    }
-    Box(modifier.padding(12.dp).widthIn(max = 440.dp)
-        .clip(DinoGroupShape).background(dinoSettings.surface).padding(16.dp)) {
-        DinoStatus(data.visuals.message)
     }
 }

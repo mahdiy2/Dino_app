@@ -10,9 +10,11 @@ import com.dino.message.corefeature.presentation.viewmodel.HaveUIEventImpl
 import com.dino.message.corefeature.presentation.util.UiEventBus
 import com.dino.message.corefeature.presentation.viewmodel.ScopedStateHolder
 import com.dino.message.profilefeature.domain.usecase.DeleteMyAccountUseCase
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.dino.message.corefeature.presentation.navigation.AppRoute
@@ -27,18 +29,10 @@ class ProfileSettingsViewModel constructor(
 ) : ScopedStateHolder(),
     HaveUIEvent by HaveUIEventImpl(uiEventBus) {
 
-    private val _showDeleteAccountDialog = MutableStateFlow(false)
-    val showDeleteAccountDialog = _showDeleteAccountDialog.asStateFlow()
-
-    private val _deleteAccountLoading = MutableStateFlow(false)
-    val deleteAccountLoading = _deleteAccountLoading.asStateFlow()
-
-    private val _deleteAccountError = MutableStateFlow<String?>(null)
-    val deleteAccountError = _deleteAccountError.asStateFlow()
-
-    private val _logoutLoading = MutableStateFlow(false)
-    val logoutLoading = _logoutLoading.asStateFlow()
-    val currentLanguage: Flow<AppLanguage> = dataStoreUtil.getLanguage()
+    private val accountActions = MutableStateFlow(ProfileSettingsUiState())
+    internal val uiState = combine(accountActions, dataStoreUtil.getLanguage()) { state, language ->
+        state.copy(language = language)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ProfileSettingsUiState())
 
     fun openBlockList() {
         navigateToDestination(AppRoute.BlockList, viewModelScope)
@@ -53,49 +47,53 @@ class ProfileSettingsViewModel constructor(
     }
 
     fun openDeleteAccountDialog() {
-        if (_deleteAccountLoading.value || _logoutLoading.value) return
-        _deleteAccountError.value = null
-        _showDeleteAccountDialog.value = true
+        accountActions.update { state ->
+            if (state.accountActionInProgress) state
+            else state.copy(showDeleteAccountDialog = true, deleteAccountError = null)
+        }
     }
 
     fun dismissDeleteAccountDialog() {
-        if (_deleteAccountLoading.value || _logoutLoading.value) return
-        _showDeleteAccountDialog.value = false
-        _deleteAccountError.value = null
+        accountActions.update { state ->
+            if (state.accountActionInProgress) state
+            else state.copy(showDeleteAccountDialog = false, deleteAccountError = null)
+        }
     }
 
     fun confirmDeleteAccount() {
-        if (_deleteAccountLoading.value || _logoutLoading.value) return
+        val state = accountActions.value
+        if (state.accountActionInProgress) return
+        if (!accountActions.compareAndSet(state, state.copy(deleteAccountLoading = true, deleteAccountError = null))) return
         viewModelScope.launch {
-            deleteMyAccountUseCase.execute().collect { res ->
-                when (res) {
-                    is Resource.Loading -> {
-                        _deleteAccountLoading.value = true
-                        _deleteAccountError.value = null
-                    }
-
-                    is Resource.Success -> {
-                        _deleteAccountLoading.value = false
-                        _showDeleteAccountDialog.value = false
-                        logoutAndClearSession()
-                    }
-
-                    is Resource.Error -> {
-                        _deleteAccountLoading.value = false
-                        _deleteAccountError.value = res.message.resolveWith(stringResolver)
+            try {
+                deleteMyAccountUseCase.execute().collect { result ->
+                    when (result) {
+                        is Resource.Loading -> Unit
+                        is Resource.Success -> {
+                            accountActions.update { it.copy(showDeleteAccountDialog = false) }
+                            logoutAndClearSession()
+                        }
+                        is Resource.Error -> accountActions.update {
+                            it.copy(deleteAccountError = result.message.resolveWith(stringResolver))
+                        }
                     }
                 }
+            } finally {
+                accountActions.update { it.copy(deleteAccountLoading = false) }
             }
         }
     }
 
     fun logout() {
-        if (_logoutLoading.value || _deleteAccountLoading.value) return
+        val state = accountActions.value
+        if (state.accountActionInProgress) return
+        if (!accountActions.compareAndSet(state, state.copy(logoutLoading = true, showDeleteAccountDialog = false))) return
         viewModelScope.launch {
-            _logoutLoading.value = true
-            _showDeleteAccountDialog.value = false
-            logoutAndClearSession()
-            _logoutLoading.value = false
+            try {
+                logoutAndClearSession()
+            } finally {
+                accountActions.update { it.copy(logoutLoading = false) }
+            }
         }
     }
 
@@ -111,7 +109,7 @@ class ProfileSettingsViewModel constructor(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            _deleteAccountError.value = "Could not sign out. Try again."
+            accountActions.update { it.copy(deleteAccountError = "Could not sign out. Try again.") }
             return
         }
         if (endSessionNavigates) return

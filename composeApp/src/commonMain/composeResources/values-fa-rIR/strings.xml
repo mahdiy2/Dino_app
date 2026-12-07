@@ -71,6 +71,9 @@
     <string name="delete_post_body">این کار قابل بازگشت نیست.</string>
     <string name="delete_post_title">حذف پست؟</string>
     <string name="back">بازگشت</string>
+    <string name="settings_back_history">تاریخچهٔ بازگشت</string>
+    <string name="settings_history_feed">خوراک</string>
+    <string name="settings_history_search">جستجو</string>
     <string name="notifications">اعلان‌ها</string>
     <string name="no_notifications_yet">اعلانی نیست.</string>
     <string name="follow_back">فالو بک</string>

@@ -112,6 +112,7 @@ import com.dino.message.corefeature.presentation.ui.theme.DPMedium
 import com.dino.message.corefeature.presentation.ui.theme.DPSmall
 import com.dino.message.corefeature.presentation.util.sharedBackIconModifier
 import com.dino.message.profilefeature.presentation.viewmodel.ProfileSettingsViewModel
+import com.dino.message.corefeature.presentation.navigation.LocalSettingsBackHistory
 import com.dino.message.threadfeature.presentation.component.PostContainer
 import kotlinx.coroutines.delay
 import com.dino.message.corefeature.presentation.icons.AppIcons
@@ -128,11 +129,12 @@ fun ProfileSettingsScreen(
     accountKeys: (@Composable () -> Unit)? = null,
 ) {
     val viewModel = rememberStateHolder(ProfileSettingsViewModel::class)
-    val showDeleteAccountDialog by viewModel.showDeleteAccountDialog.collectAsState()
-    val deleteAccountLoading by viewModel.deleteAccountLoading.collectAsState()
-    val deleteAccountError by viewModel.deleteAccountError.collectAsState()
-    val logoutLoading by viewModel.logoutLoading.collectAsState()
-    val currentLanguage by viewModel.currentLanguage.collectAsState(initial = AppLanguage.Farsi)
+    val uiState by viewModel.uiState.collectAsState()
+    val currentLanguage = uiState.language
+    val showDeleteAccountDialog = uiState.showDeleteAccountDialog
+    val deleteAccountLoading = uiState.deleteAccountLoading
+    val deleteAccountError = uiState.deleteAccountError
+    val logoutLoading = uiState.logoutLoading
     val safety = LocalSafetyControls.current
     val platformUi = LocalPlatformUiEffect.current
     val farsi = currentLanguage == AppLanguage.Farsi
@@ -231,8 +233,9 @@ fun ProfileSettingsScreen(
 
     if (mobileDesign) {
         MobileSettingsContent(
-            farsi = farsi,
+            state = uiState,
             onBack = viewModel::navigateUp,
+            backHistory = LocalSettingsBackHistory.current,
             onToggleLanguage = toggleLanguage,
             onMediaSubmissions = if (mediaSubmissions != null) ({ showMediaSubmissions = true }) else null,
             onBlockList = viewModel::openBlockList,
@@ -244,8 +247,6 @@ fun ProfileSettingsScreen(
             onAbout = viewModel::openAboutUs,
             onLogout = viewModel::logout,
             onDelete = viewModel::openDeleteAccountDialog,
-            logoutLoading = logoutLoading,
-            deleteLoading = deleteAccountLoading,
         )
         return
     }

@@ -3,8 +3,9 @@
 Native Android client for SecMessage, built with Kotlin, Jetpack Compose, and a feature-based clean architecture.
 
 ## Tech Stack
-- Kotlin 2.3.20 + Android Gradle Plugin 8.13.2
-- Compose Multiplatform 1.11.0 + Material 3 + Compose Unstyled 2.6.0
+- Kotlin 2.4.21 + Android Gradle Plugin 9.4.1
+- Compose Multiplatform 1.12.2 + Material 3 + Compose Unstyled 2.6.0
+- Haze 2.2.0 for the shared Settings toolbar
 - Hilt for dependency injection
 - Ktor + OkHttp + kotlinx.serialization for API calls
 - Room for local persistence
@@ -28,7 +29,7 @@ Native Android client for SecMessage, built with Kotlin, Jetpack Compose, and a 
 ## Requirements
 - Android Studio (recent stable version)
 - JDK 17
-- Android SDK 36 (compile/target)
+- Android SDK 37.0 (compile) and target SDK 36
 - Min SDK 28 device/emulator
 
 ## Configuration
