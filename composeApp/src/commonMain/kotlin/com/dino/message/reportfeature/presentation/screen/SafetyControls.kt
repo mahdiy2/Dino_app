@@ -25,6 +25,11 @@ import androidx.compose.ui.Modifier
 import com.dino.message.composeapp.generated.resources.*
 import com.dino.message.corefeature.domain.result.Resource
 import com.dino.message.corefeature.presentation.platform.LocalPlatformUiEffect
+import com.dino.message.corefeature.presentation.ui.dino.DinoButton
+import com.dino.message.corefeature.presentation.ui.dino.DinoDialog
+import com.dino.message.corefeature.presentation.ui.dino.DinoStatus
+import com.dino.message.corefeature.presentation.ui.dino.DinoText
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoSettings
 import com.dino.message.reportfeature.data.remote.SafetyApi
 import com.dino.message.reportfeature.data.remote.TermsStatus
 import kotlinx.coroutines.launch
@@ -88,41 +93,60 @@ fun SafetyDialogs(controls: SafetyControls, account: String?, farsi: Boolean) {
 
     val currentTerms = terms
     if (showTerms && currentTerms != null && account != null) {
-        AlertDialog(
-            onDismissRequest = { if (!accepting) showTerms = false },
-            title = { Text(stringResource(Res.string.safety_terms_title)) },
-            text = {
-                Column {
-                    Text(stringResource(Res.string.safety_terms_body))
-                    TextButton(onClick = { platform.openUrl(controls.policyUrl("terms", farsi)) }) {
-                        Text(stringResource(Res.string.terms_and_conditions))
-                    }
-                    if (termsError) Text(stringResource(Res.string.safety_request_failed), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = !accepting, onClick = {
-                    accepting = true
-                    scope.launch {
-                        val result = controls.api.terms(account, currentTerms.version)
-                        if (controls.api.username == account) {
-                            if (result is Resource.Success && result.data.accepted) showTerms = false
-                            else {
-                                termsError = true
-                                val current = controls.api.terms(account)
-                                if (current is Resource.Success) terms = current.data
-                            }
+        val dismiss = { if (!accepting) showTerms = false }
+        val openTerms: () -> Unit = { platform.openUrl(controls.policyUrl("terms", farsi)) }
+        val accept: () -> Unit = {
+            if (!accepting) {
+                accepting = true
+                scope.launch {
+                    val result = controls.api.terms(account, currentTerms.version)
+                    if (controls.api.username == account) {
+                        if (result is Resource.Success && result.data.accepted) showTerms = false
+                        else {
+                            termsError = true
+                            val current = controls.api.terms(account)
+                            if (current is Resource.Success) terms = current.data
                         }
-                        accepting = false
                     }
-                }) { Text(stringResource(Res.string.safety_terms_accept)) }
-            },
-            dismissButton = {
-                TextButton(enabled = !accepting, onClick = { showTerms = false }) {
-                    Text(stringResource(Res.string.safety_later))
+                    accepting = false
                 }
-            },
-        )
+            }
+        }
+        if (LocalDinoSettings.current != null) {
+            DinoDialog(
+                title = stringResource(Res.string.safety_terms_title),
+                onDismiss = dismiss,
+                busy = accepting,
+                actions = {
+                    DinoButton(stringResource(Res.string.safety_later), dismiss, enabled = !accepting)
+                    DinoButton(stringResource(Res.string.safety_terms_accept), accept, filled = true, busy = accepting)
+                },
+            ) {
+                DinoText(stringResource(Res.string.safety_terms_body))
+                DinoButton(stringResource(Res.string.terms_and_conditions), openTerms)
+                if (termsError) DinoStatus(stringResource(Res.string.safety_request_failed), error = true)
+            }
+        } else {
+            AlertDialog(
+                onDismissRequest = dismiss,
+                title = { Text(stringResource(Res.string.safety_terms_title)) },
+                text = {
+                    Column {
+                        Text(stringResource(Res.string.safety_terms_body))
+                        TextButton(onClick = openTerms) { Text(stringResource(Res.string.terms_and_conditions)) }
+                        if (termsError) {
+                            Text(stringResource(Res.string.safety_request_failed), color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = !accepting, onClick = accept) { Text(stringResource(Res.string.safety_terms_accept)) }
+                },
+                dismissButton = {
+                    TextButton(enabled = !accepting, onClick = dismiss) { Text(stringResource(Res.string.safety_later)) }
+                },
+            )
+        }
     }
 
     val target = controls.target

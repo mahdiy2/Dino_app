@@ -1,8 +1,12 @@
 package com.dino.message.corefeature.presentation.navigation
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
@@ -17,9 +21,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
 import com.dino.message.composeapp.generated.resources.*
+import com.dino.message.corefeature.presentation.ui.dino.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -42,9 +51,51 @@ internal fun UsePhoneForMessagingDialog(
     error: String?,
     needsPassword: Boolean,
     onDismiss: () -> Unit,
+    settingsStyle: Boolean = false,
     onConfirm: (String) -> Unit,
 ) {
     var password by remember { mutableStateOf("") }
+    val submit = {
+        onConfirm(password)
+        password = ""
+    }
+    val canSubmit = !busy && (!needsPassword || password.isNotEmpty())
+    if (settingsStyle) {
+        DinoDialog(
+            title = stringResource(Res.string.messaging_use_phone_title),
+            onDismiss = onDismiss,
+            busy = busy,
+            actions = {
+                DinoButton(stringResource(Res.string.messaging_not_now), onDismiss, enabled = !busy)
+                DinoButton(
+                    stringResource(Res.string.messaging_use_phone), submit,
+                    Modifier.testTag("phone_switch_confirm"), enabled = canSubmit, filled = true, busy = busy,
+                )
+            },
+        ) {
+            DinoText(stringResource(Res.string.messaging_use_phone_body))
+            if (needsPassword) {
+                val label = stringResource(Res.string.password)
+                DinoText(label, style = DinoTextStyle.Detail, color = dinoSettings.secondary)
+                BasicTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .border(1.dp, dinoSettings.divider, DinoGroupShape).padding(12.dp)
+                        .semantics { contentDescription = label }
+                        .testTag("phone_switch_password"),
+                    textStyle = dinoTextStyle().copy(color = dinoSettings.text),
+                    enabled = !busy,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    visualTransformation = PasswordVisualTransformation(),
+                    cursorBrush = SolidColor(dinoSettings.accent),
+                )
+            }
+            error?.let { DinoStatus(it, error = true) }
+        }
+        return
+    }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(Res.string.messaging_use_phone_title)) },
@@ -66,11 +117,8 @@ internal fun UsePhoneForMessagingDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = {
-                    onConfirm(password)
-                    password = ""
-                },
-                enabled = !busy && (!needsPassword || password.isNotEmpty()),
+                onClick = submit,
+                enabled = canSubmit,
                 modifier = Modifier.testTag("phone_switch_confirm"),
             ) { Text(stringResource(Res.string.messaging_use_phone)) }
         },
@@ -107,8 +155,9 @@ internal fun PhoneMessagingSettingsDialog(
     }
     LaunchedEffect(Unit) { refresh() }
     val current = status
+    val settingsStyle = LocalDinoSettings.current != null
     if (current != null && !current.active) {
-        UsePhoneForMessagingDialog(busy, error, current.expectedKey != null, dismiss) { password ->
+        UsePhoneForMessagingDialog(busy, error, current.expectedKey != null, dismiss, settingsStyle) { password ->
             busy = true
             error = null
             scope.launch {
@@ -129,22 +178,37 @@ internal fun PhoneMessagingSettingsDialog(
             }
         }
     } else {
+        val retry = error != null && current == null
+        val message = error ?: stringResource(
+            if (current?.active == true) Res.string.messaging_phone_ready else Res.string.messaging_checking_phone,
+        )
+        val action: () -> Unit = if (retry) ({
+            if (!busy) {
+                busy = true
+                error = null
+                scope.launch { refresh() }
+            }
+        }) else dismiss
+        val actionLabel = stringResource(if (retry) Res.string.retry else Res.string.dismiss)
+        if (settingsStyle) {
+            DinoDialog(
+                title = stringResource(Res.string.fix_message_encryption),
+                onDismiss = dismiss,
+                actions = { DinoButton(actionLabel, action) },
+            ) {
+                if (busy) DinoProgress()
+                if (error != null) DinoStatus(message, error = true) else DinoText(message)
+            }
+            return
+        }
         AlertDialog(
             onDismissRequest = dismiss,
             title = { Text(stringResource(Res.string.fix_message_encryption)) },
             text = {
-                Text(error ?: stringResource(if (current?.active == true) Res.string.messaging_phone_ready else Res.string.messaging_checking_phone))
+                Text(message)
             },
             confirmButton = {
-                if (error != null && current == null) {
-                    TextButton(onClick = {
-                        busy = true
-                        error = null
-                        scope.launch { refresh() }
-                    }) { Text(stringResource(Res.string.retry)) }
-                } else {
-                    TextButton(onClick = dismiss) { Text(stringResource(Res.string.dismiss)) }
-                }
+                TextButton(onClick = action) { Text(actionLabel) }
             },
         )
     }

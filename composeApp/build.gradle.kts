@@ -15,7 +15,7 @@ plugins {
 @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
 kotlin {
     androidTarget()
-    listOf(iosX64(), iosArm64(), iosSimulatorArm64()).forEach { target ->
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
             baseName = "SecMessageKit"
             isStatic = true
@@ -47,7 +47,9 @@ kotlin {
             implementation(compose.animation)
             implementation(compose.ui)
             implementation(compose.foundation)
-            implementation(compose.material3)
+            implementation(libs.compose.material3)
+            implementation(libs.compose.unstyled)
+            implementation(libs.haze)
             implementation(libs.androidx.navigation.compose)
             implementation(compose.components.resources)
             implementation(libs.kotlinx.coroutines.core)
@@ -75,13 +77,6 @@ kotlin {
             }
         }
 
-        getByName("iosX64Main").apply {
-            dependsOn(iosMain)
-            dependencies {
-                implementation(libs.ktor.client.darwin)
-            }
-        }
-
         getByName("iosArm64Main").apply {
             dependsOn(iosMain)
             dependencies {
@@ -99,7 +94,7 @@ kotlin {
         val iosTest by creating {
             dependsOn(getByName("commonTest"))
         }
-        listOf("iosX64Test", "iosArm64Test", "iosSimulatorArm64Test").forEach { targetTest ->
+        listOf("iosArm64Test", "iosSimulatorArm64Test").forEach { targetTest ->
             getByName(targetTest).dependsOn(iosTest)
         }
 
@@ -175,7 +170,6 @@ room {
 dependencies {
     add("kspAndroid", libs.room.compiler)
     add("kspDesktop", libs.room.compiler)
-    add("kspIosX64", libs.room.compiler)
     add("kspIosArm64", libs.room.compiler)
     add("kspIosSimulatorArm64", libs.room.compiler)
 }

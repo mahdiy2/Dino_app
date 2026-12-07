@@ -81,6 +81,124 @@ final class MobileLauncherTests: XCTestCase {
         XCTAssertTrue(created.waitForExistence(timeout: 10))
     }
 
+    func testFixtureOpensMobileSettingsDestinations() {
+        let app = XCUIApplication()
+        let previewRim = ProcessInfo.processInfo.environment["SECMESSAGE_QA_GLASS_RIM"]
+        app.launchEnvironment["DINO_GLASS_RIM"] = previewRim
+        app.launch()
+        let account = element(app, "feed_account")
+        if !account.waitForExistence(timeout: 5) {
+            openLogin(app)
+            enter("taskios", in: element(app, "login_username"), app: app)
+            enter(password, in: element(app, "login_password"), app: app)
+            element(app, "login_submit").tap()
+            denyNotificationsIfNeeded()
+            approvePhoneIfAsked(app)
+        }
+        XCTAssertTrue(account.waitForExistence(timeout: 20))
+        account.tap()
+        let settings = element(app, "profile_settings")
+        XCTAssertTrue(settings.waitForExistence(timeout: 15))
+        settings.tap()
+
+        let language = element(app, "settings_language")
+        XCTAssertTrue(language.waitForExistence(timeout: 10))
+        let title = settingsLabel(app, "Settings")
+        if !title.exists { language.tap() }
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        if previewRim != nil {
+            captureSettingsToolbar(app)
+            return
+        }
+
+        language.tap()
+        XCTAssertTrue(settingsLabel(app, "تنظیمات").waitForExistence(timeout: 10))
+        assertCenteredSettingsTitle(app)
+        language.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        assertCenteredSettingsTitle(app)
+
+        let media = element(app, "settings_media_submissions")
+        XCTAssertTrue(media.isHittable)
+        media.tap()
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        close.tap()
+
+        let blockList = element(app, "settings_block_list")
+        XCTAssertTrue(blockList.isHittable)
+        blockList.tap()
+        let refresh = app.buttons["Refresh"].firstMatch
+        XCTAssertTrue(refresh.waitForExistence(timeout: 10))
+        assertCenteredSettingsTitle(app)
+        refresh.tap()
+        app.buttons["Back"].firstMatch.tap()
+
+        let encryption = element(app, "settings_encryption")
+        XCTAssertTrue(encryption.waitForExistence(timeout: 10))
+        encryption.tap()
+        let closeEncryption = app.buttons.matching(NSPredicate(format: "label IN %@", ["Dismiss", "Not now"])).firstMatch
+        XCTAssertTrue(closeEncryption.waitForExistence(timeout: 10))
+        closeEncryption.tap()
+
+        tapSettingsRow(app, identifier: "settings_about")
+        XCTAssertTrue(app.buttons["Refresh"].firstMatch.waitForExistence(timeout: 10))
+        assertCenteredSettingsTitle(app)
+        app.buttons["Back"].firstMatch.tap()
+
+        let confirmation = settingsLabel(app, "Delete account?")
+        tapSettingsRow(app, identifier: "settings_delete_account")
+        if !confirmation.waitForExistence(timeout: 2) {
+            // A tap immediately after a swipe can stop list deceleration.
+            tapSettingsRow(app, identifier: "settings_delete_account")
+        }
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 10))
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(element(app, "settings_logout").waitForExistence(timeout: 10))
+
+        if ProcessInfo.processInfo.environment["SECMESSAGE_QA_SETTINGS_PREVIEW"] == "1" {
+            captureSettingsToolbar(app)
+        }
+    }
+
+    private func assertCenteredSettingsTitle(_ app: XCUIApplication) {
+        let title = element(app, "settings_toolbar_title")
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.frame.midX, app.frame.midX, accuracy: 3)
+        XCTAssertGreaterThan(title.frame.minY, app.frame.minY + 24)
+    }
+
+    private func captureSettingsToolbar(_ app: XCUIApplication) {
+        for _ in 0..<4 where !element(app, "settings_language").isHittable { app.swipeDown() }
+        assertCenteredSettingsTitle(app)
+        addSettingsScreenshot(app, named: "settings-top")
+
+        let title = element(app, "settings_toolbar_title")
+        let titleY = title.frame.midY
+        app.swipeUp()
+        assertCenteredSettingsTitle(app)
+        XCTAssertEqual(title.frame.midY, titleY, accuracy: 1)
+        addSettingsScreenshot(app, named: "settings-scrolled")
+    }
+
+    private func addSettingsScreenshot(_ app: XCUIApplication, named name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func tapSettingsRow(_ app: XCUIApplication, identifier: String) {
+        let row = element(app, identifier)
+        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+        XCTAssertTrue(row.isHittable, "Could not reach Settings row \(identifier)")
+        row.tap()
+    }
+
+    private func settingsLabel(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+    }
+
     func testFixtureSessionSurvivesRestartAndSearchesBackend() {
         let app = XCUIApplication()
         app.launch()

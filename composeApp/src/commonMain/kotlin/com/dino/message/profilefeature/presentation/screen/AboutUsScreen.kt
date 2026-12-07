@@ -93,6 +93,7 @@ import com.dino.message.threadfeature.presentation.component.PostContainer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.dino.message.corefeature.presentation.icons.AppIcons
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoSettings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,9 +107,26 @@ fun AboutUsScreen() {
     val linkFailed = stringResource(Res.string.about_us_open_link_failed)
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val openLink: (AboutUsLink) -> Unit = { link ->
+        if (runCatching { uriHandler.openUri(aboutUsAddress(link)) }.isFailure) {
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    if (link.type.equals("email", ignoreCase = true)) emailFailed else linkFailed,
+                )
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.refresh()
+    }
+
+    if (LocalDinoSettings.current != null) {
+        MobileAbout(
+            aboutUs, isLoading, error, snackbarHostState,
+            viewModel::navigateUp, viewModel::refresh, openLink, viewModel::openUserProfile,
+        )
+        return
     }
 
     Scaffold(
@@ -228,20 +246,7 @@ fun AboutUsScreen() {
                                 ) {
                                     AboutLinkCard(
                                         link = link,
-                                        onClick = {
-                                            val opened = runCatching { uriHandler.openUri(aboutUsAddress(link)) }.isSuccess
-                                            if (!opened) {
-                                                scope.launch {
-                                                    snackbarHostState.showSnackbar(
-                                                        if (link.type.equals("email", ignoreCase = true)) {
-                                                            emailFailed
-                                                        } else {
-                                                            linkFailed
-                                                        }
-                                                    )
-                                                }
-                                            }
-                                        },
+                                        onClick = { openLink(link) },
                                     )
                                 }
                             }
@@ -697,7 +702,7 @@ private fun TeamMemberColumnItem(
     }
 }
 
-private fun linkSubtitle(link: AboutUsLink): String {
+internal fun linkSubtitle(link: AboutUsLink): String {
     val raw = link.url.trim()
     if (raw.isBlank()) return link.type
 
@@ -708,7 +713,7 @@ private fun linkSubtitle(link: AboutUsLink): String {
     }
 }
 
-private fun iconForLinkType(type: String) = when (type.lowercase()) {
+internal fun iconForLinkType(type: String) = when (type.lowercase()) {
     "website" -> AppIcons.Language
     "source_code" -> AppIcons.Settings
     "email" -> AppIcons.Forum

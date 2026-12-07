@@ -1,9 +1,13 @@
 package com.dino.message.preview
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -46,6 +50,10 @@ import com.dino.message.corefeature.domain.model.AppTheme
 import com.dino.message.corefeature.domain.model.toBoolean
 import com.dino.message.corefeature.domain.network.NetworkStatusProvider
 import com.dino.message.corefeature.domain.upload.UploadMediaCategory
+import com.dino.message.corefeature.presentation.ui.dino.DinoBackdropMode
+import com.dino.message.corefeature.presentation.ui.dino.DinoGlassRim
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoBackdropMode
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoGlassRim
 import com.dino.message.corefeature.presentation.ui.theme.appTypography
 import com.dino.message.corefeature.presentation.ui.theme.secMessageColorScheme
 import com.dino.message.corefeature.presentation.util.UiEventBus
@@ -86,12 +94,17 @@ import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSBundle
 import platform.Foundation.NSDate
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
+import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.defaultTimeZone
 import platform.UIKit.UIViewController
 import platform.UIKit.UIActivityViewController
+import platform.UIKit.UIAccessibilityIsReduceTransparencyEnabled
+import platform.UIKit.UIAccessibilityReduceTransparencyStatusDidChangeNotification
 import platform.UIKit.popoverPresentationController
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.ref.WeakReference
@@ -161,7 +174,15 @@ class IosLauncher(backendUrl: String) {
                 return@ComposeUIViewController
             }
 
+            val rim = remember {
+                val name = if (kotlin.native.Platform.isDebugBinary) {
+                    NSProcessInfo.processInfo.environment["DINO_GLASS_RIM"]
+                } else null
+                DinoGlassRim.entries.firstOrNull { it.name == name } ?: DinoGlassRim.Directional
+            }
             CompositionLocalProvider(
+                LocalDinoBackdropMode provides rememberIosDinoBackdropMode(),
+                LocalDinoGlassRim provides rim,
                 LocalMobileConversationPlatform provides conversationPlatform,
                 LocalChatVoiceBubble provides { url, sent ->
                     val scope = rememberCoroutineScope()
@@ -382,4 +403,21 @@ private class IosRuntime(baseUrl: String) {
         ))
         return checkNotNull(directory.path)
     }
+}
+
+
+@Composable
+private fun rememberIosDinoBackdropMode(): DinoBackdropMode {
+    var reduceTransparency by remember { mutableStateOf(UIAccessibilityIsReduceTransparencyEnabled()) }
+    DisposableEffect(Unit) {
+        val center = NSNotificationCenter.defaultCenter
+        val observer = center.addObserverForName(
+            UIAccessibilityReduceTransparencyStatusDidChangeNotification,
+            `object` = null,
+            queue = NSOperationQueue.mainQueue,
+        ) { reduceTransparency = UIAccessibilityIsReduceTransparencyEnabled() }
+        reduceTransparency = UIAccessibilityIsReduceTransparencyEnabled()
+        onDispose { center.removeObserver(observer) }
+    }
+    return if (reduceTransparency) DinoBackdropMode.Opaque else DinoBackdropMode.Masked
 }

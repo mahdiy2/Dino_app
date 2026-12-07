@@ -546,7 +546,7 @@ class MusicPlaybackService : Service() {
             .setCategory(Notification.CATEGORY_TRANSPORT)
             .addAction(
                 Notification.Action.Builder(
-                    android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_rew),
+                    android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_media_rewind),
                     "-10s",
                     rewindIntent
                 ).build()
@@ -555,7 +555,7 @@ class MusicPlaybackService : Service() {
                 Notification.Action.Builder(
                     android.graphics.drawable.Icon.createWithResource(
                         this,
-                        if (state.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+                        if (state.isPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play
                     ),
                     if (state.isPlaying) "Pause" else "Play",
                     toggleIntent
@@ -563,14 +563,14 @@ class MusicPlaybackService : Service() {
             )
             .addAction(
                 Notification.Action.Builder(
-                    android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_ff),
+                    android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_media_forward),
                     "+10s",
                     forwardIntent
                 ).build()
             )
             .addAction(
                 Notification.Action.Builder(
-                    android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),
+                    android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_media_stop),
                     "Stop",
                     stopIntent
                 ).build()

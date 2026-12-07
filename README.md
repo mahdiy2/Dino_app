@@ -3,8 +3,8 @@
 Native Android client for SecMessage, built with Kotlin, Jetpack Compose, and a feature-based clean architecture.
 
 ## Tech Stack
-- Kotlin 2.1.20 + Android Gradle Plugin 8.9.2
-- Jetpack Compose (BOM 2025.06.01) + Material 3
+- Kotlin 2.3.20 + Android Gradle Plugin 8.13.2
+- Compose Multiplatform 1.11.0 + Material 3 + Compose Unstyled 2.6.0
 - Hilt for dependency injection
 - Ktor + OkHttp + kotlinx.serialization for API calls
 - Room for local persistence
@@ -64,8 +64,8 @@ From this directory:
 ## Run iOS in Xcode
 
 Open `iosApp/SecMessage.xcodeproj`, select **SecMessage**, and choose an iOS
-simulator. The scheme builds the shared Compose framework with Gradle. Use
-JDK 17 and a configured Android SDK for Gradle project setup. Debug builds
+simulator on an Apple silicon Mac. The scheme builds the shared Compose framework
+with Gradle. Use JDK 17 and a configured Android SDK for Gradle project setup. Debug builds
 default to `http://localhost:5057/` for the backend started with `python run.py`.
 For a physical iPhone, set `APP_BASE_URL` in Xcode to a backend URL reachable
 from the device.

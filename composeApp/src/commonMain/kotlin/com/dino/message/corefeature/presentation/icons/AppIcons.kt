@@ -2,1563 +2,750 @@ package com.dino.message.corefeature.presentation.icons
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
-import com.dino.message.corefeature.presentation.icons.AppIcons
 
+// Google Material Symbols Rounded artwork from @material-symbols/svg-400 0.50.0.
+// See material-symbols-license.txt in the packaged resources.
 object AppIcons {
-    val AccessTime: ImageVector
-        get() {
-            if (_accessTime != null) return _accessTime!!
-            _accessTime = appIcon(name = "AppIcons.AccessTime") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(12f,3f)
-                    lineTo(19f,7f)
-                    verticalLineTo(17f)
-                    lineTo(12f,21f)
-                    lineTo(5f,17f)
-                    verticalLineTo(7f)
-                    lineTo(12f,3f)
-                    moveTo(12f,7f)
-                    verticalLineTo(12f)
-                    lineTo(16f,14f)
-                }
-            }
-            return _accessTime!!
-        }
+    // schedule, FILL 1
+    val AccessTime: ImageVector by lazy {
+        materialSymbol(
+            "AccessTime",
+            "M513-492v-171q0-13-8.5-21.5T483-693q-13 0-21.5 8.5T453-663v183q0 6 2 11t6 10l144 149q9 10 22.5 9.5" +
+                "T650-310q9-9 9-22t-9-22L513-492ZM480-80q-82 0-155-31.5t-127.5-86Q143-252 111.5-325T80-480" +
+                "q0-82 31.5-155t86-127.5Q252-817 325-848.5T480-880q82 0 155 31.5t127.5 86Q817-708 848.5-635T880-480" +
+                "q0 82-31.5 155t-86 127.5Q708-143 635-111.5T480-80Z",
+        )
+    }
 
-    val Add: ImageVector
-        get() {
-            if (_add != null) return _add!!
-            _add = appIcon(name = "AppIcons.Add") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(12f,5f)
-                    verticalLineTo(19f)
-                    moveTo(5f,12f)
-                    horizontalLineTo(19f)
-                }
-            }
-            return _add!!
-        }
+    // add, FILL 1
+    val Add: ImageVector by lazy {
+        materialSymbol(
+            "Add",
+            "M450-450H230q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h220v-220" +
+                "q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v220h220" +
+                "q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H510v220" +
+                "q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37v-220Z",
+        )
+    }
 
-    val AlternateEmail: ImageVector
-        get() {
-            if (_alternateEmail != null) return _alternateEmail!!
-            _alternateEmail = appIcon(name = "AppIcons.AlternateEmail") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(12f,4f)
-                    lineTo(19f,8f)
-                    verticalLineTo(16f)
-                    lineTo(12f,20f)
-                    lineTo(5f,16f)
-                    verticalLineTo(8f)
-                    lineTo(12f,4f)
-                    moveTo(9f,12f)
-                    lineTo(12f,9f)
-                    lineTo(15f,12f)
-                    lineTo(12f,15f)
-                    lineTo(9f,12f)
-                }
-            }
-            return _alternateEmail!!
-        }
+    // alternate_email, FILL 1
+    val AlternateEmail: ImageVector by lazy {
+        materialSymbol(
+            "AlternateEmail",
+            "M480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880" +
+                "q83 0 156 31.5T763-763q54 54 85.5 127T880-480v53q0 56-39.34 94.5Q801.31-294 744-294" +
+                "q-36.08 0-68.04-17.5Q644-329 627-361q-26 34-65.08 50.5Q522.83-294 480-294q-77.61 0-132.3-54" +
+                "Q293-402 293-480.01q0-78.02 54.5-133Q402-668 480-668t132.5 54.99Q667-558.02 667-480v53" +
+                "q0 30.61 22.5 51.81Q712-354 743.5-354t54-21.19Q820-396.39 820-427v-53q0-142.38-99-241.19T480-820" +
+                "q-142 0-241 99t-99 241q0 142 98.81 241 98.82 99 241.19 99h184" +
+                "q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32Q676.75-80 664-80H480Zm90-310.75" +
+                "q37-36.75 37-89.25 0-54-37.06-91t-90-37Q427-608 390-571t-37 91q0 52.5 37.06 89.25t90 36.75" +
+                "Q533-354 570-390.75Z",
+        )
+    }
 
-    val ArrowBackIosNew: ImageVector
-        get() {
-            if (_arrowBackIosNew != null) return _arrowBackIosNew!!
-            _arrowBackIosNew = appIcon(name = "AppIcons.ArrowBackIosNew") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(15f,5f)
-                    lineTo(8f,12f)
-                    lineTo(15f,19f)
-                }
-            }
-            return _arrowBackIosNew!!
-        }
+    // chevron_left, FILL 1
+    val ArrowBackIosNew: ImageVector by lazy {
+        materialSymbol(
+            "ArrowBackIosNew",
+            "m406-481 177 177q9 9 8.5 21t-9.5 21q-9 9-21.5 9t-21.5-9L341-460q-5-5-7-10t-2-11q0-6 2-11t7-10l199-199" +
+                "q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L406-481Z",
+        )
+    }
 
-    val AttachFile: ImageVector
-        get() {
-            if (_attachFile != null) return _attachFile!!
-            _attachFile = appIcon(name = "AppIcons.AttachFile") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(8f,12f)
-                    lineTo(14f,6f)
-                    lineTo(18f,10f)
-                    lineTo(10f,18f)
-                    lineTo(6f,14f)
-                    lineTo(14f,6f)
-                }
-            }
-            return _attachFile!!
-        }
+    // attach_file, FILL 1
+    val AttachFile: ImageVector by lazy {
+        materialSymbol(
+            "AttachFile",
+            "M728-326q0 103-72.18 174.5-72.17 71.5-175 71.5Q378-80 305.5-151.5T233-326v-380q0-72.5 51.5-123.25" +
+                "T408-880q72 0 123.5 50.75T583-706v360q0 42-30 72t-72.5 30q-42.5 0-72.5-29.67-30-29.68-30-72.33v-340" +
+                "q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v340q0 17 12.5 29.5" +
+                "t30.64 12.5q18.14 0 30-12.5T523-346v-360q0-48-33.5-81t-81.71-33q-48.21 0-81.5 33.06T293-706v380" +
+                "q0 78 54.97 132T481-140q77.92 0 132.46-54Q668-248 668-326v-360" +
+                "q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v360Z",
+        )
+    }
 
-    val BarChart: ImageVector
-        get() {
-            if (_barChart != null) return _barChart!!
-            _barChart = appIcon(name = "AppIcons.BarChart") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(6f,20f)
-                    verticalLineTo(12f)
-                    moveTo(12f,20f)
-                    verticalLineTo(6f)
-                    moveTo(18f,20f)
-                    verticalLineTo(10f)
-                }
-            }
-            return _barChart!!
-        }
+    // bar_chart, FILL 1
+    val BarChart: ImageVector by lazy {
+        materialSymbol(
+            "BarChart",
+            "M690-160q-12.75 0-21.37-8.63Q660-177.25 660-190v-220q0-12.75 8.63-21.38Q677.25-440 690-440h80" +
+                "q12.75 0 21.38 8.62Q800-422.75 800-410v220q0 12.75-8.62 21.37Q782.75-160 770-160h-80Zm-250 0" +
+                "q-12.75 0-21.37-8.63Q410-177.25 410-190v-580q0-12.75 8.63-21.38Q427.25-800 440-800h80" +
+                "q12.75 0 21.38 8.62Q550-782.75 550-770v580q0 12.75-8.62 21.37Q532.75-160 520-160h-80Zm-250 0" +
+                "q-12.75 0-21.37-8.63Q160-177.25 160-190v-380q0-12.75 8.63-21.38Q177.25-600 190-600h80" +
+                "q12.75 0 21.38 8.62Q300-582.75 300-570v380q0 12.75-8.62 21.37Q282.75-160 270-160h-80Z",
+        )
+    }
 
-    val Block: ImageVector
-        get() {
-            if (_block != null) return _block!!
-            _block = appIcon(name = "AppIcons.Block") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(5f,5f)
-                    lineTo(19f,19f)
-                    moveTo(19f,5f)
-                    lineTo(5f,19f)
-                }
-            }
-            return _block!!
-        }
+    // block, FILL 1
+    val Block: ImageVector by lazy {
+        materialSymbol(
+            "Block",
+            "M324-111.5Q251-143 197-197t-85.5-127Q80-397 80-480t31.5-156Q143-709 197-763t127-85.5Q397-880 480-880" +
+                "t156 31.5Q709-817 763-763t85.5 127Q880-563 880-480t-31.5 156Q817-251 763-197t-127 85.5Q563-80 480-80" +
+                "t-156-31.5ZM699-220q11-9 21.5-18.86Q731-248.73 740-260L260-740q-11.27 9-21.14 19.5Q229-710 220-699" +
+                "l479 479Z",
+        )
+    }
 
-    val BrokenImage: ImageVector
-        get() {
-            if (_brokenImage != null) return _brokenImage!!
-            _brokenImage = appIcon(name = "AppIcons.BrokenImage") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(4f,6f)
-                    horizontalLineTo(20f)
-                    verticalLineTo(18f)
-                    horizontalLineTo(4f)
-                    verticalLineTo(6f)
-                    moveTo(6f,16f)
-                    lineTo(10f,12f)
-                    lineTo(13f,15f)
-                    lineTo(15f,13f)
-                    lineTo(19f,17f)
-                    moveTo(16f,9f)
-                    lineTo(16.01f,9f)
-                }
-            }
-            return _brokenImage!!
-        }
+    // broken_image, FILL 1
+    val BrokenImage: ImageVector by lazy {
+        materialSymbol(
+            "BrokenImage",
+            "M180-120q-24 0-42-18t-18-42v-272l82 82q9 9 21 9t21-9l151-151 149 149q9 9 21 9t21-9l150-150 104 104v238" +
+                "q0 24-18 42t-42 18H180Zm0-720h600q24 0 42 18t18 42v277l-83-83q-9-9-21-9t-21 9L565-436 416-585" +
+                "q-9-9-21-9t-21 9L223-434 120-537v-243q0-24 18-42t42-18Z",
+        )
+    }
 
-    val Brush: ImageVector
-        get() {
-            if (_brush != null) return _brush!!
-            _brush = appIcon(name = "AppIcons.Brush") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(6f,18f)
-                    lineTo(9f,21f)
-                    lineTo(12f,18f)
-                    moveTo(12f,18f)
-                    lineTo(20f,6f)
-                    lineTo(18f,4f)
-                    lineTo(10f,16f)
-                }
-            }
-            return _brush!!
-        }
+    // brush, FILL 1
+    val Brush: ImageVector by lazy {
+        materialSymbol(
+            "Brush",
+            "M215-117q-34 0-67-11.5T90-166q35-12 50-35t15-62q0-44 30.5-74.5T260-368q44 0 74.5 30.5T365-263" +
+                "q0 64-43.5 105T215-117Zm230-237-90-95 376-376q14-14 31-14.5t32 14.5l29 29q15 15 14.5 32.5T823-732" +
+                "L445-354Z",
+        )
+    }
 
-    val BugReport: ImageVector
-        get() {
-            if (_bugReport != null) return _bugReport!!
-            _bugReport = appIcon(name = "AppIcons.BugReport") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(7f,8f)
-                    horizontalLineTo(17f)
-                    verticalLineTo(18f)
-                    horizontalLineTo(7f)
-                    verticalLineTo(8f)
-                    moveTo(9f,5f)
-                    lineTo(15f,5f)
-                    moveTo(4f,11f)
-                    horizontalLineTo(7f)
-                    moveTo(17f,11f)
-                    horizontalLineTo(20f)
-                    moveTo(4f,15f)
-                    horizontalLineTo(7f)
-                    moveTo(17f,15f)
-                    horizontalLineTo(20f)
-                }
-            }
-            return _bugReport!!
-        }
+    // bug_report, FILL 1
+    val BugReport: ImageVector by lazy {
+        materialSymbol(
+            "BugReport",
+            "M480-120q-65.37 0-121.18-31Q303-182 276-240h-86" +
+                "q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h62q-7-26-7-52.67V-406" +
+                "h-56q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h56q0-29 .5-57.5" +
+                "T254-580h-64q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h90" +
+                "q14-28 37-49t51-35l-57-56q-8-8-8-19.79 0-11.78 8.42-20.35 7.72-7.86 19.65-7.86t19.93 8l74 74" +
+                "q27.67-10 56.34-10Q510-756 538-746l74-74q8-8 19.79-8 11.78 0 20.35 8.42 7.86 7.72 7.86 19.65T652-780" +
+                "l-56 56q28 14 49.4 35.67Q666.8-666.67 683-640h88" +
+                "q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5h-65" +
+                "q9 28 8.5 56.67-.5 28.66-.5 57.33h57" +
+                "q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5h-57q0 27 .5 53.5T708-300" +
+                "h63q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5h-86q-26 59-82.45 89.5" +
+                "Q546.11-120 480-120Zm-50-200h100" +
+                "q12.75 0 21.38-8.68 8.62-8.67 8.62-21.5 0-12.82-8.62-21.32-8.63-8.5-21.38-8.5H430" +
+                "q-12.75 0-21.37 8.68-8.63 8.67-8.63 21.5 0 12.82 8.63 21.32 8.62 8.5 21.37 8.5Zm0-173h100" +
+                "q12.75 0 21.38-8.68 8.62-8.67 8.62-21.5 0-12.82-8.62-21.32-8.63-8.5-21.38-8.5H430" +
+                "q-12.75 0-21.37 8.68-8.63 8.67-8.63 21.5 0 12.82 8.63 21.32 8.62 8.5 21.37 8.5Z",
+        )
+    }
 
-    val CameraAlt: ImageVector
-        get() {
-            if (_cameraAlt != null) return _cameraAlt!!
-            _cameraAlt = appIcon(name = "AppIcons.CameraAlt") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(4f,8f)
-                    horizontalLineTo(20f)
-                    verticalLineTo(19f)
-                    horizontalLineTo(4f)
-                    verticalLineTo(8f)
-                    moveTo(9f,8f)
-                    lineTo(10f,5f)
-                    horizontalLineTo(14f)
-                    lineTo(15f,8f)
-                    moveTo(9f,14f)
-                    lineTo(12f,11f)
-                    lineTo(15f,14f)
-                    lineTo(12f,17f)
-                    lineTo(9f,14f)
-                }
-            }
-            return _cameraAlt!!
-        }
+    // photo_camera, FILL 1
+    val CameraAlt: ImageVector by lazy {
+        materialSymbol(
+            "CameraAlt",
+            "M480-267q72 0 121-49t49-121q0-73-49-121.5T480-607q-73 0-121.5 48.5T310-437q0 72 48.5 121T480-267Zm0-60" +
+                "q-48 0-79-31.5T370-437q0-48 31-79t79-31q47 0 78.5 31t31.5 79q0 47-31.5 78.5T480-327ZM140-120" +
+                "q-24 0-42-18t-18-42v-513q0-23 18-41.5t42-18.5h147l55-66q8-11 20-16t26-5h184q14 0 26 5t20 16l55 66h147" +
+                "q23 0 41.5 18.5T880-693v513q0 24-18.5 42T820-120H140Z",
+        )
+    }
 
-    val Check: ImageVector
-        get() {
-            if (_check != null) return _check!!
-            _check = appIcon(name = "AppIcons.Check") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(5f,12.5f)
-                    lineTo(10f,17f)
-                    lineTo(19f,7f)
-                }
-            }
-            return _check!!
-        }
+    // check, FILL 1
+    val Check: ImageVector by lazy {
+        materialSymbol(
+            "Check",
+            "m378-332 363-363q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L399-267q-9 9-21 9t-21-9L175-449q-9-9-8.5-21.5" +
+                "T176-492q9-9 21.5-9t21.5 9l159 160Z",
+        )
+    }
 
-    val CheckCircle: ImageVector
-        get() {
-            if (_checkCircle != null) return _checkCircle!!
-            _checkCircle = appIcon(name = "AppIcons.CheckCircle") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(5f,12f)
-                    lineTo(10f,17f)
-                    lineTo(19f,7f)
-                    moveTo(12f,3f)
-                    lineTo(19f,7f)
-                    verticalLineTo(17f)
-                    lineTo(12f,21f)
-                    lineTo(5f,17f)
-                    verticalLineTo(7f)
-                    lineTo(12f,3f)
-                }
-            }
-            return _checkCircle!!
-        }
+    // check_circle, FILL 1
+    val CheckCircle: ImageVector by lazy {
+        materialSymbol(
+            "CheckCircle",
+            "m421-389-98-98q-9-9-22-9t-23 10q-9 9-9 22t9 22l122 123q9 9 21 9t21-9l239-239q10-10 10-23t-10-23" +
+                "q-10-9-23.5-8.5T635-603L421-389Zm59 309q-82 0-155-31.5t-127.5-86Q143-252 111.5-325T80-480" +
+                "q0-83 31.5-156t86-127Q252-817 325-848.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480" +
+                "q0 82-31.5 155T763-197.5q-54 54.5-127 86T480-80Z",
+        )
+    }
 
-    val Clear: ImageVector
-        get() {
-            if (_clear != null) return _clear!!
-            _clear = appIcon(name = "AppIcons.Clear") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(6f,6f)
-                    lineTo(18f,18f)
-                    moveTo(18f,6f)
-                    lineTo(6f,18f)
-                }
-            }
-            return _clear!!
-        }
+    // close, FILL 1
+    val Clear: ImageVector by lazy {
+        materialSymbol(
+            "Clear",
+            "M480-438 270-228q-9 9-21 9t-21-9q-9-9-9-21t9-21l210-210-210-210q-9-9-9-21t9-21q9-9 21-9t21 9" +
+                "l210 210 210-210q9-9 21-9t21 9q9 9 9 21t-9 21L522-480l210 210q9 9 9 21t-9 21q-9 9-21 9t-21-9L480-438Z",
+        )
+    }
 
-    val Close: ImageVector
-        get() {
-            if (_close != null) return _close!!
-            _close = appIcon(name = "AppIcons.Close") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(6f,6f)
-                    lineTo(18f,18f)
-                    moveTo(18f,6f)
-                    lineTo(6f,18f)
-                }
-            }
-            return _close!!
-        }
+    // close, FILL 1
+    val Close: ImageVector by lazy {
+        materialSymbol(
+            "Close",
+            "M480-438 270-228q-9 9-21 9t-21-9q-9-9-9-21t9-21l210-210-210-210q-9-9-9-21t9-21q9-9 21-9t21 9" +
+                "l210 210 210-210q9-9 21-9t21 9q9 9 9 21t-9 21L522-480l210 210q9 9 9 21t-9 21q-9 9-21 9t-21-9L480-438Z",
+        )
+    }
 
-    val ContentCopy: ImageVector
-        get() {
-            if (_contentCopy != null) return _contentCopy!!
-            _contentCopy = appIcon(name = "AppIcons.ContentCopy") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(8f,8f)
-                    horizontalLineTo(18f)
-                    verticalLineTo(20f)
-                    horizontalLineTo(8f)
-                    verticalLineTo(8f)
-                    moveTo(6f,4f)
-                    horizontalLineTo(16f)
-                    verticalLineTo(6f)
-                }
-            }
-            return _contentCopy!!
-        }
+    // content_copy, FILL 1
+    val ContentCopy: ImageVector by lazy {
+        materialSymbol(
+            "ContentCopy",
+            "M300-200q-24 0-42-18t-18-42v-560q0-24 18-42t42-18h440q24 0 42 18t18 42v560q0 24-18 42t-42 18H300Z" +
+                "M180-80q-24 0-42-18t-18-42v-590q0-13 8.5-21.5T150-760q13 0 21.5 8.5T180-730v590h470q13 0 21.5 8.5" +
+                "T680-110q0 13-8.5 21.5T650-80H180Z",
+        )
+    }
 
-    val Create: ImageVector
-        get() {
-            if (_create != null) return _create!!
-            _create = appIcon(name = "AppIcons.Create") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(5f,19f)
-                    lineTo(8f,14f)
-                    lineTo(17f,5f)
-                    lineTo(20f,8f)
-                    lineTo(11f,17f)
-                    lineTo(5f,19f)
-                }
-            }
-            return _create!!
-        }
+    // edit, FILL 1
+    val Create: ImageVector by lazy {
+        materialSymbol(
+            "Create",
+            "M150-120q-13 0-21.5-8.5T120-150v-73q0-12 5-23.5t13-19.5l557-556q8-8 19-12.5t23-4.5q11 0 22 4.5t20 12.5" +
+                "l44 44q9 9 13 20t4 22q0 11-4.5 22.5T823-694L266-138q-8 8-19.5 13t-23.5 5h-73Z" +
+                "m589-577 40-40-41-41-40 40 41 41Z",
+        )
+    }
 
-    val Crop: ImageVector
-        get() {
-            if (_crop != null) return _crop!!
-            _crop = appIcon(name = "AppIcons.Crop") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(6f,3f)
-                    verticalLineTo(18f)
-                    horizontalLineTo(21f)
-                    moveTo(3f,6f)
-                    horizontalLineTo(18f)
-                    verticalLineTo(21f)
-                }
-            }
-            return _crop!!
-        }
+    // crop, FILL 1
+    val Crop: ImageVector by lazy {
+        materialSymbol(
+            "Crop",
+            "M695-70v-135H265q-24 0-42-18t-18-42v-430H70q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32" +
+                "Q57.25-755 70-755h135v-135" +
+                "q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v625h625" +
+                "q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H755v135" +
+                "q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63Q695-57.25 695-70Zm0-255v-370H325v-60h370" +
+                "q24 0 42 18t18 42v370h-60Z",
+        )
+    }
 
-    val Delete: ImageVector
-        get() {
-            if (_delete != null) return _delete!!
-            _delete = appIcon(name = "AppIcons.Delete") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(7f,8f)
-                    verticalLineTo(20f)
-                    horizontalLineTo(17f)
-                    verticalLineTo(8f)
-                    moveTo(5f,6f)
-                    horizontalLineTo(19f)
-                    moveTo(9f,4f)
-                    horizontalLineTo(15f)
-                }
-            }
-            return _delete!!
-        }
+    // delete, FILL 1
+    val Delete: ImageVector by lazy {
+        materialSymbol(
+            "Delete",
+            "M261-120q-24.75 0-42.37-17.63Q201-155.25 201-180v-570h-11" +
+                "q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h158" +
+                "q0-13 8.63-21.5 8.62-8.5 21.37-8.5h204q12.75 0 21.38 8.62Q612-822.75 612-810h158" +
+                "q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5h-11v570" +
+                "q0 24.75-17.62 42.37Q723.75-120 699-120H261Zm157.5-154.63q8.5-8.62 8.5-21.37v-339" +
+                "q0-12.75-8.68-21.38-8.67-8.62-21.5-8.62-12.82 0-21.32 8.62-8.5 8.63-8.5 21.38v339" +
+                "q0 12.75 8.68 21.37 8.67 8.63 21.5 8.63 12.82 0 21.32-8.63Zm166 0q8.5-8.62 8.5-21.37v-339" +
+                "q0-12.75-8.68-21.38-8.67-8.62-21.5-8.62-12.82 0-21.32 8.62-8.5 8.63-8.5 21.38v339" +
+                "q0 12.75 8.68 21.37 8.67 8.63 21.5 8.63 12.82 0 21.32-8.63Z",
+        )
+    }
 
-    val DeleteForever: ImageVector
-        get() {
-            if (_deleteForever != null) return _deleteForever!!
-            _deleteForever = appIcon(name = "AppIcons.DeleteForever") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(7f,8f)
-                    verticalLineTo(20f)
-                    horizontalLineTo(17f)
-                    verticalLineTo(8f)
-                    moveTo(5f,6f)
-                    horizontalLineTo(19f)
-                    moveTo(9f,11f)
-                    lineTo(15f,17f)
-                    moveTo(15f,11f)
-                    lineTo(9f,17f)
-                }
-            }
-            return _deleteForever!!
-        }
+    // delete_forever, FILL 1
+    val DeleteForever: ImageVector by lazy {
+        materialSymbol(
+            "DeleteForever",
+            "M261-120q-25 0-42.5-17.5T201-180v-570h-11q-13 0-21.5-8.5T160-780q0-13 8.5-21.5T190-810h158" +
+                "q0-13 8.5-21.5T378-840h204q13 0 21.5 8.5T612-810h158q13 0 21.5 8.5T800-780q0 13-8.5 21.5T770-750h-11" +
+                "v570q0 25-17.5 42.5T699-120H261Zm219-300 96 97q10 10 24 10.5t24-10.5q10-10 10-23.5T624-370" +
+                "l-96-98 96-98q10-10 10-23.5T624-613q-10-10-24-10t-24 10l-96 97-95-97q-10-10-24-10t-24 10q-10 10-10 24" +
+                "t10 24l96 97-96 97q-10 10-10 24t10 24q10 10 24 10t24-10l95-97Z",
+        )
+    }
 
-    val Done: ImageVector
-        get() {
-            if (_done != null) return _done!!
-            _done = appIcon(name = "AppIcons.Done") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(12f,10f)
-                    verticalLineTo(17f)
-                    moveTo(12f,7f)
-                    lineTo(12.01f,7f)
-                    moveTo(12f,3f)
-                    lineTo(19f,7f)
-                    verticalLineTo(17f)
-                    lineTo(12f,21f)
-                    lineTo(5f,17f)
-                    verticalLineTo(7f)
-                    lineTo(12f,3f)
-                }
-            }
-            return _done!!
-        }
+    // check, FILL 1
+    val Done: ImageVector by lazy {
+        materialSymbol(
+            "Done",
+            "m378-332 363-363q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L399-267q-9 9-21 9t-21-9L175-449q-9-9-8.5-21.5" +
+                "T176-492q9-9 21.5-9t21.5 9l159 160Z",
+        )
+    }
 
-    val DoneAll: ImageVector
-        get() {
-            if (_doneAll != null) return _doneAll!!
-            _doneAll = appIcon(name = "AppIcons.DoneAll") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(12f,10f)
-                    verticalLineTo(17f)
-                    moveTo(12f,7f)
-                    lineTo(12.01f,7f)
-                    moveTo(12f,3f)
-                    lineTo(19f,7f)
-                    verticalLineTo(17f)
-                    lineTo(12f,21f)
-                    lineTo(5f,17f)
-                    verticalLineTo(7f)
-                    lineTo(12f,3f)
-                }
-            }
-            return _doneAll!!
-        }
+    // done_all, FILL 1
+    val DoneAll: ImageVector by lazy {
+        materialSymbol(
+            "DoneAll",
+            "M91-445q-9-9-8.5-21.5T92-488q9-9 21.5-9t21.5 9l159 160 11 11 11 11q9 9 9 21t-9 21l-1 1q-9 9-21 9t-21-9" +
+                "L91-445Zm373 117 363-363q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L485-263q-9 9-21 9t-21-9L261-445" +
+                "q-9-9-8.5-21.5T262-488q9-9 21.5-9t21.5 9l159 160Zm236-320L485-433q-9 9-21 8.5t-21-9.5q-9-9-9-21.5" +
+                "t9-21.5l214-214q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5Z",
+        )
+    }
 
-    val Download: ImageVector
-        get() {
-            if (_download != null) return _download!!
-            _download = appIcon(name = "AppIcons.Download") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(12f,4f)
-                    verticalLineTo(15f)
-                    moveTo(8f,11f)
-                    lineTo(12f,15f)
-                    lineTo(16f,11f)
-                    moveTo(5f,19f)
-                    horizontalLineTo(19f)
-                }
-            }
-            return _download!!
-        }
+    // download, FILL 1
+    val Download: ImageVector by lazy {
+        materialSymbol(
+            "Download",
+            "M469-327q-5-2-10-7L308-485q-9-9.27-8.5-21.64.5-12.36 9.11-21.36 9.39-9 21.89-9t21.5 9l98 99v-341" +
+                "q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v341l99-99" +
+                "q8.8-9 20.9-8.5 12.1.5 21.49 9.5 8.61 9 8.61 21.5t-9 21.5L501-334" +
+                "q-5 5-10.13 7-5.14 2-11 2-5.87 0-10.87-2ZM220-160q-24 0-42-18t-18-42v-113" +
+                "q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v113h520v-113" +
+                "q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v113q0 24-18 42t-42 18" +
+                "H220Z",
+        )
+    }
 
-    val Edit: ImageVector
-        get() {
-            if (_edit != null) return _edit!!
-            _edit = appIcon(name = "AppIcons.Edit") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(5f,19f)
-                    lineTo(8f,14f)
-                    lineTo(17f,5f)
-                    lineTo(20f,8f)
-                    lineTo(11f,17f)
-                    lineTo(5f,19f)
-                }
-            }
-            return _edit!!
-        }
+    // edit, FILL 1
+    val Edit: ImageVector by lazy {
+        materialSymbol(
+            "Edit",
+            "M150-120q-13 0-21.5-8.5T120-150v-73q0-12 5-23.5t13-19.5l557-556q8-8 19-12.5t23-4.5q11 0 22 4.5t20 12.5" +
+                "l44 44q9 9 13 20t4 22q0 11-4.5 22.5T823-694L266-138q-8 8-19.5 13t-23.5 5h-73Z" +
+                "m589-577 40-40-41-41-40 40 41 41Z",
+        )
+    }
 
-    val ErrorOutline: ImageVector
-        get() {
-            if (_errorOutline != null) return _errorOutline!!
-            _errorOutline = appIcon(name = "AppIcons.ErrorOutline") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(12f,10f)
-                    verticalLineTo(17f)
-                    moveTo(12f,7f)
-                    lineTo(12.01f,7f)
-                    moveTo(12f,3f)
-                    lineTo(19f,7f)
-                    verticalLineTo(17f)
-                    lineTo(12f,21f)
-                    lineTo(5f,17f)
-                    verticalLineTo(7f)
-                    lineTo(12f,3f)
-                }
-            }
-            return _errorOutline!!
-        }
+    // error, FILL 1
+    val ErrorOutline: ImageVector by lazy {
+        materialSymbol(
+            "ErrorOutline",
+            "M503.5-289.48q9.5-9.48 9.5-23.5t-9.48-23.52q-9.48-9.5-23.5-9.5t-23.52 9.48q-9.5 9.48-9.5 23.5" +
+                "t9.48 23.52q9.48 9.5 23.5 9.5t23.52-9.48Zm1-152.15q8.5-8.62 8.5-21.37v-193" +
+                "q0-12.75-8.68-21.38-8.67-8.62-21.5-8.62-12.82 0-21.32 8.62-8.5 8.63-8.5 21.38v193" +
+                "q0 12.75 8.68 21.37 8.67 8.63 21.5 8.63 12.82 0 21.32-8.63ZM480.27-80q-82.74 0-155.5-31.5" +
+                "Q252-143 197.5-197.5t-86-127.34Q80-397.68 80-480.5t31.5-155.66Q143-709 197.5-763t127.34-85.5" +
+                "Q397.68-880 480.5-880t155.66 31.5Q709-817 763-763t85.5 127Q880-563 880-480.27q0 82.74-31.5 155.5" +
+                "Q817-252 763-197.68q-54 54.31-127 86Q563-80 480.27-80Z",
+        )
+    }
 
-    val ExitToApp: ImageVector
-        get() {
-            if (_exitToApp != null) return _exitToApp!!
-            _exitToApp = appIcon(name = "AppIcons.ExitToApp") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(5f,5f)
-                    horizontalLineTo(14f)
-                    verticalLineTo(9f)
-                    moveTo(14f,15f)
-                    verticalLineTo(19f)
-                    horizontalLineTo(5f)
-                    verticalLineTo(5f)
-                    moveTo(11f,12f)
-                    horizontalLineTo(21f)
-                    moveTo(17f,8f)
-                    lineTo(21f,12f)
-                    lineTo(17f,16f)
-                }
-            }
-            return _exitToApp!!
-        }
+    // logout, FILL 1
+    val ExitToApp: ImageVector by lazy {
+        materialSymbol(
+            "ExitToApp",
+            "M180-120q-24 0-42-18t-18-42v-600q0-24 18-42t42-18h269" +
+                "q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H180v600h269" +
+                "q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H180Zm545-330H390" +
+                "q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h333l-81-81q-9-9-8.5-21" +
+                "t9.5-21q9-9 21.5-9t21.5 9l133 133q9 9 9 21t-9 21L687-326" +
+                "q-8.8 9-20.9 8.5-12.1-.5-21.49-9.5-8.61-9-8.61-21.5t9-21.5l80-80Z",
+        )
+    }
 
-    val Favorite: ImageVector
-        get() {
-            if (_favorite != null) return _favorite!!
-            _favorite = appIcon(name = "AppIcons.Favorite") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(12f,20f)
-                    lineTo(6f,14f)
-                    lineTo(5f,9f)
-                    lineTo(8f,6f)
-                    lineTo(12f,9f)
-                    lineTo(16f,6f)
-                    lineTo(19f,9f)
-                    lineTo(18f,14f)
-                    lineTo(12f,20f)
-                }
-            }
-            return _favorite!!
-        }
+    // favorite, FILL 1
+    val Favorite: ImageVector by lazy {
+        materialSymbol(
+            "Favorite",
+            "M458-144q-11-4-19-12l-53-49Q262-320 171-424.5T80-643q0-90 60.5-150.5T290-854q51 0 101 24.5t89 80.5" +
+                "q44-56 91-80.5t99-24.5q89 0 149.5 60.5T880-643q0 114-91 218.5T574-205l-53 49q-8 8-19 12t-22 4" +
+                "q-11 0-22-4Z",
+        )
+    }
 
-    val FavoriteBorder: ImageVector
-        get() {
-            if (_favoriteBorder != null) return _favoriteBorder!!
-            _favoriteBorder = appIcon(name = "AppIcons.FavoriteBorder") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(12f,20f)
-                    lineTo(6f,14f)
-                    lineTo(5f,9f)
-                    lineTo(8f,6f)
-                    lineTo(12f,9f)
-                    lineTo(16f,6f)
-                    lineTo(19f,9f)
-                    lineTo(18f,14f)
-                    lineTo(12f,20f)
-                }
-            }
-            return _favoriteBorder!!
-        }
+    // favorite, FILL 0
+    val FavoriteBorder: ImageVector by lazy {
+        materialSymbol(
+            "FavoriteBorder",
+            "M458.19-144Q447-148 439-156l-53-49Q262-320 171-424.5T80-643q0-90.15 60.5-150.58Q201-854 290-854" +
+                "q51 0 101 24.5t89 80.5q44-56 91-80.5t99-24.5q89 0 149.5 60.42Q880-733.15 880-643q0 114-91 218.5" +
+                "T574-205l-53 49q-8.25 8.38-19.12 12.19Q491-140 480.19-140q-10.8 0-22-4ZM454-683q-27-49-71-80t-93-31" +
+                "q-66 0-108 42.5t-42 108.93q0 57.57 38.88 121.22 38.88 63.66 93 123.5Q326-338 384-286.5" +
+                "q58 51.5 96 86.5 38-34 96-86t112-112.5q54-60.5 93-124.19T820-643q0-66-42.5-108.5T670-794" +
+                "q-50 0-93.5 30.5T504-683q-5 8-11 11.5t-14 3.5q-8 0-14.5-3.5T454-683Zm26 186Z",
+        )
+    }
 
-    val FormatColorFill: ImageVector
-        get() {
-            if (_formatColorFill != null) return _formatColorFill!!
-            _formatColorFill = appIcon(name = "AppIcons.FormatColorFill") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(7f,13f)
-                    lineTo(12f,5f)
-                    lineTo(17f,13f)
-                    lineTo(12f,18f)
-                    lineTo(7f,13f)
-                    moveTo(12f,18f)
-                    horizontalLineTo(20f)
-                }
-            }
-            return _formatColorFill!!
-        }
+    // format_color_fill, FILL 1
+    val FormatColorFill: ImageVector by lazy {
+        materialSymbol(
+            "FormatColorFill",
+            "m320-939 326 327q23 22.8 23 56.5T646-499L468-321q-23 23-54 23t-54-23L182-499" +
+                "q-23-22.77-23-56.44 0-33.66 23-56.44L371-801l-95-95" +
+                "q-9-9.27-8.5-21.64.5-12.36 9.5-21.75 9-8.61 21.5-8.61t21.5 9Zm94 181L215-559h398L414-758Zm287 455.85" +
+                "Q680-323.3 680-353q0-17.35 8-37.17Q696-410 710-431q8-13 19.5-28t22.5-28q11 13 22.5 28t19.5 28" +
+                "q14 21 22 40.83 8 19.82 8 37.17 0 29.7-21.21 50.85-21.21 21.15-51 21.15T701-302.15ZM140 1" +
+                "q-24.75 0-42.37-17.88Q80-34.77 80-59.88 80-85 97.92-102.5 115.84-120 141-120h679q24.75 0 42.38 17.68" +
+                "Q880-84.65 880-59.82 880-35 862.08-17T819 1H140Z",
+        )
+    }
 
-    val FormatColorText: ImageVector
-        get() {
-            if (_formatColorText != null) return _formatColorText!!
-            _formatColorText = appIcon(name = "AppIcons.FormatColorText") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(5f,20f)
-                    horizontalLineTo(19f)
-                    moveTo(8f,16f)
-                    lineTo(12f,5f)
-                    lineTo(16f,16f)
-                    moveTo(9f,13f)
-                    horizontalLineTo(15f)
-                }
-            }
-            return _formatColorText!!
-        }
+    // format_color_text, FILL 1
+    val FormatColorText: ImageVector by lazy {
+        materialSymbol(
+            "FormatColorText",
+            "M110 0Q97 0 88.5-8.5T80-30v-100q0-13 8.5-21.5T110-160h740q13 0 21.5 8.5T880-130v100q0 13-8.5 21.5" +
+                "T850 0H110Zm161-280q-19 0-29-15.5t-3-32.5l192-488q5-11 14-17.5t20-6.5h30q11 0 20 6.5t14 17.5l192 489" +
+                "q7 17-3.5 32T689-280q-11 0-20-6t-13-17l-48-127H352l-49 128q-4 10-12.5 16t-19.5 6Zm105-214h208L482-765" +
+                "h-4L376-494Z",
+        )
+    }
 
-    val Forum: ImageVector
-        get() {
-            if (_forum != null) return _forum!!
-            _forum = appIcon(name = "AppIcons.Forum") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(12f,10f)
-                    verticalLineTo(17f)
-                    moveTo(12f,7f)
-                    lineTo(12.01f,7f)
-                    moveTo(12f,3f)
-                    lineTo(19f,7f)
-                    verticalLineTo(17f)
-                    lineTo(12f,21f)
-                    lineTo(5f,17f)
-                    verticalLineTo(7f)
-                    lineTo(12f,3f)
-                }
-            }
-            return _forum!!
-        }
+    // forum, FILL 1
+    val Forum: ImageVector by lazy {
+        materialSymbol(
+            "Forum",
+            "M850-123q-5 0-10.5-2t-10.5-7L721-240H300q-25 0-42.5-17.5T240-300v-80h440q25 0 42.5-17.5T740-440v-280" +
+                "h80q25 0 42.5 17.5T880-660v507q0 14-9.5 22t-20.5 8ZM110-322q-11 0-20.5-8T80-352v-468q0-25 17.5-42.5" +
+                "T140-880h480q25 0 42.5 17.5T680-820v320q0 25-17.5 42.5T620-440H240L131-331q-5 5-10.5 7t-10.5 2Z",
+        )
+    }
 
-    val Group: ImageVector
-        get() {
-            if (_group != null) return _group!!
-            _group = appIcon(name = "AppIcons.Group") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(8f,9f)
-                    lineTo(10f,7f)
-                    lineTo(12f,9f)
-                    lineTo(10f,11f)
-                    lineTo(8f,9f)
-                    moveTo(14f,9f)
-                    lineTo(16f,7f)
-                    lineTo(18f,9f)
-                    lineTo(16f,11f)
-                    lineTo(14f,9f)
-                    moveTo(4f,20f)
-                    lineTo(7f,15f)
-                    horizontalLineTo(17f)
-                    lineTo(20f,20f)
-                }
-            }
-            return _group!!
-        }
+    // group, FILL 1
+    val Group: ImageVector by lazy {
+        materialSymbol(
+            "Group",
+            "M38-254q0-35 18-63.5t50-42.5q73-32 131.5-46T358-420q62 0 120 14t131 46q32 14 50.5 42.5T678-254v34" +
+                "q0 25-17.5 42.5T618-160H98q-25 0-42.5-17.5T38-220v-34Zm686 94q5-15 9.5-29.5T738-220v-34q0-63-29-101.5" +
+                "T622-420q69 8 130 22t99 34q33 19 52 47t19 63v34q0 25-17.5 42.5T862-160H724ZM250-523q-42-42-42-108" +
+                "t42-108q42-42 108-42t108 42q42 42 42 108t-42 108q-42 42-108 42t-108-42Zm426 0" +
+                "q-42 42-108 42-11 0-24.5-1.5T519-488q24-25 36.5-61.5T568-631q0-45-12.5-79.5T519-774q11-3 24.5-5t24.5-2" +
+                "q66 0 108 42t42 108q0 66-42 108Z",
+        )
+    }
 
-    val Image: ImageVector
-        get() {
-            if (_image != null) return _image!!
-            _image = appIcon(name = "AppIcons.Image") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(4f,6f)
-                    horizontalLineTo(20f)
-                    verticalLineTo(18f)
-                    horizontalLineTo(4f)
-                    verticalLineTo(6f)
-                    moveTo(6f,16f)
-                    lineTo(10f,12f)
-                    lineTo(13f,15f)
-                    lineTo(15f,13f)
-                    lineTo(19f,17f)
-                    moveTo(16f,9f)
-                    lineTo(16.01f,9f)
-                }
-            }
-            return _image!!
-        }
+    // image, FILL 1
+    val Image: ImageVector by lazy {
+        materialSymbol(
+            "Image",
+            "M180-120q-24 0-42-18t-18-42v-600q0-24 18-42t42-18h600q24 0 42 18t18 42v600q0 24-18 42t-42 18H180Z" +
+                "m86-157h429q9 0 13-8t-1-16L590-457q-5-6-12-6t-12 6L446-302l-81-111q-5-6-12-6t-12 6l-86 112q-6 8-2 16" +
+                "t13 8Z",
+        )
+    }
 
-    val Info: ImageVector
-        get() {
-            if (_info != null) return _info!!
-            _info = appIcon(name = "AppIcons.Info") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(12f,10f)
-                    verticalLineTo(17f)
-                    moveTo(12f,7f)
-                    lineTo(12.01f,7f)
-                    moveTo(12f,3f)
-                    lineTo(19f,7f)
-                    verticalLineTo(17f)
-                    lineTo(12f,21f)
-                    lineTo(5f,17f)
-                    verticalLineTo(7f)
-                    lineTo(12f,3f)
-                }
-            }
-            return _info!!
-        }
+    // info, FILL 1
+    val Info: ImageVector by lazy {
+        materialSymbol(
+            "Info",
+            "M504.5-288.63q8.5-8.62 8.5-21.37v-180" +
+                "q0-12.75-8.68-21.38-8.67-8.62-21.5-8.62-12.82 0-21.32 8.62-8.5 8.63-8.5 21.38v180" +
+                "q0 12.75 8.68 21.37 8.67 8.63 21.5 8.63 12.82 0 21.32-8.63Zm-1-314.57" +
+                "q9.5-9.2 9.5-22.8 0-14.45-9.48-24.22-9.48-9.78-23.5-9.78t-23.52 9.78Q447-640.45 447-626" +
+                "q0 13.6 9.48 22.8 9.48 9.2 23.5 9.2t23.52-9.2ZM480.27-80q-82.74 0-155.5-31.5Q252-143 197.5-197.5" +
+                "t-86-127.34Q80-397.68 80-480.5t31.5-155.66Q143-709 197.5-763t127.34-85.5Q397.68-880 480.5-880" +
+                "t155.66 31.5Q709-817 763-763t85.5 127Q880-563 880-480.27q0 82.74-31.5 155.5Q817-252 763-197.68" +
+                "q-54 54.31-127 86Q563-80 480.27-80Z",
+        )
+    }
 
-    val KeyboardArrowRight: ImageVector
-        get() {
-            if (_keyboardArrowRight != null) return _keyboardArrowRight!!
-            _keyboardArrowRight = appIcon(name = "AppIcons.KeyboardArrowRight") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(9f,5f)
-                    lineTo(16f,12f)
-                    lineTo(9f,19f)
-                }
-            }
-            return _keyboardArrowRight!!
-        }
+    // chevron_right, FILL 1
+    val KeyboardArrowRight: ImageVector by lazy {
+        materialSymbol(
+            "KeyboardArrowRight",
+            "M530-481 353-658q-9-9-8.5-21t9.5-21q9-9 21.5-9t21.5 9l198 198q5 5 7 10t2 11q0 6-2 11t-7 10L396-261" +
+                "q-9 9-21 8.5t-21-9.5q-9-9-9-21.5t9-21.5l176-176Z",
+        )
+    }
 
-    val Language: ImageVector
-        get() {
-            if (_language != null) return _language!!
-            _language = appIcon(name = "AppIcons.Language") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(12f,3f)
-                    lineTo(19f,7f)
-                    verticalLineTo(17f)
-                    lineTo(12f,21f)
-                    lineTo(5f,17f)
-                    verticalLineTo(7f)
-                    lineTo(12f,3f)
-                    moveTo(5f,12f)
-                    horizontalLineTo(19f)
-                    moveTo(12f,3f)
-                    verticalLineTo(21f)
-                }
-            }
-            return _language!!
-        }
+    // language, FILL 1
+    val Language: ImageVector by lazy {
+        materialSymbol(
+            "Language",
+            "M323-111.5Q250-143 196-197t-85-127.5Q80-398 80-482t31-156.5Q142-711 196-765t127-84.5Q396-880 480-880" +
+                "t157 30.5Q710-819 764-765t85 126.5Q880-566 880-482t-31 157.5Q818-251 764-197t-127 85.5Q564-80 480-80" +
+                "t-157-31.5ZM480-138q35-36 58.5-82.5T577-331H384q14 60 37.5 108t58.5 85Zm-85-12q-25-38-43-82t-30-99H172" +
+                "q38 71 88 111.5T395-150Zm171-1q72-23 129.5-69T788-331H639q-13 54-30.5 98T566-151ZM152-391h159" +
+                "q-3-27-3.5-48.5T307-482q0-25 1-44.5t4-43.5H152q-7 24-9.5 43t-2.5 45q0 26 2.5 46.5T152-391Zm221 0h215" +
+                "q4-31 5-50.5t1-40.5q0-20-1-38.5t-5-49.5H373q-4 31-5 49.5t-1 38.5q0 21 1 40.5t5 50.5Zm275 0h160" +
+                "q7-24 9.5-44.5T820-482q0-26-2.5-45t-9.5-43H649q3 35 4 53.5t1 34.5q0 22-1.5 41.5T648-391Zm-10-239h150" +
+                "q-33-69-90.5-115T565-810q25 37 42.5 80T638-630Zm-254 0h194q-11-53-37-102.5T480-820q-32 27-54 71" +
+                "t-42 119Zm-212 0h151q11-54 28-96.5t43-82.5q-75 19-131 64t-91 115Z",
+        )
+    }
 
-    val LibraryMusic: ImageVector
-        get() {
-            if (_libraryMusic != null) return _libraryMusic!!
-            _libraryMusic = appIcon(name = "AppIcons.LibraryMusic") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(6f,4f)
-                    horizontalLineTo(18f)
-                    verticalLineTo(20f)
-                    horizontalLineTo(6f)
-                    verticalLineTo(4f)
-                    moveTo(11f,16f)
-                    lineTo(8f,18f)
-                    lineTo(6f,16f)
-                    lineTo(9f,14f)
-                    lineTo(11f,16f)
-                    moveTo(11f,16f)
-                    verticalLineTo(8f)
-                    lineTo(16f,7f)
-                }
-            }
-            return _libraryMusic!!
-        }
+    // queue_music, FILL 1
+    val LibraryMusic: ImageVector by lazy {
+        materialSymbol(
+            "LibraryMusic",
+            "M642.94-160q-47.94 0-81.44-33.56t-33.5-81.5q0-47.94 32.67-81.44Q593.33-390 640-390q15.97 0 30.48 3" +
+                "Q685-384 698-377v-308q0-14.88 10.35-24.94T734-720h111q14.88 0 24.94 10.29t10.06 25.5" +
+                "Q880-669 869.94-659T845-649h-87v375q0 47.5-33.56 80.75T642.94-160ZM150-320" +
+                "q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h246" +
+                "q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H150Zm0-170" +
+                "q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h413" +
+                "q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H150Zm0-170" +
+                "q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h413" +
+                "q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H150Z",
+        )
+    }
 
-    val Link: ImageVector
-        get() {
-            if (_link != null) return _link!!
-            _link = appIcon(name = "AppIcons.Link") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(8f,12f)
-                    horizontalLineTo(16f)
-                    moveTo(9f,8f)
-                    lineTo(6f,8f)
-                    lineTo(3f,12f)
-                    lineTo(6f,16f)
-                    lineTo(9f,16f)
-                    moveTo(15f,8f)
-                    lineTo(18f,8f)
-                    lineTo(21f,12f)
-                    lineTo(18f,16f)
-                    lineTo(15f,16f)
-                }
-            }
-            return _link!!
-        }
+    // link, FILL 1
+    val Link: ImageVector by lazy {
+        materialSymbol(
+            "Link",
+            "M280-280q-83 0-141.5-58.5T80-480q0-83 58.5-141.5T280-680h140" +
+                "q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H280" +
+                "q-58.33 0-99.17 40.76-40.83 40.77-40.83 99Q140-422 180.83-381q40.84 41 99.17 41h140" +
+                "q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H280Zm75-170" +
+                "q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h250" +
+                "q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H355Zm185 170" +
+                "q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h140" +
+                "q58.33 0 99.17-40.76 40.83-40.77 40.83-99Q820-538 779.17-579q-40.84-41-99.17-41H540" +
+                "q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h140q83 0 141.5 58.5" +
+                "T880-480q0 83-58.5 141.5T680-280H540Z",
+        )
+    }
 
-    val Mic: ImageVector
-        get() {
-            if (_mic != null) return _mic!!
-            _mic = appIcon(name = "AppIcons.Mic") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(12f,4f)
-                    lineTo(15f,7f)
-                    verticalLineTo(12f)
-                    lineTo(12f,15f)
-                    lineTo(9f,12f)
-                    verticalLineTo(7f)
-                    lineTo(12f,4f)
-                    moveTo(5f,12f)
-                    lineTo(8f,18f)
-                    lineTo(12f,19f)
-                    lineTo(16f,18f)
-                    lineTo(19f,12f)
-                    moveTo(12f,19f)
-                    verticalLineTo(22f)
-                }
-            }
-            return _mic!!
-        }
+    // mic, FILL 1
+    val Mic: ImageVector by lazy {
+        materialSymbol(
+            "Mic",
+            "M408-453.92q-29-30.91-29-75.08v-251q0-41.67 29.44-70.83Q437.88-880 479.94-880t71.56 29.17" +
+                "Q581-821.67 581-780v251q0 44.17-29 75.08Q523-423 480-423t-72-30.92ZM450-150v-106q-96-11-166.5-77.5" +
+                "T202-498q-2-12.85 6.59-21.93 8.6-9.07 21.5-9.07 12.91 0 21.41 9t10.5 22q12 81 74.71 132.5" +
+                "Q399.42-314 479.65-314q81.35 0 143.85-51.5T698-498" +
+                "q2-13 10.68-22 8.67-9 21.5-9 12.82 0 21.32 9.07 8.5 9.08 6.5 21.93-11 97-81 164t-167 78v106" +
+                "q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37Z",
+        )
+    }
 
-    val MoreVert: ImageVector
-        get() {
-            if (_moreVert != null) return _moreVert!!
-            _moreVert = appIcon(name = "AppIcons.MoreVert") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(12f,7f)
-                    lineTo(12.01f,7f)
-                    moveTo(12f,12f)
-                    lineTo(12.01f,12f)
-                    moveTo(12f,17f)
-                    lineTo(12.01f,17f)
-                }
-            }
-            return _moreVert!!
-        }
+    // more_vert, FILL 1
+    val MoreVert: ImageVector by lazy {
+        materialSymbol(
+            "MoreVert",
+            "M479.86-160Q460-160 446-174.14t-14-34Q432-228 446.14-242t34-14Q500-256 514-241.86t14 34" +
+                "Q528-188 513.86-174t-34 14Zm0-272Q460-432 446-446.14t-14-34Q432-500 446.14-514t34-14" +
+                "Q500-528 514-513.86t14 34Q528-460 513.86-446t-34 14Zm0-272Q460-704 446-718.14t-14-34" +
+                "Q432-772 446.14-786t34-14Q500-800 514-785.86t14 34Q528-732 513.86-718t-34 14Z",
+        )
+    }
 
-    val Movie: ImageVector
-        get() {
-            if (_movie != null) return _movie!!
-            _movie = appIcon(name = "AppIcons.Movie") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(4f,6f)
-                    horizontalLineTo(20f)
-                    verticalLineTo(18f)
-                    horizontalLineTo(4f)
-                    verticalLineTo(6f)
-                    moveTo(8f,6f)
-                    verticalLineTo(18f)
-                    moveTo(16f,6f)
-                    verticalLineTo(18f)
-                }
-            }
-            return _movie!!
-        }
+    // movie, FILL 1
+    val Movie: ImageVector by lazy {
+        materialSymbol(
+            "Movie",
+            "m140-800 58 119q8 15 22 24t31 9q32 0 49-27.5t3-56.5l-33-68h89l58 119q8 15 22 24t31 9q32 0 49-27.5" +
+                "t3-56.5l-33-68h89l58 119q8 15 22 24t31 9q32 0 49-27.5t3-56.5l-33-68h112q24 0 42 18t18 42v520" +
+                "q0 24-18 42t-42 18H140q-24 0-42-18t-18-42v-520q0-24 18-42t42-18Z",
+        )
+    }
 
-    val MusicNote: ImageVector
-        get() {
-            if (_musicNote != null) return _musicNote!!
-            _musicNote = appIcon(name = "AppIcons.MusicNote") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(10f,18f)
-                    lineTo(7f,20f)
-                    lineTo(4f,18f)
-                    lineTo(7f,16f)
-                    lineTo(10f,18f)
-                    moveTo(10f,18f)
-                    verticalLineTo(6f)
-                    lineTo(18f,4f)
-                    verticalLineTo(8f)
-                    lineTo(10f,10f)
-                }
-            }
-            return _musicNote!!
-        }
+    // music_note, FILL 1
+    val MusicNote: ImageVector by lazy {
+        materialSymbol(
+            "MusicNote",
+            "M286.5-163.5Q243-207 243-270t43.5-106.5Q330-420 393-420q28 0 50.5 8t39.5 22v-420q0-13 8.5-21.5T513-840" +
+                "h174q13 0 21.5 8.5T717-810v75q0 13-8.5 21.5T687-705H543v435q0 63-43.5 106.5T393-120q-63 0-106.5-43.5Z",
+        )
+    }
 
-    val Pause: ImageVector
-        get() {
-            if (_pause != null) return _pause!!
-            _pause = appIcon(name = "AppIcons.Pause") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(8f,5f)
-                    verticalLineTo(19f)
-                    moveTo(16f,5f)
-                    verticalLineTo(19f)
-                }
-            }
-            return _pause!!
-        }
+    // pause, FILL 1
+    val Pause: ImageVector by lazy {
+        materialSymbol(
+            "Pause",
+            "M615-200q-24.75 0-42.37-17.63Q555-235.25 555-260v-440q0-24.75 17.63-42.38Q590.25-760 615-760h55" +
+                "q24.75 0 42.38 17.62Q730-724.75 730-700v440q0 24.75-17.62 42.37Q694.75-200 670-200h-55Zm-325 0" +
+                "q-24.75 0-42.37-17.63Q230-235.25 230-260v-440q0-24.75 17.63-42.38Q265.25-760 290-760h55" +
+                "q24.75 0 42.38 17.62Q405-724.75 405-700v440q0 24.75-17.62 42.37Q369.75-200 345-200h-55Z",
+        )
+    }
 
-    val Person: ImageVector
-        get() {
-            if (_person != null) return _person!!
-            _person = appIcon(name = "AppIcons.Person") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(9f,8f)
-                    lineTo(12f,5f)
-                    lineTo(15f,8f)
-                    lineTo(12f,11f)
-                    lineTo(9f,8f)
-                    moveTo(5f,20f)
-                    lineTo(8f,15f)
-                    horizontalLineTo(16f)
-                    lineTo(19f,20f)
-                }
-            }
-            return _person!!
-        }
+    // person, FILL 1
+    val Person: ImageVector by lazy {
+        materialSymbol(
+            "Person",
+            "M372-523q-42-42-42-108t42-108q42-42 108-42t108 42q42 42 42 108t-42 108q-42 42-108 42t-108-42ZM160-220" +
+                "v-34q0-38 19-65t49-41q67-30 128.5-45T480-420q62 0 123 15.5T731-360q31 14 50 41t19 65v34q0 25-17.5 42.5" +
+                "T740-160H220q-25 0-42.5-17.5T160-220Z",
+        )
+    }
 
-    val PlayArrow: ImageVector
-        get() {
-            if (_playArrow != null) return _playArrow!!
-            _playArrow = appIcon(name = "AppIcons.PlayArrow") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(8f,5f)
-                    lineTo(19f,12f)
-                    lineTo(8f,19f)
-                    lineTo(8f,5f)
-                }
-            }
-            return _playArrow!!
-        }
+    // play_arrow, FILL 1
+    val PlayArrow: ImageVector by lazy {
+        materialSymbol(
+            "PlayArrow",
+            "M320-258v-450q0-14 9-22t21-8q4 0 8 1t8 3l354 226q7 5 10.5 11t3.5 14q0 8-3.5 14T720-458L366-232" +
+                "q-4 2-8 3t-8 1q-12 0-21-8t-9-22Z",
+        )
+    }
 
-    val Redo: ImageVector
-        get() {
-            if (_redo != null) return _redo!!
-            _redo = appIcon(name = "AppIcons.Redo") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(14f,7f)
-                    lineTo(20f,12f)
-                    lineTo(14f,17f)
-                    moveTo(19f,12f)
-                    horizontalLineTo(8f)
-                    lineTo(4f,16f)
-                }
-            }
-            return _redo!!
-        }
+    // redo, FILL 1
+    val Redo: ImageVector by lazy {
+        materialSymbol(
+            "Redo",
+            "M686-584H391q-70 0-120.5 46.5T220-422q0 69 50.5 115.5T391-260h280q13 0 21.5 8.5T701-230q0 13-8.5 21.5" +
+                "T671-200H392q-95 0-163.5-64T160-422q0-94 68.5-158T392-644h294l-93-93q-9-9-9-21t9-21q9-9 21-9t21 9" +
+                "l144 144q5 5 7 10t2 11q0 6-2 11t-7 10L635-449q-9 9-21 9t-21-9q-9-9-9-21t9-21l93-93Z",
+        )
+    }
 
-    val Refresh: ImageVector
-        get() {
-            if (_refresh != null) return _refresh!!
-            _refresh = appIcon(name = "AppIcons.Refresh") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(19f,8f)
-                    horizontalLineTo(15f)
-                    moveTo(19f,8f)
-                    verticalLineTo(4f)
-                    moveTo(19f,8f)
-                    lineTo(16f,6f)
-                    lineTo(11f,5f)
-                    lineTo(7f,8f)
-                    lineTo(5f,12f)
-                    moveTo(5f,16f)
-                    horizontalLineTo(9f)
-                    moveTo(5f,16f)
-                    verticalLineTo(20f)
-                    moveTo(5f,16f)
-                    lineTo(8f,18f)
-                    lineTo(13f,19f)
-                    lineTo(17f,16f)
-                    lineTo(19f,12f)
-                }
-            }
-            return _refresh!!
-        }
+    // refresh, FILL 1
+    val Refresh: ImageVector by lazy {
+        materialSymbol(
+            "Refresh",
+            "M480-160q-133 0-226.5-93.5T160-480q0-133 93.5-226.5T480-800q85 0 149 34.5T740-671v-99q0-13 8.5-21.5" +
+                "T770-800q13 0 21.5 8.5T800-770v194q0 13-8.5 21.5T770-546H576q-13 0-21.5-8.5T546-576q0-13 8.5-21.5" +
+                "T576-606h138q-38-60-97-97t-137-37q-109 0-184.5 75.5T220-480q0 109 75.5 184.5T480-220q75 0 140-39.5" +
+                "T717-366q5-11 16.5-16.5t22.5-.5q12 5 16 16.5t-1 23.5q-39 84-117.5 133.5T480-160Z",
+        )
+    }
 
-    val Repeat: ImageVector
-        get() {
-            if (_repeat != null) return _repeat!!
-            _repeat = appIcon(name = "AppIcons.Repeat") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(7f,7f)
-                    horizontalLineTo(18f)
-                    lineTo(21f,10f)
-                    moveTo(21f,10f)
-                    lineTo(18f,13f)
-                    moveTo(17f,17f)
-                    horizontalLineTo(6f)
-                    lineTo(3f,14f)
-                    moveTo(3f,14f)
-                    lineTo(6f,11f)
-                }
-            }
-            return _repeat!!
-        }
+    // repeat, FILL 1
+    val Repeat: ImageVector by lazy {
+        materialSymbol(
+            "Repeat",
+            "m236-210 65 65q9 9 8.5 21t-8.75 21.12q-9 9.12-21.37 9.5Q267-93 258-102L141-219" +
+                "q-5-5-7-10.13-2-5.14-2-11 0-5.87 2-10.87 2-5 7-10l117-117q9.07-9 21.53-8.5Q292-386 301-377" +
+                "q8.25 9 8.63 21 .37 12-8.63 21l-65 65h464v-130" +
+                "q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v130q0 24.75-17.62 42.37" +
+                "Q724.75-210 700-210H236Zm488-480H260v130" +
+                "q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37v-130q0-24.75 17.63-42.38" +
+                "Q235.25-750 260-750h464l-65-65q-9-9-8.5-21t8.75-21.12q9-9.12 21.38-9.5Q693-867 702-858l117 117" +
+                "q5 5 7 10.13 2 5.14 2 11 0 5.87-2 10.87-2 5-7 10L702-582q-9.07 9-21.53 8.5Q668-574 659-583" +
+                "q-8.25-9-8.62-21-.38-12 8.62-21l65-65Z",
+        )
+    }
 
-    val Reply: ImageVector
-        get() {
-            if (_reply != null) return _reply!!
-            _reply = appIcon(name = "AppIcons.Reply") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(10f,7f)
-                    lineTo(4f,12f)
-                    lineTo(10f,17f)
-                    moveTo(5f,12f)
-                    horizontalLineTo(16f)
-                    lineTo(20f,16f)
-                }
-            }
-            return _reply!!
-        }
+    // reply, FILL 1
+    val Reply: ImageVector by lazy {
+        materialSymbol(
+            "Reply",
+            "m236-494 142 142q9 9 8.5 21t-9.5 21q-9 9-21.5 9t-21.5-9L141-503q-9-9-9-21t9-21l194-194q9-9 21.5-9" +
+                "t21.5 9q9 9 9 21.5t-9 21.5L236-554h406q85 0 141.5 56.5T840-356v126q0 13-8.5 21.5T810-200" +
+                "q-13 0-21.5-8.5T780-230v-126q0-60-39-99t-99-39H236Z",
+        )
+    }
 
-    val Search: ImageVector
-        get() {
-            if (_search != null) return _search!!
-            _search = appIcon(name = "AppIcons.Search") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(5f,11f)
-                    lineTo(7f,6f)
-                    lineTo(12f,4f)
-                    lineTo(17f,6f)
-                    lineTo(19f,11f)
-                    lineTo(17f,16f)
-                    lineTo(12f,18f)
-                    lineTo(7f,16f)
-                    lineTo(5f,11f)
-                    moveTo(16f,16f)
-                    lineTo(21f,21f)
-                }
-            }
-            return _search!!
-        }
+    // search, FILL 1
+    val Search: ImageVector by lazy {
+        materialSymbol(
+            "Search",
+            "M378-329q-108.16 0-183.08-75Q120-479 120-585t75-181q75-75 181.5-75t181 75" +
+                "Q632-691 632-584.85 632-542 618-502q-14 40-42 75l242 240q9 8.56 9 21.78T818-143" +
+                "q-9 9-22.22 9-13.22 0-21.78-9L533-384q-30 26-69.96 40.5Q423.08-329 378-329Zm-1-60q81.25 0 138.13-57.5" +
+                "Q572-504 572-585t-56.87-138.5Q458.25-781 377-781q-82.08 0-139.54 57.5Q180-666 180-585t57.46 138.5" +
+                "Q294.92-389 377-389Z",
+        )
+    }
 
-    val Send: ImageVector
-        get() {
-            if (_send != null) return _send!!
-            _send = appIcon(name = "AppIcons.Send") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(4f,5f)
-                    lineTo(20f,12f)
-                    lineTo(4f,19f)
-                    lineTo(7f,13f)
-                    lineTo(14f,12f)
-                    lineTo(7f,11f)
-                    lineTo(4f,5f)
-                }
-            }
-            return _send!!
-        }
+    // send, FILL 1
+    val Send: ImageVector by lazy {
+        materialSymbol(
+            "Send",
+            "M162-178q-15 6-28.5-2.5T120-205v-200l302-75-302-77v-198q0-16 13.5-24.5T162-782l652 274q18 8 18 28" +
+                "t-18 28L162-178Z",
+        )
+    }
 
-    val Settings: ImageVector
-        get() {
-            if (_settings != null) return _settings!!
-            _settings = appIcon(name = "AppIcons.Settings") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(12f,8f)
-                    lineTo(16f,12f)
-                    lineTo(12f,16f)
-                    lineTo(8f,12f)
-                    lineTo(12f,8f)
-                    moveTo(12f,2f)
-                    verticalLineTo(5f)
-                    moveTo(12f,19f)
-                    verticalLineTo(22f)
-                    moveTo(4.9f,4.9f)
-                    lineTo(7f,7f)
-                    moveTo(17f,17f)
-                    lineTo(19.1f,19.1f)
-                    moveTo(2f,12f)
-                    horizontalLineTo(5f)
-                    moveTo(19f,12f)
-                    horizontalLineTo(22f)
-                }
-            }
-            return _settings!!
-        }
+    // settings, FILL 1
+    val Settings: ImageVector by lazy {
+        materialSymbol(
+            "Settings",
+            "M421-80q-14 0-25-9t-13-23l-15-94q-19-7-40-19t-37-25l-86 40q-14 6-28 1.5T155-226L97-330q-8-13-4.5-27" +
+                "t15.5-23l80-59q-2-9-2.5-20.5T185-480q0-9 .5-20.5T188-521l-80-59q-12-9-15.5-23t4.5-27l58-104" +
+                "q8-13 22-17.5t28 1.5l86 40q16-13 37-25t40-18l15-95q2-14 13-23t25-9h118q14 0 25 9t13 23l15 94" +
+                "q19 7 40.5 18.5T669-710l86-40q14-6 27.5-1.5T804-734l59 104q8 13 4.5 27.5T852-580l-80 57q2 10 2.5 21.5" +
+                "t.5 21.5q0 10-.5 21t-2.5 21l80 58q12 8 15.5 22.5T863-330l-58 104q-8 13-22 17.5t-28-1.5l-86-40" +
+                "q-16 13-36.5 25.5T592-206l-15 94q-2 14-13 23t-25 9H421Zm59-270q54 0 92-38t38-92q0-54-38-92t-92-38" +
+                "q-54 0-92 38t-38 92q0 54 38 92t92 38Z",
+        )
+    }
 
-    val Share: ImageVector
-        get() {
-            if (_share != null) return _share!!
-            _share = appIcon(name = "AppIcons.Share") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(6f,12f)
-                    lineTo(18f,5f)
-                    moveTo(6f,12f)
-                    lineTo(18f,19f)
-                    moveTo(6f,12f)
-                    lineTo(6.01f,12f)
-                    moveTo(18f,5f)
-                    lineTo(18.01f,5f)
-                    moveTo(18f,19f)
-                    lineTo(18.01f,19f)
-                }
-            }
-            return _share!!
-        }
+    // share, FILL 1
+    val Share: ImageVector by lazy {
+        materialSymbol(
+            "Share",
+            "M686-80q-47.5 0-80.75-33.25T572-194q0-8 5-34L278-403q-16.28 17.34-37.64 27.17Q219-366 194-366" +
+                "q-47.5 0-80.75-33T80-480q0-48 33.25-81T194-594q24 0 45 9.3 21 9.29 37 25.7l301-173q-2-8-3.5-16.5" +
+                "T572-766q0-47.5 33.25-80.75T686-880q47.5 0 80.75 33.25T800-766q0 47.5-33.25 80.75T686-652" +
+                "q-23.27 0-43.64-9Q622-670 606-685L302-516q3 8 4.5 17.5t1.5 18q0 8.5-1 16t-3 15.5l303 173" +
+                "q16-15 36.09-23.5 20.1-8.5 43.07-8.5Q734-308 767-274.75T800-194q0 47.5-33.25 80.75T686-80Z",
+        )
+    }
 
-    val Shuffle: ImageVector
-        get() {
-            if (_shuffle != null) return _shuffle!!
-            _shuffle = appIcon(name = "AppIcons.Shuffle") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(4f,7f)
-                    horizontalLineTo(8f)
-                    lineTo(16f,17f)
-                    horizontalLineTo(20f)
-                    moveTo(16f,13f)
-                    lineTo(20f,17f)
-                    lineTo(16f,21f)
-                    moveTo(4f,17f)
-                    horizontalLineTo(8f)
-                    lineTo(10f,15f)
-                    moveTo(16f,7f)
-                    horizontalLineTo(20f)
-                    moveTo(16f,3f)
-                    lineTo(20f,7f)
-                    lineTo(16f,11f)
-                }
-            }
-            return _shuffle!!
-        }
+    // shuffle, FILL 1
+    val Shuffle: ImageVector by lazy {
+        materialSymbol(
+            "Shuffle",
+            "M606-160q-13 0-21.5-8.5T576-190q0-13 8.5-21.5T606-220h90L543-372q-9-9-9-21t9-21q9-9 21.5-9.5T586-415" +
+                "l154 153v-91q0-13 8.5-21.5T770-383q13 0 21.5 8.5T800-353v163q0 13-8.5 21.5T770-160H606Zm-436-10" +
+                "q-9-9-9-21t9-21l528-528h-92q-13 0-21.5-8.5T576-770q0-13 8.5-21.5T606-800h164q13 0 21.5 8.5T800-770v163" +
+                "q0 13-8.5 21.5T770-577q-13 0-21.5-8.5T740-607v-90L212-169q-9 9-21 8.5t-21-9.5Zm-1-579q-9-9-9-21.5" +
+                "t9-21.5q9-9 21-9t21 9l205 205q9 9 9.5 21t-8.5 21q-9 9-21.5 9t-21.5-9L169-749Z",
+        )
+    }
 
-    val SkipNext: ImageVector
-        get() {
-            if (_skipNext != null) return _skipNext!!
-            _skipNext = appIcon(name = "AppIcons.SkipNext") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(6f,5f)
-                    lineTo(15f,12f)
-                    lineTo(6f,19f)
-                    lineTo(6f,5f)
-                    moveTo(18f,5f)
-                    verticalLineTo(19f)
-                }
-            }
-            return _skipNext!!
-        }
+    // skip_next, FILL 1
+    val SkipNext: ImageVector by lazy {
+        materialSymbol(
+            "SkipNext",
+            "M680-270v-420q0-13 8.5-21.5T710-720q13 0 21.5 8.5T740-690v420q0 13-8.5 21.5T710-240q-13 0-21.5-8.5" +
+                "T680-270Zm-460-27v-366q0-14 9-22t21-8q5 0 9 1.5t8 4.5l263 182q7 5 10 11.5t3 13.5q0 7-3 13.5T530-455" +
+                "L267-273q-4 3-8 4.5t-9 1.5q-12 0-21-8t-9-22Z",
+        )
+    }
 
-    val SkipPrevious: ImageVector
-        get() {
-            if (_skipPrevious != null) return _skipPrevious!!
-            _skipPrevious = appIcon(name = "AppIcons.SkipPrevious") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(18f,5f)
-                    lineTo(9f,12f)
-                    lineTo(18f,19f)
-                    lineTo(18f,5f)
-                    moveTo(6f,5f)
-                    verticalLineTo(19f)
-                }
-            }
-            return _skipPrevious!!
-        }
+    // skip_previous, FILL 1
+    val SkipPrevious: ImageVector by lazy {
+        materialSymbol(
+            "SkipPrevious",
+            "M220-270v-420q0-13 8.5-21.5T250-720q13 0 21.5 8.5T280-690v420q0 13-8.5 21.5T250-240q-13 0-21.5-8.5" +
+                "T220-270Zm473-3L430-455q-7-5-10-11.5t-3-13.5q0-7 3-13.5t10-11.5l263-182q4-3 8-4.5t9-1.5q12 0 21 8t9 22" +
+                "v366q0 14-9 22t-21 8q-5 0-9-1.5t-8-4.5Z",
+        )
+    }
 
-    val Star: ImageVector
-        get() {
-            if (_star != null) return _star!!
-            _star = appIcon(name = "AppIcons.Star") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(12f,4f)
-                    lineTo(14.5f,9f)
-                    lineTo(20f,9.8f)
-                    lineTo(16f,13.8f)
-                    lineTo(17f,19f)
-                    lineTo(12f,16.4f)
-                    lineTo(7f,19f)
-                    lineTo(8f,13.8f)
-                    lineTo(4f,9.8f)
-                    lineTo(9.5f,9f)
-                    lineTo(12f,4f)
-                }
-            }
-            return _star!!
-        }
+    // star, FILL 1
+    val Star: ImageVector by lazy {
+        materialSymbol(
+            "Star",
+            "M480-269 294-157q-8 5-17 4.5t-16-5.5q-7-5-10.5-13t-1.5-18l49-212-164-143q-8-7-9.5-15.5t.5-16.5" +
+                "q2-8 9-13.5t17-6.5l217-19 84-200q4-9 12-13.5t16-4.5q8 0 16 4.5t12 13.5l84 200 217 19q10 1 17 6.5" +
+                "t9 13.5q2 8 .5 16.5T826-544L662-401l49 212q2 10-1.5 18T699-158q-7 5-16 5.5t-17-4.5L480-269Z",
+        )
+    }
 
-    val TextFields: ImageVector
-        get() {
-            if (_textFields != null) return _textFields!!
-            _textFields = appIcon(name = "AppIcons.TextFields") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(5f,6f)
-                    horizontalLineTo(19f)
-                    moveTo(12f,6f)
-                    verticalLineTo(19f)
-                    moveTo(9f,19f)
-                    horizontalLineTo(15f)
-                }
-            }
-            return _textFields!!
-        }
+    // text_fields, FILL 1
+    val TextFields: ImageVector by lazy {
+        materialSymbol(
+            "TextFields",
+            "M304.5-174.58Q290-189.17 290-210v-490H130q-20.83 0-35.42-14.62" +
+                "Q80-729.24 80-750.12 80-771 94.58-785.5 109.17-800 130-800h420q20.83 0 35.42 14.62" +
+                "Q600-770.76 600-749.88q0 20.88-14.58 35.38Q570.83-700 550-700H390v490q0 20.83-14.62 35.42" +
+                "Q360.76-160 339.88-160q-20.88 0-35.38-14.58Zm360 0Q650-189.17 650-210v-290h-80q-20.83 0-35.42-14.62" +
+                "Q520-529.24 520-550.12q0-20.88 14.58-35.38Q549.17-600 570-600h260q20.83 0 35.42 14.62" +
+                "Q880-570.76 880-549.88q0 20.88-14.58 35.38Q850.83-500 830-500h-80v290q0 20.83-14.62 35.42" +
+                "Q720.76-160 699.88-160q-20.88 0-35.38-14.58Z",
+        )
+    }
 
-    val Undo: ImageVector
-        get() {
-            if (_undo != null) return _undo!!
-            _undo = appIcon(name = "AppIcons.Undo") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(10f,7f)
-                    lineTo(4f,12f)
-                    lineTo(10f,17f)
-                    moveTo(5f,12f)
-                    horizontalLineTo(16f)
-                    lineTo(20f,16f)
-                }
-            }
-            return _undo!!
-        }
+    // undo, FILL 1
+    val Undo: ImageVector by lazy {
+        materialSymbol(
+            "Undo",
+            "M289-200q-13 0-21.5-8.5T259-230q0-13 8.5-21.5T289-260h280q70 0 120.5-46.5T740-422q0-69-50.5-115.5" +
+                "T569-584H274l93 93q9 9 9 21t-9 21q-9 9-21 9t-21-9L181-593q-5-5-7-10t-2-11q0-6 2-11t7-10l144-144" +
+                "q9-9 21-9t21 9q9 9 9 21t-9 21l-93 93h294q95 0 163.5 64T800-422q0 94-68.5 158T568-200H289Z",
+        )
+    }
 
-    val Videocam: ImageVector
-        get() {
-            if (_videocam != null) return _videocam!!
-            _videocam = appIcon(name = "AppIcons.Videocam") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(4f,7f)
-                    horizontalLineTo(15f)
-                    verticalLineTo(17f)
-                    horizontalLineTo(4f)
-                    verticalLineTo(7f)
-                    moveTo(15f,10f)
-                    lineTo(21f,7f)
-                    verticalLineTo(17f)
-                    lineTo(15f,14f)
-                }
-            }
-            return _videocam!!
-        }
+    // videocam, FILL 1
+    val Videocam: ImageVector by lazy {
+        materialSymbol(
+            "Videocam",
+            "M140-160q-24 0-42-18t-18-42v-520q0-24 18-42t42-18h520q24 0 42 18t18 42v215l134-134q7-7 16.5-3.5" +
+                "T880-649v338q0 10-9.5 13.5T854-301L720-435v215q0 24-18 42t-42 18H140Z",
+        )
+    }
 
-    val VpnKey: ImageVector
-        get() {
-            if (_vpnKey != null) return _vpnKey!!
-            _vpnKey = appIcon(name = "AppIcons.VpnKey") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(4f,12f)
-                    lineTo(10f,6f)
-                    lineTo(16f,12f)
-                    lineTo(10f,18f)
-                    lineTo(4f,12f)
-                    moveTo(16f,12f)
-                    horizontalLineTo(22f)
-                    moveTo(19f,12f)
-                    verticalLineTo(15f)
-                }
-            }
-            return _vpnKey!!
-        }
+    // key, FILL 1
+    val VpnKey: ImageVector by lazy {
+        materialSymbol(
+            "VpnKey",
+            "M188.5-388.5Q151-426 151-480t37.5-91.5Q226-609 280-609t91.5 37.5Q409-534 409-480t-37.5 91.5" +
+                "Q334-351 280-351t-91.5-37.5ZM280-240q81 0 142.5-46T503-407h32l50 50q5 5 10 7t11 2q6 0 11-2t10-7" +
+                "l63-63 63 63q5 5 10 7t11 2q6 0 11-2t10-7l104-104q5-5 7-10t2-11q0-6-2-11t-7-10l-43-43q-5-5-10-7t-11-2" +
+                "H503q-23-72-80.5-118.5T280-720q-100 0-170 70T40-480q0 100 70 170t170 70Z",
+        )
+    }
 
-    val WarningAmber: ImageVector
-        get() {
-            if (_warningAmber != null) return _warningAmber!!
-            _warningAmber = appIcon(name = "AppIcons.WarningAmber") {
-                path(
-                    stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                ) {
-                    moveTo(12f,4f)
-                    lineTo(21f,20f)
-                    horizontalLineTo(3f)
-                    lineTo(12f,4f)
-                    moveTo(12f,9f)
-                    verticalLineTo(14f)
-                    moveTo(12f,17f)
-                    lineTo(12.01f,17f)
-                }
-            }
-            return _warningAmber!!
-        }
-
-    private var _accessTime: ImageVector? = null
-    private var _add: ImageVector? = null
-    private var _alternateEmail: ImageVector? = null
-    private var _arrowBackIosNew: ImageVector? = null
-    private var _attachFile: ImageVector? = null
-    private var _barChart: ImageVector? = null
-    private var _block: ImageVector? = null
-    private var _brokenImage: ImageVector? = null
-    private var _brush: ImageVector? = null
-    private var _bugReport: ImageVector? = null
-    private var _cameraAlt: ImageVector? = null
-    private var _check: ImageVector? = null
-    private var _checkCircle: ImageVector? = null
-    private var _clear: ImageVector? = null
-    private var _close: ImageVector? = null
-    private var _contentCopy: ImageVector? = null
-    private var _create: ImageVector? = null
-    private var _crop: ImageVector? = null
-    private var _delete: ImageVector? = null
-    private var _deleteForever: ImageVector? = null
-    private var _done: ImageVector? = null
-    private var _doneAll: ImageVector? = null
-    private var _download: ImageVector? = null
-    private var _edit: ImageVector? = null
-    private var _errorOutline: ImageVector? = null
-    private var _exitToApp: ImageVector? = null
-    private var _favorite: ImageVector? = null
-    private var _favoriteBorder: ImageVector? = null
-    private var _formatColorFill: ImageVector? = null
-    private var _formatColorText: ImageVector? = null
-    private var _forum: ImageVector? = null
-    private var _group: ImageVector? = null
-    private var _image: ImageVector? = null
-    private var _info: ImageVector? = null
-    private var _keyboardArrowRight: ImageVector? = null
-    private var _language: ImageVector? = null
-    private var _libraryMusic: ImageVector? = null
-    private var _link: ImageVector? = null
-    private var _mic: ImageVector? = null
-    private var _moreVert: ImageVector? = null
-    private var _movie: ImageVector? = null
-    private var _musicNote: ImageVector? = null
-    private var _pause: ImageVector? = null
-    private var _person: ImageVector? = null
-    private var _playArrow: ImageVector? = null
-    private var _redo: ImageVector? = null
-    private var _refresh: ImageVector? = null
-    private var _repeat: ImageVector? = null
-    private var _reply: ImageVector? = null
-    private var _search: ImageVector? = null
-    private var _send: ImageVector? = null
-    private var _settings: ImageVector? = null
-    private var _share: ImageVector? = null
-    private var _shuffle: ImageVector? = null
-    private var _skipNext: ImageVector? = null
-    private var _skipPrevious: ImageVector? = null
-    private var _star: ImageVector? = null
-    private var _textFields: ImageVector? = null
-    private var _undo: ImageVector? = null
-    private var _videocam: ImageVector? = null
-    private var _vpnKey: ImageVector? = null
-    private var _warningAmber: ImageVector? = null
+    // warning, FILL 1
+    val WarningAmber: ImageVector by lazy {
+        materialSymbol(
+            "WarningAmber",
+            "M92-120q-9 0-15.5-4T66-135q-4-7-4.5-14.5T66-165l388-670q5-8 11.5-11.5T480-850q8 0 14.5 3.5T506-835" +
+                "l388 670q5 8 4.5 15.5T894-135q-4 7-10.5 11t-15.5 4H92Zm413.5-125.5Q514-254 514-267t-8.5-21.5" +
+                "Q497-297 484-297t-21.5 8.5Q454-280 454-267t8.5 21.5Q471-237 484-237t21.5-8.5Zm0-111Q514-365 514-378" +
+                "v-164q0-13-8.5-21.5T484-572q-13 0-21.5 8.5T454-542v164q0 13 8.5 21.5T484-348q13 0 21.5-8.5Z",
+        )
+    }
 }
 
-private fun appIcon(
-    name: String,
-    block: ImageVector.Builder.() -> Unit,
-): ImageVector {
+private fun materialSymbol(name: String, path: String): ImageVector {
     return ImageVector.Builder(
-        name = name,
+        name = "AppIcons.$name",
         defaultWidth = 24.dp,
         defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f,
-    ).apply(block).build()
+        viewportWidth = 960f,
+        viewportHeight = 960f,
+    )
+        .addGroup(translationY = 960f)
+        .addPath(pathData = addPathNodes(path), fill = SolidColor(Color.Black))
+        .clearGroup()
+        .build()
 }

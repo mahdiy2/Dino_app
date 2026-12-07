@@ -11,6 +11,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoSettings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,7 +52,11 @@ fun AppNavGraph(
     val modal = activeModalRoute.value as? AppRoute.Modal ?: return
     val dismiss = { activeModalRoute.value = null }
     when (modal) {
-        AppRoute.PrivateKeyResetDialog, is AppRoute.TrackPlaylistAddersDialog -> {
+        AppRoute.PrivateKeyResetDialog -> {
+            if (LocalDinoSettings.current != null) render(modal)
+            else Dialog(onDismissRequest = dismiss) { render(modal) }
+        }
+        is AppRoute.TrackPlaylistAddersDialog -> {
             Dialog(onDismissRequest = dismiss) { render(modal) }
         }
         else -> {

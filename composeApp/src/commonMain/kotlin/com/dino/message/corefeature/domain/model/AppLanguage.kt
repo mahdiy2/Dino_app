@@ -23,7 +23,7 @@ enum class AppLanguage {
 fun AppLanguage.toLocale(): String {
     return when (this) {
         AppLanguage.English -> "en"
-        AppLanguage.Farsi -> "fa"
+        AppLanguage.Farsi -> "fa-IR"
     }
 }
 
@@ -34,7 +34,7 @@ fun AppLanguage.toLocale(): String {
  */
 fun String.toAppLanguage(): AppLanguage {
     return when (this) {
-        "fa" -> AppLanguage.Farsi
+        "fa", "fa-IR" -> AppLanguage.Farsi
         else -> AppLanguage.English
     }
 }

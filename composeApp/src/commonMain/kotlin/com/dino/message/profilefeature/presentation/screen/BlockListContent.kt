@@ -33,6 +33,7 @@ import com.dino.message.composeapp.generated.resources.refresh
 import com.dino.message.composeapp.generated.resources.unblock
 import com.dino.message.corefeature.presentation.component.UserBadgeIcon
 import com.dino.message.corefeature.presentation.icons.AppIcons
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoSettings
 import com.dino.message.corefeature.presentation.ui.theme.DPExtraLarge
 import com.dino.message.corefeature.presentation.ui.theme.DPLarge
 import com.dino.message.corefeature.presentation.ui.theme.DPMedium
@@ -54,6 +55,13 @@ fun BlockListContent(
     onUnblock: (String) -> Unit,
     avatarContent: @Composable (ProfileUserSummary, Modifier) -> Unit,
 ) {
+    if (LocalDinoSettings.current != null) {
+        MobileBlockList(
+            users, isLoading, error, actionUsername, snackbarHostState,
+            onNavigateUp, onRefresh, onUnblock, avatarContent,
+        )
+        return
+    }
     Scaffold(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {

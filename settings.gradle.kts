@@ -18,7 +18,11 @@ dependencyResolutionManagement {
     repositories {
         exclusiveContent {
             forRepository { mavenCentral() }
-            filter { includeVersionByRegex("org\\.openjfx", ".*", "21\\.0\\.11") }
+            filter {
+                includeGroup("com.composables")
+                includeGroup("dev.chrisbanes.haze")
+                includeVersionByRegex("org\\.openjfx", ".*", "21\\.0\\.11")
+            }
         }
         maven { url = uri("https://maven.myket.ir") }
         google()

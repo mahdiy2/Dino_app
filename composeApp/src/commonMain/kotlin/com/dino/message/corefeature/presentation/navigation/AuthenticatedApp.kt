@@ -57,6 +57,7 @@ import com.dino.message.groupfeature.domain.repository.GroupMessageStore
 import com.dino.message.corefeature.domain.config.AppConfig
 import com.dino.message.corefeature.domain.model.AppLanguage
 import com.dino.message.corefeature.domain.model.AppTheme
+import com.dino.message.corefeature.presentation.ui.dino.dinoSettingsValue
 import com.dino.message.corefeature.domain.model.toBoolean
 import com.dino.message.corefeature.domain.network.NetworkStatusProvider
 import com.dino.message.corefeature.domain.settings.AppSettingsStore
@@ -137,12 +138,11 @@ internal fun AuthenticatedApp(
         SessionHolderFactory(session, events, settings, mobileStartup != null, keys)
     }
 
-    val colors = if (mobileAppearance) {
+    val dark = if (mobileAppearance) {
         val theme by remember(settings) { settings.getTheme() }.collectAsState(AppTheme.SystemSettings)
-        secMessageColorScheme(theme.toBoolean(isSystemInDarkTheme()))
-    } else {
-        MaterialTheme.colorScheme
-    }
+        theme.toBoolean(isSystemInDarkTheme())
+    } else false
+    val colors = if (mobileAppearance) secMessageColorScheme(dark) else MaterialTheme.colorScheme
     val language by remember(settings) { settings.getLanguage() }.collectAsState(AppLanguage.English)
     val typography = if (mobileAppearance) appTypography(language) else MaterialTheme.typography
     val layoutDirection = when {
@@ -156,6 +156,7 @@ internal fun AuthenticatedApp(
                 LocalStateHolderFactory provides factory,
                 LocalPlatformMediaRenderer provides mediaRenderer,
                 LocalLayoutDirection provides layoutDirection,
+                dinoSettingsValue(dark, language, enabled = mobileAppearance),
             ) {
                 val holder = rememberStateHolder(SessionHolder::class)
                 val resourceStrings = if (mobileAppearance) rememberMobileStringResolver() else FeatureStrings

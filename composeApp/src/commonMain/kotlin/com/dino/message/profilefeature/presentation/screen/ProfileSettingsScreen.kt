@@ -115,6 +115,11 @@ import com.dino.message.profilefeature.presentation.viewmodel.ProfileSettingsVie
 import com.dino.message.threadfeature.presentation.component.PostContainer
 import kotlinx.coroutines.delay
 import com.dino.message.corefeature.presentation.icons.AppIcons
+import com.dino.message.corefeature.presentation.ui.dino.DinoButton
+import com.dino.message.corefeature.presentation.ui.dino.DinoDialog
+import com.dino.message.corefeature.presentation.ui.dino.DinoStatus
+import com.dino.message.corefeature.presentation.ui.dino.DinoText
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoSettings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -131,9 +136,18 @@ fun ProfileSettingsScreen(
     val safety = LocalSafetyControls.current
     val platformUi = LocalPlatformUiEffect.current
     val farsi = currentLanguage == AppLanguage.Farsi
+    val mobileDesign = LocalDinoSettings.current != null
     var showTermsDialog by rememberSaveable { mutableStateOf(false) }
     var showPrivacyDialog by rememberSaveable { mutableStateOf(false) }
     var showMediaSubmissions by rememberSaveable { mutableStateOf(false) }
+    val reviewTerms = { if (safety != null) safety.reviewTerms() else showTermsDialog = true }
+    val openPrivacy: () -> Unit = {
+        if (safety != null) platformUi.openUrl(safety.policyUrl("privacy", farsi))
+        else showPrivacyDialog = true
+    }
+    val toggleLanguage = {
+        viewModel.setLanguage(if (farsi) AppLanguage.English else AppLanguage.Farsi)
+    }
     if (showMediaSubmissions) mediaSubmissions?.invoke { showMediaSubmissions = false }
 
     if (showTermsDialog) {
@@ -152,7 +166,23 @@ fun ProfileSettingsScreen(
         )
     }
 
-    if (showDeleteAccountDialog) {
+    if (showDeleteAccountDialog && mobileDesign) {
+        DinoDialog(
+            title = stringResource(Res.string.delete_account_title),
+            onDismiss = viewModel::dismissDeleteAccountDialog,
+            busy = deleteAccountLoading,
+            actions = {
+                DinoButton(stringResource(Res.string.cancel), viewModel::dismissDeleteAccountDialog, enabled = !deleteAccountLoading)
+                DinoButton(
+                    stringResource(Res.string.delete_account), viewModel::confirmDeleteAccount,
+                    filled = true, destructive = true, busy = deleteAccountLoading,
+                )
+            },
+        ) {
+            DinoText(stringResource(Res.string.delete_account_body))
+            deleteAccountError?.let { DinoStatus(it, error = true) }
+        }
+    } else if (showDeleteAccountDialog) {
         AlertDialog(
             onDismissRequest = viewModel::dismissDeleteAccountDialog,
             title = { Text(stringResource(Res.string.delete_account_title)) },
@@ -199,6 +229,27 @@ fun ProfileSettingsScreen(
         )
     }
 
+    if (mobileDesign) {
+        MobileSettingsContent(
+            farsi = farsi,
+            onBack = viewModel::navigateUp,
+            onToggleLanguage = toggleLanguage,
+            onMediaSubmissions = if (mediaSubmissions != null) ({ showMediaSubmissions = true }) else null,
+            onBlockList = viewModel::openBlockList,
+            onFixEncryption = viewModel::openPrivateKeyResetDialog,
+            onTerms = reviewTerms,
+            onPrivacyPolicy = openPrivacy,
+            onWebDeletion = safety?.let { controls -> { platformUi.openUrl(controls.policyUrl("delete-account", farsi)) } },
+            onChildSafety = safety?.let { controls -> { platformUi.openUrl(controls.policyUrl("child-safety", farsi)) } },
+            onAbout = viewModel::openAboutUs,
+            onLogout = viewModel::logout,
+            onDelete = viewModel::openDeleteAccountDialog,
+            logoutLoading = logoutLoading,
+            deleteLoading = deleteAccountLoading,
+        )
+        return
+    }
+
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
@@ -234,14 +285,7 @@ fun ProfileSettingsScreen(
                     AnimatedSection(delayMillis = 40) {
                         SettingsHeroCard(
                             currentLanguage = currentLanguage,
-                            onToggleLanguage = {
-                                val nextLanguage = if (currentLanguage == AppLanguage.English) {
-                                    AppLanguage.Farsi
-                                } else {
-                                    AppLanguage.English
-                                }
-                                viewModel.setLanguage(nextLanguage)
-                            },
+                            onToggleLanguage = toggleLanguage,
                         )
                     }
                 }
@@ -309,7 +353,7 @@ fun ProfileSettingsScreen(
                         SettingsActionCard(
                             title = stringResource(Res.string.terms_and_conditions),
                             subtitle = stringResource(Res.string.terms_and_conditions_description),
-                            onClick = { if (safety != null) safety.reviewTerms() else showTermsDialog = true },
+                            onClick = reviewTerms,
                             icon = { tint ->
                                 Icon(
                                     imageVector = AppIcons.Forum,
@@ -326,10 +370,7 @@ fun ProfileSettingsScreen(
                         SettingsActionCard(
                             title = stringResource(Res.string.privacy_policy),
                             subtitle = stringResource(Res.string.privacy_policy_description),
-                            onClick = {
-                                if (safety != null) platformUi.openUrl(safety.policyUrl("privacy", farsi))
-                                else showPrivacyDialog = true
-                            },
+                            onClick = openPrivacy,
                             icon = { tint ->
                                 Icon(
                                     imageVector = AppIcons.Settings,
@@ -761,6 +802,16 @@ private fun LegalTextDialogFa(
     onDismissRequest: () -> Unit
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        if (LocalDinoSettings.current != null) {
+            DinoDialog(
+                title = title,
+                onDismiss = onDismissRequest,
+                actions = { DinoButton(stringResource(Res.string.close), onDismissRequest) },
+            ) {
+                DinoText(content)
+            }
+            return@CompositionLocalProvider
+        }
         AlertDialog(
             onDismissRequest = onDismissRequest,
             title = { Text(text = title) },
