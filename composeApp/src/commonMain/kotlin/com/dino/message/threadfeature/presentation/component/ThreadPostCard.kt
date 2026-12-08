@@ -78,6 +78,8 @@ import com.dino.message.corefeature.presentation.util.parseUserBadgeRole
 import com.dino.message.threadfeature.domain.model.Post
 import com.dino.message.threadfeature.domain.model.PostMedia
 import com.dino.message.corefeature.presentation.icons.AppIcons
+import com.dino.message.corefeature.presentation.ui.dino.DinoGroupShape
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoSettings
 
 @Composable
 fun ThreadPostCard(
@@ -104,15 +106,7 @@ fun ThreadPostCard(
     showHistoricalWinnerMarkOnProfile: Boolean = false,
     onOpenPostClick: (() -> Unit)? = null
 ) {
-    val commentsContentColor by animateColorAsState(
-        targetValue = MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "comment"
-    )
-    var showPostMenu by remember { mutableStateOf(false) }
+    val mobile = LocalDinoSettings.current != null && LocalPostCardMenu.current != null
     val isCurrentWinner = post.isDailyWinner
     val shouldShowHistoricalWinner = showHistoricalWinnerMarkOnProfile && !isCurrentWinner && post.wasDailyWinner
     val winnerAccent = winnerAccentColorForBadge(post.author.badge)
@@ -127,7 +121,7 @@ fun ThreadPostCard(
 
     val postContainerModifier = if (onPostLongClick != null || onOpenPostClick != null) {
         modifier
-            .clip(MaterialTheme.shapes.extraLarge)
+            .clip(if (mobile) DinoGroupShape else MaterialTheme.shapes.extraLarge)
             .combinedClickable(
                 onClick = { onOpenPostClick?.invoke() },
                 onLongClick = onPostLongClick?.let { open -> { open(post.id) } }
@@ -136,6 +130,45 @@ fun ThreadPostCard(
         modifier
     }
 
+    if (mobile) {
+        val menuActions = buildList {
+            onReportClick?.let { add(PostCardMenuAction(Res.string.report, AppIcons.WarningAmber, it)) }
+            onBlockUserClick?.let { add(PostCardMenuAction(Res.string.block_user, AppIcons.Block, it, destructive = true)) }
+            onEditPostClick?.let { add(PostCardMenuAction(Res.string.edit_post_action, AppIcons.Edit, it)) }
+            onDeletePostClick?.let { add(PostCardMenuAction(Res.string.delete, AppIcons.Delete, it, destructive = true)) }
+        }
+        MobilePostCard(
+            post = post,
+            modifier = postContainerModifier,
+            winnerBorder = winnerBorderColor.takeIf { isCurrentWinner },
+            error = postError,
+            header = { MobilePostCardHeader(post, winnerLabelText, winnerAccent, onUserClick, menuActions) },
+            media = {
+                LocalThreadPostMedia.current(
+                    post, canDownloadMedia, onQuotedPostClick,
+                    onAddTrackToPlaylistClick, onShowTrackPlaylistAddersClick,
+                )
+            },
+            actions = {
+                if (showActions) {
+                    MobilePostCardActions(
+                        selectedPostVote, onUpVoteClick, onDownVoteClick, onCommentsClick, onQuoteClick, onShareClick,
+                    )
+                }
+            },
+        )
+        return
+    }
+
+    val commentsContentColor by animateColorAsState(
+        targetValue = MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "comment"
+    )
+    var showPostMenu by remember { mutableStateOf(false) }
     PostContainer(
         modifier = postContainerModifier,
         borderColor = if (isCurrentWinner) winnerBorderColor else null

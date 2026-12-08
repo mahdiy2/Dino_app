@@ -10,11 +10,13 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +34,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,6 +58,8 @@ internal fun DinoGlassIconButton(
     onLongClick: (() -> Unit)? = null,
     historyDrag: DinoBackHistoryDrag? = null,
     enabled: Boolean = true,
+    compactPress: Boolean = false,
+    groupInteractions: MutableInteractionSource? = null,
     content: @Composable () -> Unit,
 ) {
     val colors = dinoSettings
@@ -67,6 +72,33 @@ internal fun DinoGlassIconButton(
     val animatePress = liquidPress && !reduceMotion
     val currentDrag by rememberUpdatedState(historyDrag)
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var positionInGroup by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(groupInteractions, interactions) {
+        if (groupInteractions == null) return@LaunchedEffect
+        var active: PressInteraction.Press? = null
+        try {
+            interactions.interactions.collect { event ->
+                when (event) {
+                    is PressInteraction.Press -> {
+                        val press = PressInteraction.Press(event.pressPosition + positionInGroup)
+                        active = press
+                        groupInteractions.emit(press)
+                    }
+                    is PressInteraction.Release -> {
+                        active?.let { groupInteractions.emit(PressInteraction.Release(it)) }
+                        active = null
+                    }
+                    is PressInteraction.Cancel -> {
+                        active?.let { groupInteractions.emit(PressInteraction.Cancel(it)) }
+                        active = null
+                    }
+                    else -> Unit
+                }
+            }
+        } finally {
+            active?.let { groupInteractions.tryEmit(PressInteraction.Cancel(it)) }
+        }
+    }
     val lift = animateFloatAsState(
         if (animatePress && pressed) 1f else 0f,
         spring(dampingRatio = 0.5f, stiffness = 300f, visibilityThreshold = 0.001f),
@@ -77,12 +109,19 @@ internal fun DinoGlassIconButton(
         spring(dampingRatio = 0.5f, stiffness = 300f),
         label = "toolbar glass travel",
     )
-    val tintTarget = if (focused || (pressed && !animatePress)) colors.divider else Color.Transparent
+    val tintTarget = when {
+        compactPress && (focused || pressed) -> colors.accent.copy(alpha = 0.18f)
+        focused || (pressed && !animatePress) -> colors.divider
+        else -> Color.Transparent
+    }
     val tint = animateColorAsState(tintTarget, tween(110), label = "toolbar control tint")
 
     Box(
         modifier.size(DinoToolbarControlSize)
             .semantics { contentDescription = label }
+            .then(if (groupInteractions != null) Modifier.onGloballyPositioned {
+                positionInGroup = it.positionInParent()
+            } else Modifier)
             .then(if (historyDrag != null) Modifier.onGloballyPositioned { coordinates = it } else Modifier)
             .then(if (animatePress || historyDrag != null) Modifier.pointerInput(Unit) {
                 // Observe the active pointer without owning the tap or long press.
@@ -131,11 +170,13 @@ internal fun DinoGlassIconButton(
                     // Adapted from the grouped toolbar transform in Glasmio. See the bundled notice.
                     val offset = travel.value
                     val dimension = size.minDimension.coerceAtLeast(1f)
-                    val scale = 1f + 16.dp.toPx() / dimension * lift.value.coerceIn(0f, 1f)
-                    val stretch = 4.dp.toPx() / dimension
+                    val liftDistance = if (compactPress) 5.dp else 16.dp
+                    val scale = 1f + liftDistance.toPx() / dimension * lift.value.coerceIn(0f, 1f)
+                    val stretch = (if (compactPress) 1.5.dp else 4.dp).toPx() / dimension
                     val angle = atan2(offset.y, offset.x)
-                    translationX = dimension * tanh(0.05f * offset.x / dimension)
-                    translationY = dimension * tanh(0.05f * offset.y / dimension)
+                    val dragScale = if (compactPress) 0.025f else 0.05f
+                    translationX = dimension * tanh(dragScale * offset.x / dimension)
+                    translationY = dimension * tanh(dragScale * offset.y / dimension)
                     scaleX = scale + stretch * abs(cos(angle) * offset.x / dimension)
                     scaleY = scale + stretch * abs(sin(angle) * offset.y / dimension)
                 } else Modifier)
@@ -147,7 +188,7 @@ internal fun DinoGlassIconButton(
                     if (animatePress && pressed && point != null) {
                         drawCircle(
                             Brush.radialGradient(
-                                listOf(Color.White.copy(alpha = 0.30f), Color.Transparent),
+                                listOf(Color.White.copy(alpha = if (compactPress) 0.62f else 0.30f), Color.Transparent),
                                 center = point,
                                 radius = size.minDimension * 0.72f,
                             ),

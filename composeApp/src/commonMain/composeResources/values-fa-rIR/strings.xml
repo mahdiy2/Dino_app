@@ -223,6 +223,8 @@
     <string name="block_user">بلاک کاربر</string>
     <string name="post">ارسال</string>
     <string name="post_actions">عملیات پست</string>
+    <string name="post_upvote">رأی مثبت</string>
+    <string name="post_downvote">رأی منفی</string>
     <string name="post_not_found">پست پیدا نشد</string>
     <string name="post_winner_history_label">برنده</string>
     <string name="post_winner_today_label">برنده امروز</string>

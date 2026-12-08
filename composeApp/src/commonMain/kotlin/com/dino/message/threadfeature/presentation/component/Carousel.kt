@@ -1,5 +1,7 @@
 package com.dino.message.threadfeature.presentation.component
 
+import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
+
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -54,7 +56,8 @@ import com.dino.message.corefeature.presentation.icons.AppIcons
 fun Carousel(
     modifier: Modifier = Modifier,
     items: List<PostMedia>,
-    canDownloadMedia: Boolean = false
+    canDownloadMedia: Boolean = false,
+    compact: Boolean = false,
 ) {
     if (items.isEmpty()) return
     val playback = LocalMediaPlaybackController.current
@@ -73,10 +76,10 @@ fun Carousel(
         modifier = modifier
             .fillMaxWidth()
             .wrapContentHeight()
-            .padding(top = 16.dp, bottom = 16.dp),
+            .padding(vertical = if (compact) 0.dp else 16.dp),
         preferredItemWidth = 186.dp,
         itemSpacing = 8.dp,
-        contentPadding = PaddingValues(horizontal = 16.dp)
+        contentPadding = PaddingValues(horizontal = if (compact) 0.dp else 16.dp)
     ) { i ->
         val item = items[i]
         val isVideo = item.isVideoMedia()
@@ -84,7 +87,7 @@ fun Carousel(
         MediaItemCard(
             modifier = Modifier
                 .height(205.dp)
-                .maskClip(MaterialTheme.shapes.extraLarge),
+                .maskClip(if (compact) ContinuousRoundedCornerShape(18.dp) else MaterialTheme.shapes.extraLarge),
             item = item,
             isVideo = isVideo,
             isPlaying = isVideo && activeVideoId == item.id,

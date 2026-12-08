@@ -34,6 +34,8 @@ val LocalThreadPostMedia = staticCompositionLocalOf<ThreadPostMedia> {
 }
 
 val MobileThreadPostMedia: ThreadPostMedia = { post, canDownloadMedia, openQuoted, addTrack, showTrackAdders ->
+    val compactCard = LocalPostCardMenu.current != null
+    val separation = if (compactCard) Modifier else Modifier.padding(top = DPMedium)
     val music = post.media.firstOrNull { it.mime_type.startsWith("audio/", ignoreCase = true) }
     if (music != null) {
         val metadata = resolveMusicMetadata(music.display_name, music.title, music.artist)
@@ -41,7 +43,7 @@ val MobileThreadPostMedia: ThreadPostMedia = { post, canDownloadMedia, openQuote
             trackUrl = music.url,
             trackTitle = metadata.title,
             trackSubtitle = artistTextOrUnknown(metadata.artist),
-            modifier = Modifier.padding(top = DPMedium),
+            modifier = separation,
             playlistAdders = music.playlistAdders,
             onPlaylistAddersClick = showTrackAdders?.let { open -> { open(music, metadata.title) } },
             onAddToPlaylistClick = addTrack?.let { add -> { add(music) } },
@@ -49,10 +51,16 @@ val MobileThreadPostMedia: ThreadPostMedia = { post, canDownloadMedia, openQuote
     }
     val visualMedia = post.media.filterNot { it.mime_type.startsWith("audio/", ignoreCase = true) }
     if (visualMedia.isNotEmpty()) {
-        Carousel(Modifier.fillMaxWidth().padding(top = DPMedium), visualMedia, canDownloadMedia)
+        Carousel(separation.fillMaxWidth(), visualMedia, canDownloadMedia, compact = compactCard)
     }
     if (post.quotedPostId != null || post.quotedPost != null) {
-        QuotedPostPreviewCard(post.quotedPostId, post.quotedPost, Modifier.padding(top = DPMedium), openQuoted)
+        QuotedPostPreviewCard(
+            post.quotedPostId,
+            post.quotedPost,
+            separation,
+            openQuoted,
+            mobileDesign = compactCard,
+        )
     }
 }
 

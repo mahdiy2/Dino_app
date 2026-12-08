@@ -37,7 +37,11 @@ import com.dino.message.composeapp.generated.resources.video
 import com.dino.message.corefeature.presentation.component.UserBadgeIcon
 import com.dino.message.corefeature.presentation.platform.SharedPlatformImage
 import com.dino.message.corefeature.presentation.platform.PlatformImageOptions
+import com.dino.message.corefeature.presentation.ui.dino.DinoTextStyle
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoSettings
+import com.dino.message.corefeature.presentation.ui.dino.dinoTextStyle
 import com.dino.message.threadfeature.domain.model.QuotedPostPreview
+import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
 
 @Composable
 fun QuotedPostPreviewCard(
@@ -45,31 +49,34 @@ fun QuotedPostPreviewCard(
     quotedPost: QuotedPostPreview?,
     modifier: Modifier = Modifier,
     onClick: ((Long) -> Unit)? = null,
+    mobileDesign: Boolean = false,
 ) {
     val targetPostId = quotedPost?.id ?: quotedPostId
     val canOpen = targetPostId != null && onClick != null
+    val colors = LocalDinoSettings.current.takeIf { mobileDesign }
+    val shape = if (colors == null) MaterialTheme.shapes.extraLarge else ContinuousRoundedCornerShape(18.dp)
+    val accent = colors?.accent ?: MaterialTheme.colorScheme.primary
+    val foreground = colors?.text ?: MaterialTheme.colorScheme.onSurface
+    val secondary = colors?.secondary ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val labelStyle = if (colors == null) MaterialTheme.typography.labelLarge else dinoTextStyle(DinoTextStyle.Label)
+    val detailStyle = if (colors == null) MaterialTheme.typography.bodySmall else dinoTextStyle(DinoTextStyle.Detail)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .clip(shape)
             .then(
-                if (canOpen) {
-                    Modifier
-                        .clip(MaterialTheme.shapes.extraLarge)
-                        .clickable { onClick?.invoke(targetPostId!!) }
-                } else {
-                    Modifier
-                        .clip(MaterialTheme.shapes.extraLarge)
-                }
+                if (targetPostId != null && onClick != null) Modifier.clickable { onClick(targetPostId) }
+                else Modifier
             )
             .background(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = MaterialTheme.shapes.extraLarge
+                color = colors?.background ?: MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = shape
             )
             .border(
                 width = 1.dp,
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
-                shape = MaterialTheme.shapes.extraLarge
+                color = colors?.divider ?: MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
+                shape = shape
             )
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -81,7 +88,7 @@ fun QuotedPostPreviewCard(
             Icon(
                 painter = painterResource(Res.drawable.ic_quote_post_filled),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = accent,
                 modifier = Modifier.size(16.dp)
             )
             if (quotedPost != null) {
@@ -91,7 +98,8 @@ fun QuotedPostPreviewCard(
                 ) {
                     Text(
                         text = stringResource(Res.string.quoted_post_from, quotedPost.author.username),
-                        style = MaterialTheme.typography.labelLarge
+                        style = labelStyle,
+                        color = foreground,
                     )
                     UserBadgeIcon(
                         badge = quotedPost.author.badge,
@@ -101,7 +109,8 @@ fun QuotedPostPreviewCard(
             } else {
                 Text(
                     text = stringResource(Res.string.quoted_post_unavailable),
-                    style = MaterialTheme.typography.labelLarge
+                    style = labelStyle,
+                    color = foreground,
                 )
             }
         }
@@ -121,8 +130,8 @@ fun QuotedPostPreviewCard(
             if (quotedPost.text.isNotBlank()) {
                 Text(
                     text = quotedPost.text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = if (colors == null) MaterialTheme.typography.bodyMedium else dinoTextStyle(),
+                    color = secondary,
                     maxLines = 4
                 )
             }
@@ -140,13 +149,13 @@ fun QuotedPostPreviewCard(
                     Icon(
                         painter = painterResource(Res.drawable.ic_music_note_filled),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = accent,
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
                         text = stringResource(Res.string.quoted_post_includes_music),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = detailStyle,
+                        color = secondary,
                     )
                 }
             }
@@ -154,8 +163,8 @@ fun QuotedPostPreviewCard(
             if (visualCount > 0) {
                 Text(
                     text = stringResource(Res.string.quoted_post_media_count, visualCount),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = detailStyle,
+                    color = secondary,
                 )
             }
         }
@@ -163,8 +172,8 @@ fun QuotedPostPreviewCard(
         if (canOpen) {
             Text(
                 text = stringResource(Res.string.quoted_post_open_hint),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary
+                style = if (colors == null) MaterialTheme.typography.labelSmall else detailStyle,
+                color = accent,
             )
         }
     }

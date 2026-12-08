@@ -72,13 +72,48 @@ final class MobileLauncherTests: XCTestCase {
         XCTAssertTrue(textOption.waitForExistence(timeout: 10))
         textOption.tap()
         let text = "Mobile parity post " + UUID().uuidString.prefix(8)
-        enter(text, in: element(app, "post_draft"), app: app)
+        let pattern = String(repeating: "MMMMM  IIIII  WWWWW  ", count: 6)
+        enter(text + " " + pattern, in: element(app, "post_draft"), app: app)
         element(app, "post_submit").tap()
         XCTAssertTrue(feed.waitForExistence(timeout: 20))
-        element(app, "feed_account").tap()
-        let created = app.staticTexts[String(text)].firstMatch
-        for _ in 0..<4 where !created.exists { app.swipeUp() }
-        XCTAssertTrue(created.waitForExistence(timeout: 10))
+        let account = element(app, "feed_account")
+        let profile = element(app, "profile_list")
+        account.tap()
+        if !profile.waitForExistence(timeout: 3) { account.tap() }
+        XCTAssertTrue(profile.waitForExistence(timeout: 10))
+        let created = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "glass_post_", String(text)
+        )).firstMatch
+        for _ in 0..<4 where !created.waitForExistence(timeout: 2) { profile.swipeUp() }
+        XCTAssertTrue(created.exists)
+        let share = app.buttons["Share post"].firstMatch
+        let upvote = app.buttons["Upvote"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        XCTAssertTrue(upvote.exists)
+        XCTAssertEqual(share.frame.maxX, created.frame.maxX - 17, accuracy: 3)
+        XCTAssertEqual(upvote.frame.minX, created.frame.minX + 17, accuracy: 3)
+        let postId = String(created.identifier.dropFirst("glass_post_".count))
+        let more = element(app, "glass_post_more_" + postId)
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        for _ in 0..<3 where !more.isHittable { profile.swipeUp() }
+        addSettingsScreenshot(app, named: "post-before-glass-menu")
+        more.tap()
+        let menu = element(app, "glass_post_menu")
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        XCTAssertTrue(menu.buttons["Edit"].firstMatch.exists)
+        XCTAssertTrue(menu.buttons["Delete"].firstMatch.exists)
+        XCTAssertFalse(menu.buttons["Report"].firstMatch.exists)
+        addSettingsScreenshot(app, named: "glass-post-menu")
+        created.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.35)).tap()
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
+        let edit = menu.buttons["Edit"].firstMatch
+        let editEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: edit)
+        XCTAssertEqual(XCTWaiter.wait(for: [editEnabled], timeout: 5), .completed)
+        edit.tap()
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(element(app, "post_draft").waitForExistence(timeout: 10))
     }
 
     func testFixtureActivityNotificationsUsesGlassToolbarAndFullHeightList() {

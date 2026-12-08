@@ -32,6 +32,7 @@ import com.dino.message.threadfeature.presentation.screen.PlaylistBottomSheetScr
 import com.dino.message.threadfeature.presentation.screen.CreatePostScreen
 import com.dino.message.threadfeature.presentation.screen.PostMediaPicker
 import com.dino.message.threadfeature.presentation.screen.PostMusicScreen
+import com.dino.message.threadfeature.presentation.component.PostCardMenuHost
 import com.dino.message.threadfeature.presentation.screen.SharedPostDetailsScreen
 import com.dino.message.threadfeature.presentation.screen.ThreadCommentsBottomSheetScreen
 
@@ -60,24 +61,26 @@ fun MobileRouteContent(
             GroupChatScreen(route.groupId, route.groupName, route.isPublicRoom, encryptedMessagingReady)
         }
         AppRoute.Main, AppRoute.Inbox -> MainScreen()
-        AppRoute.Thread -> ThreadScreen(null, storyPicker(), observeResume)
-        is AppRoute.ThreadWithStory -> ThreadScreen(route.initialStoryId, storyPicker(), observeResume)
+        AppRoute.Thread -> PostCardMenuHost { ThreadScreen(null, storyPicker(), observeResume) }
+        is AppRoute.ThreadWithStory -> PostCardMenuHost {
+            ThreadScreen(route.initialStoryId, storyPicker(), observeResume)
+        }
         AppRoute.PlaylistSheet -> PlaylistBottomSheetScreen()
         is AppRoute.CreatePost -> CreatePostScreen(route.quotedPostId, route.editPostId, postPicker())
         is AppRoute.PostMusic -> PostMusicScreen(route.quotedPostId, route.editPostId, audioPicker())
-        AppRoute.Search -> SearchScreen()
+        AppRoute.Search -> PostCardMenuHost { SearchScreen() }
         AppRoute.ActivityNotification -> ActivityNotificationScreen()
         AppRoute.CreateGroup -> CreateGroupScreen()
         is AppRoute.GroupMembers -> GroupMembersScreen(route.groupId, route.groupName, observeResume)
         is AppRoute.AddGroupMembers -> AddGroupMembersScreen(route.groupId, route.groupName)
-        is AppRoute.Profile -> ProfileScreen(route.username, mobileDesign = true)
+        is AppRoute.Profile -> PostCardMenuHost { ProfileScreen(route.username, mobileDesign = true) }
         AppRoute.EditProfile -> EditProfileScreen(mediaPicker())
         AppRoute.ProfileSettings -> ProfileSettingsScreen(mediaSubmissions = mediaSubmissions)
         AppRoute.BlockList -> BlockListScreen()
         AppRoute.AboutUs -> AboutUsScreen()
         AppRoute.Referral -> ReferralScreen()
         is AppRoute.ProfileFollowList -> ProfileFollowListScreen(route.username, route.showFollowers, mobileDesign = true)
-        is AppRoute.SharedPostDetails -> SharedPostDetailsScreen(route.postId)
+        is AppRoute.SharedPostDetails -> PostCardMenuHost { SharedPostDetailsScreen(route.postId) }
         is AppRoute.ThreadCommentsSheet -> ThreadCommentsBottomSheetScreen(route.postId)
         is AppRoute.SharePostSheet -> SharePostBottomSheetScreen(route.postId, route.authorUsername, route.postText)
         is AppRoute.CreatePostOptionsSheet -> CreatePostOptionsBottomSheetScreen(route.quotedPostId)
