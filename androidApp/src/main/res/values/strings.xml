@@ -472,4 +472,14 @@ Post: "%2$s"</string>
     <string name="public_room_section_title">Public Room</string>
     <string name="public_room_join_prompt">Tap to join. Messages auto-delete after 30 minutes.</string>
     <string name="public_room_joined_subtitle">Joined. Messages auto-delete after 30 minutes.</string>
+    <string name="profile_photo_unreadable">Could not open this photo. Choose it again or pick another photo.</string>
+    <string name="profile_video_unreadable">Could not open this video. Choose it again or pick another video.</string>
+    <string name="profile_photo_unsupported">This photo format is not supported. Choose a JPEG or PNG.</string>
+    <string name="profile_video_unsupported">This video format is not supported. Choose an MP4 or MOV.</string>
+    <string name="profile_video_duration_unknown">Could not read the video length. Choose a playable MP4 or MOV.</string>
+    <string name="profile_video_too_long">Choose a profile video that is 5 seconds or shorter.</string>
+    <string name="profile_video_too_large">Choose a profile video that is 15 MB or smaller.</string>
+    <string name="profile_media_unavailable">Photo and video uploads are temporarily unavailable. Your changes are still here. Try again shortly.</string>
+    <string name="profile_media_prepare_failed">Could not prepare the selected files. Choose them again and retry.</string>
+    <string name="profile_save_failed">Could not save your profile. Your changes are still here. Try again.</string>
 </resources>

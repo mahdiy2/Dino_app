@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import com.composeunstyled.UnstyledButton
 
@@ -26,6 +27,7 @@ internal fun DinoButton(
     filled: Boolean = false,
     destructive: Boolean = false,
     busy: Boolean = false,
+    shape: Shape = RoundedCornerShape(10.dp),
 ) {
     val colors = dinoSettings
     val interactions = remember { MutableInteractionSource() }
@@ -46,10 +48,10 @@ internal fun DinoButton(
         onClick = onClick,
         enabled = enabled && !busy,
         modifier = modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(shape)
             .alpha(if ((!enabled && !busy) || (filled && pressed)) 0.65f else 1f)
             .background(background)
-            .then(if (filled && focused) Modifier.border(2.dp, foreground, RoundedCornerShape(10.dp)) else Modifier),
+            .then(if (filled && focused) Modifier.border(2.dp, foreground, shape) else Modifier),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         interactionSource = interactions,
         indication = null,

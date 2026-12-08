@@ -1,5 +1,6 @@
 package com.dino.message.profilefeature.domain.model
 
+import com.dino.message.corefeature.domain.model.AppStringKey
 import com.dino.message.corefeature.domain.model.StringResourceContent
 import com.dino.message.corefeature.domain.model.asStringResourceContent
 import com.dino.message.corefeature.domain.upload.MediaMimePolicy
@@ -11,7 +12,7 @@ object ProfileMediaUploadPolicy {
 
     fun validateImage(mimeType: String): StringResourceContent? =
         MediaMimePolicy.validateUploadMimeType(mimeType, setOf(UploadMediaCategory.Image))
-            ?.let { "Unsupported profile image type".asStringResourceContent() }
+            ?.let { AppStringKey.ProfilePhotoUnsupported.asStringResourceContent() }
 
     fun validateVideo(
         mimeType: String,
@@ -21,18 +22,18 @@ object ProfileMediaUploadPolicy {
     ): StringResourceContent? {
         val mime = MediaMimePolicy.normalizeMimeType(mimeType)
         if (MediaMimePolicy.validateUploadMimeType(mime, setOf(UploadMediaCategory.Video)) != null) {
-            return "Unsupported profile video type".asStringResourceContent()
+            return AppStringKey.ProfileVideoUnsupported.asStringResourceContent()
         }
         if (mime == "video/mp4" || mime == "video/quicktime") {
             if (durationMs == null && requireDuration) {
-                return "Could not determine profile video duration".asStringResourceContent()
+                return AppStringKey.ProfileVideoDurationUnknown.asStringResourceContent()
             }
             if (durationMs != null && durationMs > MAX_VIDEO_DURATION_MS) {
-                return "Profile video must be 5 seconds or shorter".asStringResourceContent()
+                return AppStringKey.ProfileVideoTooLong.asStringResourceContent()
             }
         }
         if (sizeBytes != null && sizeBytes > MAX_VIDEO_SIZE_BYTES) {
-            return "Profile video is too large. Maximum allowed size is 15.0MB.".asStringResourceContent()
+            return AppStringKey.ProfileVideoTooLarge.asStringResourceContent()
         }
         return null
     }

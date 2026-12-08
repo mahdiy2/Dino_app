@@ -34,6 +34,8 @@ class ProfileFollowListViewModel constructor(
     val users = mutableStateListOf<ProfileUserSummary>()
 
     private val actionLoadingByUsername = mutableStateMapOf<String, Boolean>()
+    private val actionErrors = mutableStateMapOf<String, String>()
+    val isUpdatingUsers: Boolean get() = actionLoadingByUsername.isNotEmpty()
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
@@ -63,6 +65,7 @@ class ProfileFollowListViewModel constructor(
     private var currentPage = 1
     private var totalUsers = Int.MAX_VALUE
     private var isUsersRequestRunning = false
+    private var lastLoadWasRefresh = true
 
     fun initialize(username: String, showFollowers: Boolean) {
         val key = "$username#$showFollowers"
@@ -76,89 +79,66 @@ class ProfileFollowListViewModel constructor(
         refresh()
     }
 
-    fun refresh() {
-        if (targetUsername.isBlank()) return
-        currentPage = 1
-        totalUsers = Int.MAX_VALUE
-        _totalCount.value = 0
-        _hasMore.value = true
-        actionLoadingByUsername.clear()
-        users.clear()
-        requestUsersPage(isRefresh = true)
-    }
+    fun refresh() = requestUsersPage(isRefresh = true)
+
+    fun retryLoad() = requestUsersPage(isRefresh = lastLoadWasRefresh)
 
     fun loadNextPage() {
-        if (targetUsername.isBlank()) return
-        if (isUsersRequestRunning || !_hasMore.value) return
-        requestUsersPage(isRefresh = false)
+        if (_hasMore.value && _error.value == null) requestUsersPage(isRefresh = false)
     }
 
     private fun requestUsersPage(isRefresh: Boolean) {
+        if (targetUsername.isBlank() || isUsersRequestRunning || isUpdatingUsers) return
+        isUsersRequestRunning = true
+        lastLoadWasRefresh = isRefresh
+        _error.value = null
+        if (isRefresh) _isLoading.value = true else _isLoadingMore.value = true
+        val requestedPage = if (isRefresh) 1 else currentPage
+
         viewModelScope.launch {
-            if (isUsersRequestRunning) return@launch
-            isUsersRequestRunning = true
-
-            val flow = if (showFollowers) {
-                getFollowersUseCase.execute(username = targetUsername, page = currentPage, limit = pageLimit)
-            } else {
-                getFollowingUseCase.execute(username = targetUsername, page = currentPage, limit = pageLimit)
-            }
-
-            flow.collect { res ->
-                when (res) {
-                    is Resource.Success -> {
-                        if (isRefresh) {
-                            users.clear()
+            try {
+                val flow = if (showFollowers) {
+                    getFollowersUseCase.execute(username = targetUsername, page = requestedPage, limit = pageLimit)
+                } else {
+                    getFollowingUseCase.execute(username = targetUsername, page = requestedPage, limit = pageLimit)
+                }
+                flow.collect { result ->
+                    when (result) {
+                        is Resource.Success -> {
+                            if (isRefresh) {
+                                users.clear()
+                                actionErrors.clear()
+                            }
+                            totalUsers = result.data.total
+                            _totalCount.value = totalUsers
+                            val existingIds = users.mapTo(mutableSetOf()) { it.id }
+                            val incoming = result.data.users.filter { existingIds.add(it.id) }
+                            users.addAll(incoming)
+                            currentPage = result.data.page + 1
+                            _hasMore.value = users.size < totalUsers && incoming.isNotEmpty()
                         }
-
-                        totalUsers = res.data.total
-                        _totalCount.value = totalUsers
-                        val existingIds = users.mapTo(mutableSetOf()) { it.id }
-                        val incomingUsers = res.data.users.filter { user ->
-                            existingIds.add(user.id)
-                        }
-                        users.addAll(incomingUsers)
-
-                        if (res.data.users.isNotEmpty()) {
-                            currentPage = res.data.page + 1
-                        }
-
-                        _hasMore.value = users.size < totalUsers && incomingUsers.isNotEmpty()
-                        _isLoading.value = false
-                        _isLoadingMore.value = false
-                        _error.value = null
-                        isUsersRequestRunning = false
-                    }
-
-                    is Resource.Loading -> {
-                        if (isRefresh) {
-                            _isLoading.value = true
-                        } else {
-                            _isLoadingMore.value = true
-                        }
-                    }
-
-                    is Resource.Error -> {
-                        _isLoading.value = false
-                        _isLoadingMore.value = false
-                        _error.value = res.message.resolveWith(stringResolver)
-                        isUsersRequestRunning = false
+                        is Resource.Loading -> Unit
+                        is Resource.Error -> _error.value = result.message.resolveWith(stringResolver)
                     }
                 }
+            } finally {
+                isUsersRequestRunning = false
+                _isLoading.value = false
+                _isLoadingMore.value = false
             }
         }
     }
 
     fun isActionLoading(username: String): Boolean = actionLoadingByUsername[username] == true
 
+    fun actionError(username: String): String? = actionErrors[username]
+
+    fun latestActionError(): String? = actionErrors.values.lastOrNull()
+
     fun onUserAction(user: ProfileUserSummary) {
-        if (!_isOwnProfile.value) return
-        if (isActionLoading(user.username)) return
-        if (showFollowers) {
-            removeFollower(user.username)
-        } else {
-            unfollowUser(user.username)
-        }
+        if (!_isOwnProfile.value || isUsersRequestRunning || isActionLoading(user.username)) return
+        if (users.none { it.id == user.id }) return
+        if (showFollowers) removeFollower(user.username) else unfollowUser(user.username)
     }
 
     private fun removeFollower(username: String) {
@@ -179,26 +159,28 @@ class ProfileFollowListViewModel constructor(
         username: String,
         action: () -> kotlinx.coroutines.flow.Flow<Resource<*>>,
     ) {
+        actionLoadingByUsername[username] = true
+        actionErrors.remove(username)
         viewModelScope.launch {
-            action().collect { res ->
-                when (res) {
-                    is Resource.Success -> {
-                        users.removeAll { it.username.equals(username, ignoreCase = true) }
-                        totalUsers = (totalUsers - 1).coerceAtLeast(0)
-                        _totalCount.value = totalUsers
-                        _error.value = null
-                        actionLoadingByUsername.remove(username)
-                    }
-
-                    is Resource.Loading -> {
-                        actionLoadingByUsername[username] = true
-                    }
-
-                    is Resource.Error -> {
-                        _error.value = res.message.resolveWith(stringResolver)
-                        actionLoadingByUsername.remove(username)
+            try {
+                action().collect { result ->
+                    when (result) {
+                        is Resource.Success -> {
+                            if (users.removeAll { it.username.equals(username, ignoreCase = true) }) {
+                                totalUsers = (totalUsers - 1).coerceAtLeast(0)
+                                _totalCount.value = totalUsers
+                                // Offset paging can shift after a removal. Re-read the partially loaded page.
+                                currentPage = minOf(currentPage, users.size / pageLimit + 1)
+                                _hasMore.value = users.size < totalUsers
+                                _error.value = null
+                            }
+                        }
+                        is Resource.Loading -> Unit
+                        is Resource.Error -> actionErrors[username] = result.message.resolveWith(stringResolver)
                     }
                 }
+            } finally {
+                actionLoadingByUsername.remove(username)
             }
         }
     }

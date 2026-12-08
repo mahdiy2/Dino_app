@@ -617,8 +617,8 @@ internal class SignedInFeatures(
                                 )
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
-                            } catch (failure: Exception) {
-                                emit(Resource.Error((failure.message ?: "Could not prepare the upload. Try again.").asStringResourceContent()))
+                            } catch (_: Exception) {
+                                emit(Resource.Error(AppStringKey.ProfileMediaPrepareFailed.asStringResourceContent()))
                                 return@exclusive
                             }
                             val submission = edit.copy(

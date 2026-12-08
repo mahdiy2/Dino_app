@@ -111,7 +111,8 @@ fun FloatingDockNavigation(
                     contentDescription = "Notifications",
                     selected = selectedIndex == 1,
                     badgeCount = unreadNotificationCount,
-                    onClick = onNotificationsClick
+                    onClick = onNotificationsClick,
+                    modifier = Modifier.testTag("feed_notifications"),
                 )
 
                 CenterCreateButton(onClick = onFabClick, modifier = Modifier.testTag("feed_create"))

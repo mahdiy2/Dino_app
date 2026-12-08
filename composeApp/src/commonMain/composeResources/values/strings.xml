@@ -75,6 +75,7 @@
     <string name="settings_history_feed">Feed</string>
     <string name="settings_history_search">Search</string>
     <string name="notifications">Notifications</string>
+    <string name="notification_unread">Unread</string>
     <string name="no_notifications_yet">No notifications yet.</string>
     <string name="follow_back">Follow Back</string>
     <string name="reply">Reply</string>
@@ -208,6 +209,7 @@
     <string name="referral_share_card_title">Invite friends</string>
     <string name="referral_verified_badge_description">With this badge, your account becomes verified and unlocks the app’s special features.</string>
     <string name="referral_verified_badge_title">Verified badge benefits</string>
+    <string name="remove_profile_follower">Remove follower</string>
     <string name="remove_follower">Remove</string>
     <string name="send_comment">Send comment</string>
     <string name="unfollow">Unfollow</string>
@@ -484,4 +486,14 @@
     <string name="safety_block_confirm">Block @%1$s?</string>
     <string name="safety_child_safety">Child safety</string>
     <string name="safety_delete_on_web">Delete account on the web</string>
+    <string name="profile_photo_unreadable">Could not open this photo. Choose it again or pick another photo.</string>
+    <string name="profile_video_unreadable">Could not open this video. Choose it again or pick another video.</string>
+    <string name="profile_photo_unsupported">This photo format is not supported. Choose a JPEG or PNG.</string>
+    <string name="profile_video_unsupported">This video format is not supported. Choose an MP4 or MOV.</string>
+    <string name="profile_video_duration_unknown">Could not read the video length. Choose a playable MP4 or MOV.</string>
+    <string name="profile_video_too_long">Choose a profile video that is 5 seconds or shorter.</string>
+    <string name="profile_video_too_large">Choose a profile video that is 15 MB or smaller.</string>
+    <string name="profile_media_unavailable">Photo and video uploads are temporarily unavailable. Your changes are still here. Try again shortly.</string>
+    <string name="profile_media_prepare_failed">Could not prepare the selected files. Choose them again and retry.</string>
+    <string name="profile_save_failed">Could not save your profile. Your changes are still here. Try again.</string>
 </resources>

@@ -47,7 +47,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,6 +91,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoSettings
 import com.dino.message.corefeature.presentation.viewmodel.rememberStateHolder
 import com.dino.message.corefeature.presentation.component.UserBadgeIcon
 import com.dino.message.corefeature.presentation.platform.SharedPlatformImage
@@ -105,12 +105,16 @@ import com.dino.message.profilefeature.presentation.component.ProfileAvatarMedia
 import com.dino.message.profilefeature.presentation.component.ProfileContainer
 import com.dino.message.profilefeature.presentation.component.ProfileFollowStatusContainer
 import com.dino.message.profilefeature.presentation.viewmodel.ProfileScreenViewModel
-import com.dino.message.threadfeature.presentation.component.ThreadPostCard
 import com.dino.message.corefeature.presentation.icons.AppIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProfileScreen(username: String? = null, canCreatePosts: Boolean = true, showBack: Boolean = false) {
+fun ProfileScreen(
+    username: String? = null,
+    canCreatePosts: Boolean = true,
+    showBack: Boolean = false,
+    mobileDesign: Boolean = false,
+) {
     val viewModel = rememberStateHolder(ProfileScreenViewModel::class, username)
     val profile = viewModel.profile.value
     val posts = viewModel.posts
@@ -146,14 +150,36 @@ fun ProfileScreen(username: String? = null, canCreatePosts: Boolean = true, show
         }
     }
 
-    LaunchedEffect(listState, posts.size, hasMorePosts) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
-            .collect { lastVisibleIndex ->
-                val triggerIndex = (posts.lastIndex - 2).coerceAtLeast(0)
-                if (posts.isNotEmpty() && hasMorePosts && lastVisibleIndex >= triggerIndex) {
-                    viewModel.loadNextPosts()
-                }
-            }
+    LaunchedEffect(listState, viewModel, hasMorePosts) {
+        if (!hasMorePosts) return@LaunchedEffect
+        snapshotFlow {
+            val lastPostId = posts.lastOrNull()?.id
+            val visibleKeys = listState.layoutInfo.visibleItemsInfo.map { it.key }
+            lastPostId?.takeIf { posts.takeLast(3).any { it.id in visibleKeys } }
+        }.collect { lastPostId ->
+            if (lastPostId != null) viewModel.loadNextPosts()
+        }
+    }
+
+    if (mobileDesign && LocalDinoSettings.current != null) {
+        MobileProfile(
+            username = username,
+            profile = profile,
+            isOwnProfile = isOwnProfile && (username == null || profile != null),
+            isRefreshing = isRefreshing,
+            isActionLoading = isActionLoading,
+            isFollowing = isFollowing,
+            error = error,
+            isLoadingMore = isLoadingMore,
+            canCreatePosts = canCreatePosts,
+            viewerHasBadge = viewerHasBadge,
+            storyId = profileStoryItem?.story_ids?.firstOrNull(),
+            hasUnseenStory = hasUnseenStory,
+            listState = listState,
+            snackbarHostState = snackbarHostState,
+            viewModel = viewModel,
+        )
+        return
     }
 
     Box(
@@ -535,47 +561,7 @@ fun ProfileScreen(username: String? = null, canCreatePosts: Boolean = true, show
                     }
                 }
             } else {
-                items(
-                    items = posts,
-                    key = { it.id }
-                ) { post ->
-                    ThreadPostCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(DPMedium),
-                        post = post,
-                        canDownloadMedia = viewerHasBadge,
-                        selectedPostVote = viewModel.selectedPostVote(post.id),
-                        postError = viewModel.postError(post.id),
-                        onUpVoteClick = { viewModel.votePost(post.id, 1) },
-                        onDownVoteClick = { viewModel.votePost(post.id, -1) },
-                        onCommentsClick = { viewModel.openCommentsBottomSheet(post.id) },
-                        onQuoteClick = if (canCreatePosts) ({ viewModel.openQuotePostOptions(post) }) else null,
-                        onShareClick = if (canCreatePosts) ({ viewModel.openShareBottomSheet(post) }) else null,
-                        onPostLongClick = viewModel::openQuotedPost,
-                        onQuotedPostClick = viewModel::openQuotedPost,
-                        onReportClick = if (isOwnProfile) null else {
-                            { viewModel.openReportBottomSheet(post.id) }
-                        },
-                        onDeletePostClick = if (isOwnProfile) {
-                            { viewModel.openDeletePostBottomSheet(post.id) }
-                        } else {
-                            null
-                        },
-                        onEditPostClick = if (isOwnProfile && canCreatePosts) {
-                            { viewModel.openEditPostScreen(post) }
-                        } else {
-                            null
-                        },
-                        onAddTrackToPlaylistClick = { media ->
-                            viewModel.addTrackToPlaylist(media.id)
-                        },
-                        onShowTrackPlaylistAddersClick = { media, trackTitle ->
-                            viewModel.openTrackPlaylistAddersDialog(media, trackTitle)
-                        },
-                        showHistoricalWinnerMarkOnProfile = isOwnProfile
-                    )
-                }
+                profilePostItems(posts, viewModel, isOwnProfile, canCreatePosts, viewerHasBadge)
 
                 if (isLoadingMore) {
                     item {
@@ -629,7 +615,7 @@ fun ProfileScreen(username: String? = null, canCreatePosts: Boolean = true, show
 }
 
 @Composable
-private fun ProfileImageFullScreenDialog(
+internal fun ProfileImageFullScreenDialog(
     imageUrl: String,
     onDismiss: () -> Unit
 ) {

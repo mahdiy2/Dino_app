@@ -7,8 +7,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -27,13 +25,8 @@ import com.composeunstyled.Scrim
 import com.composeunstyled.UnstyledDialog
 import com.dino.message.corefeature.presentation.icons.AppIcons
 import com.dino.message.corefeature.presentation.platform.PlatformBackHandler
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazeSourceRetention
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
-import dev.chrisbanes.haze.glass.GlassStyle
-import dev.chrisbanes.haze.glass.OpticalSizeValue
-import dev.chrisbanes.haze.glass.hazeGlass
 import kotlin.math.exp
 
 internal val LocalDinoAlertBackdrop = staticCompositionLocalOf<HazeState?> { null }
@@ -90,7 +83,7 @@ internal fun DinoSettingsAlert(
             val availableHeight = maxHeight
             DialogPanel(
                 modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth().heightIn(max = availableHeight)
-                    .testTag("settings_alert").clip(shape).then(dinoAlertSurface(shape)),
+                    .testTag("settings_alert").clip(shape).then(dinoMenuSurface(shape, LocalDinoAlertBackdrop.current)),
                 paneTitle = title,
                 enter = fadeIn(timing) + if (reduceMotion) EnterTransition.None
                     else scaleIn(timing, initialScale = 1.2f),
@@ -129,27 +122,4 @@ internal fun DinoSettingsAlert(
             }
         }
     }
-}
-
-@Composable
-private fun dinoAlertSurface(shape: ContinuousRoundedCornerShape): Modifier {
-    val colors = dinoSettings
-    val haze = LocalDinoAlertBackdrop.current
-    val mode = LocalDinoBackdropMode.current
-    if (haze == null || mode == DinoBackdropMode.Tinted || mode == DinoBackdropMode.Opaque) {
-        return Modifier.background(colors.surface.copy(alpha = if (mode == DinoBackdropMode.Opaque) 1f else 0.97f))
-            .border(1.dp, colors.divider, shape)
-    }
-    val input = remember(haze) { HazeInput.Sources(haze, retention = HazeSourceRetention.ClearWhenUnavailable) }
-    // Let Haze choose its blur fallback when the canvas cannot run the glass shader.
-    val style = remember(shape, colors) {
-        GlassStyle.regular.then {
-            shape(shape)
-            backgroundColor(colors.background)
-            optics { copy(blurRadius = OpticalSizeValue.Fixed(16.dp)) }
-            tint(colors.surface.copy(alpha = 0.54f))
-            fallbackColor(colors.surface)
-        }
-    }
-    return Modifier.hazeGlass(input = input, style = style)
 }

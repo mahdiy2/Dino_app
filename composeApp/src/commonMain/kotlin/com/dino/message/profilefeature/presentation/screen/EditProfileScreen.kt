@@ -126,6 +126,12 @@ import com.dino.message.profilefeature.presentation.viewmodel.EditProfileViewMod
 import com.dino.message.threadfeature.presentation.component.PostContainer
 import kotlinx.coroutines.delay
 import com.dino.message.corefeature.presentation.icons.AppIcons
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -138,6 +144,8 @@ fun EditProfileScreen(picker: UploadMediaPicker, canPickVideo: Boolean = true) {
     val queuedForUpload by viewModel.queuedForUpload.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
     val error by viewModel.error.collectAsState()
+    val photoError by viewModel.photoError.collectAsState()
+    val videoError by viewModel.videoError.collectAsState()
     val selectedImage = viewModel.selectedImage.value
     val selectedVideo = viewModel.selectedVideo.value
     val currentProfileImageUrl = viewModel.currentProfileImageUrl.value
@@ -171,20 +179,37 @@ fun EditProfileScreen(picker: UploadMediaPicker, canPickVideo: Boolean = true) {
 
     Scaffold(
         topBar = {
-            EditProfileCollapsingTopBar(
-                name = viewModel.nameDraft.value,
-                bio = viewModel.bioDraft.value,
-                isLoading = isLoading,
-                isSaving = isSaving,
-                hasPendingMedia = hasPendingMedia,
-                previewModel = imagePreviewModel,
-                shape = resolvedAvatarShape,
-                collapsedFraction = topBarCollapsedFraction,
-                onNavigateBack = viewModel::closeScreen,
-                navigationEnabled = !isSaving || queuedForUpload,
-                onSave = viewModel::saveProfile,
-                saveEnabled = isFormEnabled
-            )
+            Column {
+                EditProfileCollapsingTopBar(
+                    name = viewModel.nameDraft.value,
+                    bio = viewModel.bioDraft.value,
+                    isLoading = isLoading,
+                    isSaving = isSaving,
+                    hasPendingMedia = hasPendingMedia,
+                    previewModel = imagePreviewModel,
+                    shape = resolvedAvatarShape,
+                    collapsedFraction = topBarCollapsedFraction,
+                    onNavigateBack = viewModel::closeScreen,
+                    navigationEnabled = !isSaving || queuedForUpload,
+                    onSave = viewModel::saveProfile,
+                    saveEnabled = isFormEnabled
+                )
+                error?.let { message ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = DPMedium, vertical = DPSmall)
+                            .testTag("edit_profile_save_error").semantics { liveRegion = LiveRegionMode.Polite },
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = MaterialTheme.shapes.medium,
+                    ) {
+                        Text(
+                            text = message,
+                            modifier = Modifier.padding(DPMedium),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                }
+            }
         }
     ) { innerPadding ->
         Box(
@@ -258,7 +283,7 @@ fun EditProfileScreen(picker: UploadMediaPicker, canPickVideo: Boolean = true) {
                                     horizontalArrangement = Arrangement.spacedBy(DPMedium)
                                 ) {
                                     ProfileMediaPickerCard(
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1f).testTag("edit_profile_photo_picker"),
                                         title = if (imagePreviewModel == null) {
                                             stringResource(Res.string.pick_image)
                                         } else {
@@ -270,12 +295,13 @@ fun EditProfileScreen(picker: UploadMediaPicker, canPickVideo: Boolean = true) {
                                         isVideoPreview = false,
                                         enabled = isFormEnabled,
                                         icon = AppIcons.Image,
+                                        error = photoError,
                                         onClick = { viewModel.pickMedia(picker, UploadMediaCategory.Image) },
                                         onRemove = if (imagePreviewModel != null) viewModel::removeProfileImage else null
                                     )
 
                                     if (canPickVideo || videoPreviewModel != null) ProfileMediaPickerCard(
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1f).testTag("edit_profile_video_picker"),
                                         title = if (videoPreviewModel == null) {
                                             stringResource(Res.string.pick_video)
                                         } else {
@@ -287,6 +313,7 @@ fun EditProfileScreen(picker: UploadMediaPicker, canPickVideo: Boolean = true) {
                                         isVideoPreview = true,
                                         enabled = isFormEnabled && canPickVideo,
                                         icon = AppIcons.Movie,
+                                        error = videoError,
                                         onClick = { viewModel.pickMedia(picker, UploadMediaCategory.Video) },
                                         onRemove = if (videoPreviewModel != null) viewModel::removeProfileVideo else null
                                     )
@@ -446,22 +473,6 @@ fun EditProfileScreen(picker: UploadMediaPicker, canPickVideo: Boolean = true) {
 
                 if (!canEdit && !isLoading) item("retry") {
                     TextButton(onClick = viewModel::retryLoad) { Text(stringResource(Res.string.retry)) }
-                }
-                if (error != null) {
-                    item("error") {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            shape = MaterialTheme.shapes.large
-                        ) {
-                            Text(
-                                modifier = Modifier.padding(DPMedium),
-                                text = error!!,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -775,6 +786,7 @@ private fun ProfileMediaPickerCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onRemove: (() -> Unit)? = null,
+    error: String? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -887,6 +899,18 @@ private fun ProfileMediaPickerCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (error != null) {
+                        val requester = remember { BringIntoViewRequester() }
+                        LaunchedEffect(error) { requester.bringIntoView() }
+                        Text(
+                            text = error,
+                            modifier = Modifier.bringIntoViewRequester(requester)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
         }

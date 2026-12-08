@@ -68,7 +68,11 @@ private fun AppDestinations(
         composable<AppRoute.Thread> { render(AppRoute.Thread) }
         composable<AppRoute.ThreadWithStory> { render(it.toRoute<AppRoute.ThreadWithStory>()) }
         composable<AppRoute.Search> { render(AppRoute.Search) }
-        composable<AppRoute.ActivityNotification> { render(AppRoute.ActivityNotification) }
+        composable<AppRoute.ActivityNotification> { entry ->
+            SettingsDestination(navController, entry, activeModalRoute) {
+                render(AppRoute.ActivityNotification)
+            }
+        }
         composable<AppRoute.Chat> { render(it.toRoute<AppRoute.Chat>()) }
         composable<AppRoute.CreateGroup> { render(AppRoute.CreateGroup) }
         composable<AppRoute.GroupChat> { render(it.toRoute<AppRoute.GroupChat>()) }
@@ -88,7 +92,11 @@ private fun AppDestinations(
             SettingsDestination(navController, entry, activeModalRoute) { render(AppRoute.AboutUs) }
         }
         composable<AppRoute.Referral> { render(AppRoute.Referral) }
-        composable<AppRoute.ProfileFollowList> { render(it.toRoute<AppRoute.ProfileFollowList>()) }
+        composable<AppRoute.ProfileFollowList> { entry ->
+            SettingsDestination(navController, entry, activeModalRoute) {
+                render(entry.toRoute<AppRoute.ProfileFollowList>())
+            }
+        }
         composable<AppRoute.SharedPostDetails> { render(it.toRoute<AppRoute.SharedPostDetails>()) }
         composable<AppRoute.CreatePost> { render(it.toRoute<AppRoute.CreatePost>()) }
         composable<AppRoute.PostMusic> { render(it.toRoute<AppRoute.PostMusic>()) }

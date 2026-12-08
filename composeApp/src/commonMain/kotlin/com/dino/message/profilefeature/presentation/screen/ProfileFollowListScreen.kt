@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoSettings
 import com.dino.message.corefeature.presentation.viewmodel.rememberStateHolder
 import com.dino.message.composeapp.generated.resources.Res
 import com.dino.message.composeapp.generated.resources.back
@@ -86,13 +87,14 @@ import com.dino.message.corefeature.presentation.icons.AppIcons
 fun ProfileFollowListScreen(
     username: String,
     showFollowers: Boolean,
+    mobileDesign: Boolean = false,
 ) {
-    val viewModel = rememberStateHolder(ProfileFollowListViewModel::class)
+    val viewModel = rememberStateHolder(ProfileFollowListViewModel::class, username, showFollowers)
     val listState = rememberLazyListState()
     val isLoading by viewModel.isLoading.collectAsState()
     val isLoadingMore by viewModel.isLoadingMore.collectAsState()
     val hasMore by viewModel.hasMore.collectAsState()
-    val error by viewModel.error.collectAsState()
+    val loadError by viewModel.error.collectAsState()
     val title by viewModel.title.collectAsState()
     val isOwnProfile by viewModel.isOwnProfile.collectAsState()
     val totalCount by viewModel.totalCount.collectAsState()
@@ -104,17 +106,27 @@ fun ProfileFollowListScreen(
         )
     }
 
-    LaunchedEffect(listState, hasMore, isLoadingMore, isLoading) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
-            .collect { lastVisibleIndex ->
-                val shouldLoadMore = hasMore && !isLoadingMore && !isLoading
-                val triggerIndex = (viewModel.users.lastIndex - 3).coerceAtLeast(0)
-                if (shouldLoadMore && viewModel.users.isNotEmpty() && lastVisibleIndex >= triggerIndex) {
-                    viewModel.loadNextPage()
-                }
+    LaunchedEffect(listState, viewModel, hasMore, isLoadingMore, isLoading, loadError) {
+        if (!hasMore || isLoadingMore || isLoading || loadError != null) return@LaunchedEffect
+        snapshotFlow {
+            val visibleIds = listState.layoutInfo.visibleItemsInfo.map { it.key }
+            viewModel.users.lastOrNull()?.id?.takeIf {
+                viewModel.users.takeLast(4).any { user -> user.id in visibleIds } &&
+                    !viewModel.isUpdatingUsers
             }
+        }.collect { lastUserId ->
+            if (lastUserId != null) viewModel.loadNextPage()
+        }
     }
 
+    if (mobileDesign && LocalDinoSettings.current != null) {
+        MobileProfileFollowList(
+            username, showFollowers, totalCount, isOwnProfile, isLoading, isLoadingMore, loadError, listState, viewModel,
+        )
+        return
+    }
+
+    val error = loadError ?: viewModel.latestActionError()
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(

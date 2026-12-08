@@ -37,6 +37,7 @@ import com.dino.message.composeapp.generated.resources.reply
 import com.dino.message.composeapp.generated.resources.send_reply
 import com.dino.message.composeapp.generated.resources.cancel
 import com.dino.message.corefeature.presentation.icons.AppIcons
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoSettings
 import com.dino.message.corefeature.presentation.ui.theme.DPMedium
 import org.jetbrains.compose.resources.stringResource
 
@@ -68,6 +69,25 @@ fun ActivityNotificationContent(
     onReplyDraftChanged: (Long, String) -> Unit,
     onSendReply: (Long) -> Unit,
 ) {
+    if (LocalDinoSettings.current != null) {
+        MobileActivityNotifications(
+            notifications = notifications,
+            listState = listState,
+            isRefreshing = isRefreshing,
+            isLoadingMore = isLoadingMore,
+            error = error,
+            onBack = onBack,
+            onRefresh = onRefresh,
+            onOpenProfile = onOpenProfile,
+            onFollowBackClick = onFollowBackClick,
+            onNotificationClick = onNotificationClick,
+            onToggleReplyComposer = onToggleReplyComposer,
+            onReplyDraftChanged = onReplyDraftChanged,
+            onSendReply = onSendReply,
+        )
+        return
+    }
+
     val followBackLabel = stringResource(Res.string.follow_back)
     val replyLabel = stringResource(Res.string.reply)
     val cancelLabel = stringResource(Res.string.cancel)

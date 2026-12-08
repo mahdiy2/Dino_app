@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dino.message.composeapp.generated.resources.Res
@@ -30,6 +31,7 @@ import com.dino.message.corefeature.presentation.icons.AppIcons
 import com.dino.message.corefeature.presentation.util.sharedBackIconModifier
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeSourceRetention
+import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.glass.GlassStyle
 import dev.chrisbanes.haze.glass.hazeGlass
 import dev.chrisbanes.haze.hazeSource
@@ -46,6 +48,13 @@ internal val LocalDinoGlassRim = staticCompositionLocalOf { DinoGlassRim.Directi
 
 private val TrayFadeHeight = 24.dp
 
+internal data class DinoToolbarAction(
+    val label: String,
+    val onClick: () -> Unit,
+    val modifier: Modifier = Modifier,
+    val icon: @Composable () -> Unit,
+)
+
 @Composable
 internal fun DinoToolbarScreen(
     title: String,
@@ -55,6 +64,11 @@ internal fun DinoToolbarScreen(
     liquidControls: Boolean = false,
     backHistory: DinoBackHistory? = null,
     captureAlertBackdrop: Boolean = false,
+    trailingAction: DinoToolbarAction? = null,
+    compactTitleTag: String = "settings_toolbar_title",
+    compactTitleMaxLines: Int = Int.MAX_VALUE,
+    bottomEdgeToEdge: Boolean = false,
+    overlay: @Composable (HazeState?) -> Unit = {},
     backIcon: @Composable () -> Unit = {
         DinoIcon(AppIcons.ArrowBackIosNew, sharedBackIconModifier(), dinoSettings.accent)
     },
@@ -86,6 +100,8 @@ internal fun DinoToolbarScreen(
         maxOf(safeDrawing.getLeft(this, direction), safeDrawing.getRight(this, direction)).toDp()
     }
     val topInsets = safeDrawing.only(WindowInsetsSides.Top)
+    val contentInsetSides = if (bottomEdgeToEdge) WindowInsetsSides.Horizontal
+        else WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
     var toolbarHeight by remember { mutableIntStateOf(0) }
     val toolbarInset = with(density) {
         if (toolbarHeight == 0) topInsets.getTop(this).toDp() + DinoToolbarControlSize + 12.dp
@@ -98,7 +114,7 @@ internal fun DinoToolbarScreen(
             Modifier.fillMaxSize()
                 .then(if (haze == null) Modifier else Modifier.hazeSource(haze))
                 .background(colors.background)
-                .windowInsetsPadding(safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
+                .windowInsetsPadding(safeDrawing.only(contentInsetSides)),
         ) {
             content(toolbarInset)
         }
@@ -190,24 +206,31 @@ internal fun DinoToolbarScreen(
                 BasicText(
                     title,
                     modifier = if (collapsingTitle == null || collapsingTitle.collapsed.value) {
-                        Modifier.testTag("settings_toolbar_title").semantics { heading() }
+                        Modifier.testTag(compactTitleTag).semantics { heading() }
                     } else {
                         Modifier.clearAndSetSemantics { hideFromAccessibility() }
                     },
                     style = dinoTextStyle(DinoTextStyle.Title).copy(color = colors.text, textAlign = TextAlign.Center),
+                    maxLines = compactTitleMaxLines,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (onRefresh != null) {
-                DinoGlassIconButton(
-                    label = stringResource(Res.string.refresh),
-                    onClick = onRefresh,
-                    glass = glass,
-                    modifier = Modifier.align(Alignment.CenterEnd),
-                    liquidPress = liquidControls,
-                ) {
+            val action = trailingAction ?: onRefresh?.let {
+                DinoToolbarAction(stringResource(Res.string.refresh), it) {
                     DinoIcon(AppIcons.Refresh, tint = colors.accent)
                 }
             }
+            if (action != null) {
+                DinoGlassIconButton(
+                    label = action.label,
+                    onClick = action.onClick,
+                    glass = glass,
+                    modifier = Modifier.align(Alignment.CenterEnd).then(action.modifier),
+                    liquidPress = liquidControls,
+                    content = action.icon,
+                )
+            }
         }
+        overlay(haze)
     }
 }

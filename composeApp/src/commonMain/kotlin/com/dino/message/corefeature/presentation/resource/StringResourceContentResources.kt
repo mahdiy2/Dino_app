@@ -18,6 +18,16 @@ import com.dino.message.composeapp.generated.resources.error_password_require_le
 import com.dino.message.composeapp.generated.resources.error_password_require_number
 import com.dino.message.composeapp.generated.resources.error_password_require_symbol
 import com.dino.message.composeapp.generated.resources.error_payload_too_large
+import com.dino.message.composeapp.generated.resources.profile_photo_unreadable
+import com.dino.message.composeapp.generated.resources.profile_video_unreadable
+import com.dino.message.composeapp.generated.resources.profile_photo_unsupported
+import com.dino.message.composeapp.generated.resources.profile_video_unsupported
+import com.dino.message.composeapp.generated.resources.profile_video_duration_unknown
+import com.dino.message.composeapp.generated.resources.profile_video_too_long
+import com.dino.message.composeapp.generated.resources.profile_video_too_large
+import com.dino.message.composeapp.generated.resources.profile_media_unavailable
+import com.dino.message.composeapp.generated.resources.profile_media_prepare_failed
+import com.dino.message.composeapp.generated.resources.profile_save_failed
 import com.dino.message.composeapp.generated.resources.error_request_timed_out
 import com.dino.message.composeapp.generated.resources.error_retries_exceeded
 import com.dino.message.composeapp.generated.resources.error_story_video_duration_limit
@@ -88,6 +98,16 @@ fun AppStringKey.toComposeStringResource(): StringResource = when (this) {
     AppStringKey.ErrorTooManyLoginAttempts -> Res.string.error_too_many_login_attempts
     AppStringKey.ErrorWithHttpStatusCode -> Res.string.error_with_http_status_code
     AppStringKey.ErrorPayloadTooLarge -> Res.string.error_payload_too_large
+    AppStringKey.ProfilePhotoUnreadable -> Res.string.profile_photo_unreadable
+    AppStringKey.ProfileVideoUnreadable -> Res.string.profile_video_unreadable
+    AppStringKey.ProfilePhotoUnsupported -> Res.string.profile_photo_unsupported
+    AppStringKey.ProfileVideoUnsupported -> Res.string.profile_video_unsupported
+    AppStringKey.ProfileVideoDurationUnknown -> Res.string.profile_video_duration_unknown
+    AppStringKey.ProfileVideoTooLong -> Res.string.profile_video_too_long
+    AppStringKey.ProfileVideoTooLarge -> Res.string.profile_video_too_large
+    AppStringKey.ProfileMediaUnavailable -> Res.string.profile_media_unavailable
+    AppStringKey.ProfileMediaPrepareFailed -> Res.string.profile_media_prepare_failed
+    AppStringKey.ProfileSaveFailed -> Res.string.profile_save_failed
     AppStringKey.InternalServerError -> Res.string.internal_server_error
     AppStringKey.ErrorConvertJsonResponse -> Res.string.error_convert_json_response
     AppStringKey.UnknownErrorOccurred -> Res.string.unknown_error_occurred

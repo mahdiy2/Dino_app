@@ -13,6 +13,16 @@ fun AppStringKey.toAndroidStringResId(): Int = when (this) {
     AppStringKey.ErrorTooManyLoginAttempts -> R.string.error_too_many_login_attempts
     AppStringKey.ErrorWithHttpStatusCode -> R.string.error_with_http_status_code
     AppStringKey.ErrorPayloadTooLarge -> R.string.error_payload_too_large
+    AppStringKey.ProfilePhotoUnreadable -> R.string.profile_photo_unreadable
+    AppStringKey.ProfileVideoUnreadable -> R.string.profile_video_unreadable
+    AppStringKey.ProfilePhotoUnsupported -> R.string.profile_photo_unsupported
+    AppStringKey.ProfileVideoUnsupported -> R.string.profile_video_unsupported
+    AppStringKey.ProfileVideoDurationUnknown -> R.string.profile_video_duration_unknown
+    AppStringKey.ProfileVideoTooLong -> R.string.profile_video_too_long
+    AppStringKey.ProfileVideoTooLarge -> R.string.profile_video_too_large
+    AppStringKey.ProfileMediaUnavailable -> R.string.profile_media_unavailable
+    AppStringKey.ProfileMediaPrepareFailed -> R.string.profile_media_prepare_failed
+    AppStringKey.ProfileSaveFailed -> R.string.profile_save_failed
     AppStringKey.InternalServerError -> R.string.internal_server_error
     AppStringKey.ErrorConvertJsonResponse -> R.string.error_convert_json_response
     AppStringKey.UnknownErrorOccurred -> R.string.unknown_error_occurred

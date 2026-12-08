@@ -169,10 +169,12 @@ class HttpAPIUtil constructor(
                     )
 
                     status.value == 413 -> Resource.Error(
+                        httpStatus = status.value,
                         message = errorMessageProvider.payloadTooLarge()
                     )
 
                     status == HttpStatusCode.InternalServerError -> Resource.Error(
+                        httpStatus = status.value,
                         message = (
                             extractServerErrorMessage(rawErrorBody)
                                 ?.asStringResourceContent()
@@ -181,6 +183,7 @@ class HttpAPIUtil constructor(
                     )
 
                     else -> Resource.Error(
+                        httpStatus = status.value,
                         message = (
                             extractServerErrorMessage(rawErrorBody)
                                 ?.asStringResourceContent()

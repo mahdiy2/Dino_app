@@ -80,6 +80,7 @@
     <string name="reply">پاسخ</string>
     <string name="send_reply">ارسال پاسخ</string>
     <string name="notification_write_reply">پاسخت را بنویس...</string>
+    <string name="notification_unread">خوانده‌نشده</string>
     <string name="clear">پاک‌کردن</string>
     <string name="users">کاربرها</string>
     <string name="posts">پست‌ها</string>
@@ -204,6 +205,7 @@
     <string name="referral_share_card_title">دوستانت را دعوت کن</string>
     <string name="referral_verified_badge_description">با دریافت این نشان، حساب شما تایید می‌شود و به قابلیت‌های ویژه برنامه دسترسی پیدا می‌کنید.</string>
     <string name="referral_verified_badge_title">مزایای نشان Verified</string>
+    <string name="remove_profile_follower">حذف دنبال‌کننده</string>
     <string name="remove_follower">حذف</string>
     <string name="send_comment">ارسال کامنت</string>
     <string name="unfollow">لغو فالو</string>
@@ -460,4 +462,14 @@
     <string name="safety_block_confirm">@%1$s مسدود شود؟</string>
     <string name="safety_child_safety">ایمنی کودک</string>
     <string name="safety_delete_on_web">حذف حساب از طریق وب</string>
+    <string name="profile_photo_unreadable">این عکس باز نشد. دوباره آن را انتخاب کنید یا عکس دیگری بردارید.</string>
+    <string name="profile_video_unreadable">این ویدیو باز نشد. دوباره آن را انتخاب کنید یا ویدیوی دیگری بردارید.</string>
+    <string name="profile_photo_unsupported">فرمت این عکس پشتیبانی نمی‌شود. یک عکس JPEG یا PNG انتخاب کنید.</string>
+    <string name="profile_video_unsupported">فرمت این ویدیو پشتیبانی نمی‌شود. یک ویدیوی MP4 یا MOV انتخاب کنید.</string>
+    <string name="profile_video_duration_unknown">مدت ویدیو خوانده نشد. یک ویدیوی قابل پخش با فرمت MP4 یا MOV انتخاب کنید.</string>
+    <string name="profile_video_too_long">یک ویدیوی حداکثر ۵ ثانیه‌ای برای پروفایل انتخاب کنید.</string>
+    <string name="profile_video_too_large">یک ویدیوی حداکثر ۱۵ مگابایتی برای پروفایل انتخاب کنید.</string>
+    <string name="profile_media_unavailable">بارگذاری عکس و ویدیو موقتاً در دسترس نیست. تغییرات شما هنوز اینجاست. کمی بعد دوباره تلاش کنید.</string>
+    <string name="profile_media_prepare_failed">فایل‌های انتخاب‌شده آماده نشدند. دوباره آن‌ها را انتخاب کنید و تلاش کنید.</string>
+    <string name="profile_save_failed">پروفایل ذخیره نشد. تغییرات شما هنوز اینجاست. دوباره تلاش کنید.</string>
 </resources>

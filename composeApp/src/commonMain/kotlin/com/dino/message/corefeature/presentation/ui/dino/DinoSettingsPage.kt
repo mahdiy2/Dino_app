@@ -21,6 +21,8 @@ internal fun DinoSettingsPage(
     backHistory: DinoBackHistory?,
     onRefresh: (() -> Unit)? = null,
     captureAlertBackdrop: Boolean = false,
+    compactTitleTag: String = "settings_toolbar_title",
+    bottomEdgeToEdge: Boolean = false,
     content: @Composable (Dp, DinoSettingsHeaderScroll) -> Unit,
 ) {
     val header = rememberDinoSettingsHeaderScroll(listState)
@@ -32,6 +34,8 @@ internal fun DinoSettingsPage(
         liquidControls = true,
         backHistory = backHistory,
         captureAlertBackdrop = captureAlertBackdrop,
+        compactTitleTag = compactTitleTag,
+        bottomEdgeToEdge = bottomEdgeToEdge,
         backIcon = {
             Image(
                 painterResource(Res.drawable.settings_icon_back),

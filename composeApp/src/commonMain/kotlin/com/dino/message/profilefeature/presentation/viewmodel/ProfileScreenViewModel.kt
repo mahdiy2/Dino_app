@@ -273,10 +273,8 @@ class ProfileScreenViewModel constructor(
                         _error.value = null
                         val message = res.data.message.lowercase()
                         _isFollowing.value = when {
-                            message.contains("already following") -> true
-                            message.contains("followed") -> true
-                            message.contains("not following") -> false
-                            message.contains("unfollowed") -> false
+                            message.contains("not following") || message.contains("unfollowed") -> false
+                            message.contains("already following") || message.contains("followed") -> true
                             else -> !currentFollow
                         }
                         loadProfileStoryState()

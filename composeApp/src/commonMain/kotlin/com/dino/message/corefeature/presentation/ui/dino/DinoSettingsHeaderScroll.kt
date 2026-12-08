@@ -14,6 +14,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 // Adapted from Glasmio's IosPinnedListPage.kt and sample title. Copyright 2026 NEORUAA,
@@ -48,10 +49,14 @@ internal fun nextSettingsTitleCollapsed(
 }
 
 @Composable
-internal fun rememberDinoSettingsHeaderScroll(list: LazyListState): DinoSettingsHeaderScroll {
+internal fun rememberDinoSettingsHeaderScroll(
+    list: LazyListState,
+    collapseEnter: Dp = CollapseEnter,
+    collapseExit: Dp = CollapseExit,
+): DinoSettingsHeaderScroll {
     val density = LocalDensity.current
-    val enter = with(density) { CollapseEnter.toPx() }
-    val exit = with(density) { CollapseExit.toPx() }
+    val enter = with(density) { collapseEnter.toPx() }.coerceAtLeast(1f)
+    val exit = with(density) { collapseExit.toPx() }
     val collapsed = remember(list) {
         mutableStateOf(
             nextSettingsTitleCollapsed(false, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset, enter, exit),
@@ -68,7 +73,7 @@ internal fun rememberDinoSettingsHeaderScroll(list: LazyListState): DinoSettings
         animateFloatAsState(
             targetValue = if (collapsed.value) 1f else 0f,
             animationSpec = spring(dampingRatio = 0.75f, stiffness = 228.125f),
-            label = "Settings title collapse",
+            label = "Toolbar title collapse",
         )
     }
     val edgeProgress = remember(list, enter) {

@@ -81,6 +81,194 @@ final class MobileLauncherTests: XCTestCase {
         XCTAssertTrue(created.waitForExistence(timeout: 10))
     }
 
+    func testFixtureActivityNotificationsUsesGlassToolbarAndFullHeightList() {
+        let app = XCUIApplication()
+        app.launch()
+        let account = element(app, "feed_account")
+        if !account.waitForExistence(timeout: 5) {
+            openLogin(app)
+            enter("taskios", in: element(app, "login_username"), app: app)
+            enter(password, in: element(app, "login_password"), app: app)
+            element(app, "login_submit").tap()
+            denyNotificationsIfNeeded()
+            approvePhoneIfAsked(app)
+        }
+        XCTAssertTrue(account.waitForExistence(timeout: 20))
+        element(app, "feed_notifications").tap()
+
+        let list = element(app, "activity_notifications_list")
+        let largeTitle = element(app, "activity_notifications_large_title")
+        let back = app.buttons["Back"].firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 10))
+        XCTAssertTrue(largeTitle.isHittable)
+        XCTAssertEqual(list.frame.maxY, app.frame.maxY, accuracy: 1)
+        XCTAssertGreaterThan(largeTitle.frame.midY, back.frame.maxY)
+        XCTAssertFalse(app.buttons["Refresh"].firstMatch.exists)
+        let pullStart = list.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.45))
+        let pullEnd = list.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.8))
+        pullStart.press(forDuration: 0.05, thenDragTo: pullEnd)
+        XCTAssertTrue(largeTitle.isHittable)
+        addSettingsScreenshot(app, named: "liquid-glass-activity-notifications")
+
+        back.press(forDuration: 0.75)
+        let history = element(app, "settings_back_history")
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        history.buttons["Feed"].tap()
+        XCTAssertTrue(account.waitForExistence(timeout: 10))
+    }
+
+    func testFixtureOpensLiquidGlassProfiles() {
+        let app = XCUIApplication()
+        app.launch()
+        let account = element(app, "feed_account")
+        if !account.waitForExistence(timeout: 5) {
+            openLogin(app)
+            enter("taskios", in: element(app, "login_username"), app: app)
+            enter(password, in: element(app, "login_password"), app: app)
+            element(app, "login_submit").tap()
+            denyNotificationsIfNeeded()
+            approvePhoneIfAsked(app)
+        }
+        XCTAssertTrue(account.waitForExistence(timeout: 20))
+        account.tap()
+
+        let list = element(app, "profile_list")
+        let identity = element(app, "profile_expanded_title")
+        let settings = element(app, "profile_settings")
+        let back = app.buttons["Back"].firstMatch
+        XCTAssertTrue(identity.waitForExistence(timeout: 10))
+        XCTAssertEqual(list.frame.maxY, app.frame.maxY, accuracy: 1)
+        XCTAssertTrue(settings.isHittable)
+        XCTAssertTrue(back.isHittable)
+        XCTAssertGreaterThan(identity.frame.midY, back.frame.maxY)
+        XCTAssertFalse(element(app, "profile_compact_title").exists)
+
+        for action in ["profile_edit", "profile_referral", "profile_followers", "profile_following"] {
+            let button = element(app, action)
+            XCTAssertTrue(button.waitForExistence(timeout: 10))
+            button.tap()
+            XCTAssertTrue(list.waitForNonExistence(timeout: 10))
+            if action == "profile_followers" || action == "profile_following" {
+                let followList = element(app, "profile_follow_list")
+                let expandedTitle = element(app, "follow_list_large_title")
+                let count = element(app, "follow_list_count")
+                XCTAssertTrue(followList.waitForExistence(timeout: 10))
+                XCTAssertEqual(followList.frame.maxY, app.frame.maxY, accuracy: 1)
+                XCTAssertTrue(expandedTitle.isHittable)
+                XCTAssertTrue(count.isHittable)
+                XCTAssertFalse(app.buttons["Refresh"].firstMatch.exists)
+                let pullStart = followList.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.45))
+                let pullEnd = followList.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.8))
+                pullStart.press(forDuration: 0.05, thenDragTo: pullEnd)
+                XCTAssertTrue(count.waitForExistence(timeout: 10))
+                addSettingsScreenshot(app, named: action == "profile_followers" ? "glass-followers" : "glass-following")
+            }
+            XCTAssertTrue(back.waitForExistence(timeout: 10))
+            if action == "profile_following" {
+                back.press(forDuration: 0.75)
+                let history = element(app, "settings_back_history")
+                XCTAssertTrue(history.waitForExistence(timeout: 5))
+                let profileHistory = history.buttons.matching(NSPredicate(
+                    format: "label == %@ OR label BEGINSWITH %@", "Profile", "@"
+                )).firstMatch
+                XCTAssertTrue(profileHistory.waitForExistence(timeout: 5))
+                profileHistory.tap()
+            } else {
+                back.tap()
+            }
+            XCTAssertTrue(list.waitForExistence(timeout: 10))
+        }
+        let firstPost = element(app, "profile_create_first_post")
+        if firstPost.exists {
+            for _ in 0..<3 where !firstPost.isHittable { app.swipeUp() }
+            firstPost.tap()
+            let postOptions = settingsLabel(app, "Choose post type")
+            XCTAssertTrue(postOptions.waitForExistence(timeout: 8))
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+            XCTAssertTrue(postOptions.waitForNonExistence(timeout: 5))
+            for _ in 0..<3 where !element(app, "profile_following").isHittable { app.swipeDown() }
+        }
+        addSettingsScreenshot(app, named: "liquid-glass-own-profile")
+        element(app, "profile_following").tap()
+        let user = element(app, "follow_user_testuser5")
+        XCTAssertTrue(user.waitForExistence(timeout: 15), "The Following fixture must include testuser5")
+        XCTAssertTrue(element(app, "follow_action_testuser5").isHittable)
+        user.tap()
+        XCTAssertTrue(element(app, "profile_follow").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "profile_report").isHittable)
+        XCTAssertFalse(settings.exists)
+        XCTAssertFalse(element(app, "profile_edit").exists)
+        addSettingsScreenshot(app, named: "liquid-glass-visitor-profile")
+        let compactTitle = element(app, "profile_compact_title")
+        for _ in 0..<3 where !compactTitle.exists { app.swipeUp() }
+        if !identity.isHittable { XCTAssertTrue(compactTitle.waitForExistence(timeout: 5)) }
+        for _ in 0..<3 where compactTitle.exists { app.swipeDown() }
+        XCTAssertTrue(compactTitle.waitForNonExistence(timeout: 5))
+        let visitorFollowers = element(app, "profile_followers")
+        for _ in 0..<3 where !visitorFollowers.isHittable { app.swipeUp() }
+        visitorFollowers.tap()
+        XCTAssertTrue(element(app, "profile_follow_list").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "follow_list_large_title").isHittable)
+        XCTAssertFalse(app.buttons["Refresh"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["Remove follower"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["Unfollow"].firstMatch.exists)
+    }
+
+    func testFixtureSavesProfilePhotoAndVideo() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SECMESSAGE_QA_EDIT_PROFILE_MEDIA"] == "1",
+                          "Run with disposable profile media in the simulator Files app")
+        let app = XCUIApplication()
+        app.launch()
+        let account = element(app, "feed_account")
+        XCTAssertTrue(account.waitForExistence(timeout: 20))
+        account.tap()
+        let qaHandle = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "@(?:iosqa[a-z0-9]+|taskios)")).firstMatch
+        try XCTSkipUnless(qaHandle.waitForExistence(timeout: 10), "Sign in with a disposable iOS QA account")
+
+        let edit = element(app, "profile_edit")
+        let photo = element(app, "edit_profile_photo_picker")
+        let video = element(app, "edit_profile_video_picker")
+        let save = app.buttons["Save"].firstMatch
+        let photoName = "secmessage-ios-qa-image"
+        let videoName = "secmessage-ios-qa-profile-short"
+
+        func select(_ picker: XCUIElement, _ name: String) {
+            for _ in 0..<3 where !picker.isHittable { app.swipeUp() }
+            XCTAssertTrue(picker.isHittable)
+            picker.tap()
+            pickFixtureFile(name, in: app)
+            let selected = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+            XCTAssertTrue(selected.waitForExistence(timeout: 12))
+        }
+
+        let selections = [[(photo, photoName)], [(video, videoName)], [(photo, photoName), (video, videoName)]]
+        for (index, selection) in selections.enumerated() {
+            XCTAssertTrue(edit.waitForExistence(timeout: 15))
+            edit.tap()
+            for (picker, name) in selection { select(picker, name) }
+            if index == 0 {
+                video.tap()
+                pickFixtureFile("secmessage-ios-qa-video", in: app)
+                let durationError = app.descendants(matching: .any).matching(NSPredicate(
+                    format: "label CONTAINS %@", "Choose a profile video that is 5 seconds or shorter."
+                )).firstMatch
+                XCTAssertTrue(durationError.waitForExistence(timeout: 10))
+                let draftPhoto = app.descendants(matching: .any)
+                    .matching(NSPredicate(format: "label CONTAINS %@", photoName)).firstMatch
+                XCTAssertTrue(draftPhoto.exists)
+            }
+            XCTAssertTrue(save.isEnabled)
+            save.tap()
+            let saved = edit.waitForExistence(timeout: 25)
+            XCTAssertTrue(saved, element(app, "edit_profile_save_error").debugDescription)
+            if !saved { return }
+        }
+        edit.tap()
+        XCTAssertTrue(settingsLabel(app, "Change image").waitForExistence(timeout: 10))
+        XCTAssertTrue(settingsLabel(app, "Change video").waitForExistence(timeout: 10))
+    }
+
     func testFixtureOpensMobileSettingsDestinations() {
         let app = XCUIApplication()
         let previewRim = ProcessInfo.processInfo.environment["SECMESSAGE_QA_GLASS_RIM"]
@@ -706,6 +894,14 @@ final class MobileLauncherTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: attach)], timeout: 20), .completed)
         attach.tap()
         app.staticTexts[option].firstMatch.tap()
+        pickFixtureFile(namePrefix, in: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: attach)], timeout: 25), .completed,
+                       "The Files picker did not return control to the conversation")
+        let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", namePrefix)).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 25), "The attachment did not appear in the iOS conversation")
+    }
+
+    private func pickFixtureFile(_ namePrefix: String, in app: XCUIApplication) {
         let name = NSPredicate(format: "label BEGINSWITH %@", namePrefix)
         let file = app.staticTexts.matching(name).firstMatch
         if !file.waitForExistence(timeout: 3) {
@@ -719,10 +915,6 @@ final class MobileLauncherTests: XCTestCase {
         if row.isHittable { row.tap() } else { file.tap() }
         let open = app.buttons["Open"].firstMatch
         if open.isHittable { open.tap() }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: attach)], timeout: 25), .completed,
-                       "The Files picker did not return control to the conversation")
-        let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", namePrefix)).firstMatch
-        XCTAssertTrue(sent.waitForExistence(timeout: 25), "The attachment did not appear in the iOS conversation")
     }
 
     private func approvePhoneIfAsked(_ app: XCUIApplication) {

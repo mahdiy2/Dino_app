@@ -25,7 +25,10 @@ fun ActivityNotificationScreen() {
     val error by viewModel.error.collectAsState()
 
     LaunchedEffect(listState, viewModel.notifications.size) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+        snapshotFlow {
+            val lastVisibleId = listState.layoutInfo.visibleItemsInfo.lastOrNull { it.key is Long }?.key
+            viewModel.notifications.indexOfLast { it.id == lastVisibleId }
+        }
             .map { it >= (viewModel.notifications.lastIndex - 2).coerceAtLeast(0) }
             .distinctUntilChanged()
             .filter { it && viewModel.notifications.isNotEmpty() }

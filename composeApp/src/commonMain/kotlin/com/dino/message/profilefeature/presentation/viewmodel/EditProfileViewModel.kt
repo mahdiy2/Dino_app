@@ -2,6 +2,7 @@ package com.dino.message.profilefeature.presentation.viewmodel
 
 import com.dino.message.profilefeature.domain.model.Profile
 import androidx.compose.runtime.mutableStateOf
+import com.dino.message.corefeature.domain.model.AppStringKey
 import com.dino.message.corefeature.domain.settings.AppSettingsStore
 import com.dino.message.corefeature.domain.system.AppClock
 import com.dino.message.profilefeature.domain.model.ProfileMediaUploadPolicy
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.dino.message.corefeature.data.upload.MediaUploadProgress
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -89,6 +91,10 @@ class EditProfileViewModel constructor(
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
+    private val _photoError = MutableStateFlow<String?>(null)
+    val photoError = _photoError.asStateFlow()
+    private val _videoError = MutableStateFlow<String?>(null)
+    val videoError = _videoError.asStateFlow()
 
     init {
         loadProfile()
@@ -107,16 +113,32 @@ class EditProfileViewModel constructor(
     fun pickMedia(picker: UploadMediaPicker, category: UploadMediaCategory) {
         if (_pickingMedia.value || _isSaving.value) return
         _pickingMedia.value = true
-        picker.pick(setOf(category)) { result ->
-            _pickingMedia.value = false
-            result.onSuccess { file ->
-                if (file != null) {
-                    if (disposed) file.release() else acceptMedia(file, category)
-                }
-            }.onFailure {
-                if (!disposed) _error.value = "Could not open the selected media."
+        try {
+            picker.pick(setOf(category)) { result ->
+                _pickingMedia.value = false
+                result.onSuccess { file ->
+                    if (file != null) {
+                        if (disposed) file.release() else acceptMedia(file, category)
+                    }
+                }.onFailure { showUnreadableMedia(category) }
             }
+        } catch (cancelled: CancellationException) {
+            _pickingMedia.value = false
+            throw cancelled
+        } catch (_: Exception) {
+            _pickingMedia.value = false
+            showUnreadableMedia(category)
         }
+    }
+
+    private fun mediaError(category: UploadMediaCategory) =
+        if (category == UploadMediaCategory.Image) _photoError else _videoError
+
+    private fun showUnreadableMedia(category: UploadMediaCategory) {
+        if (disposed) return
+        val error = if (category == UploadMediaCategory.Image) AppStringKey.ProfilePhotoUnreadable
+        else AppStringKey.ProfileVideoUnreadable
+        mediaError(category).value = stringResolver.resolve(error)
     }
 
     private fun acceptMedia(file: ReadableMediaFile, category: UploadMediaCategory) {
@@ -132,7 +154,7 @@ class EditProfileViewModel constructor(
         }
         if (validation != null) {
             file.release()
-            _error.value = validation.resolveWith(stringResolver)
+            mediaError(category).value = validation.resolveWith(stringResolver)
             return
         }
         if (category == UploadMediaCategory.Image) {
@@ -144,6 +166,7 @@ class EditProfileViewModel constructor(
             selectedVideo.value = file
             removeProfileVideoRequested.value = false
         }
+        mediaError(category).value = null
         _error.value = null
     }
 
@@ -152,6 +175,7 @@ class EditProfileViewModel constructor(
         selectedImage.value = null
         currentProfileImageUrl.value = null
         removeProfileImageRequested.value = true
+        _photoError.value = null
         _error.value = null
     }
 
@@ -160,6 +184,7 @@ class EditProfileViewModel constructor(
         selectedVideo.value = null
         currentProfileVideoUrl.value = null
         removeProfileVideoRequested.value = true
+        _videoError.value = null
         _error.value = null
     }
 
@@ -194,10 +219,20 @@ class EditProfileViewModel constructor(
                         when (result) {
                             is Resource.Success -> navigateUp(viewModelScope)
                             is Resource.Loading -> Unit
-                            is Resource.Error -> _error.value = result.message.resolveWith(stringResolver)
+                            is Resource.Error -> _error.value = when (result.httpStatus) {
+                                503 -> stringResolver.resolve(if (edit.image != null || edit.video != null) {
+                                    AppStringKey.ProfileMediaUnavailable
+                                } else AppStringKey.ProfileSaveFailed)
+                                500 -> stringResolver.resolve(AppStringKey.ProfileSaveFailed)
+                                else -> result.message.resolveWith(stringResolver)
+                            }
                         }
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _error.value = stringResolver.resolve(AppStringKey.ProfileSaveFailed)
             } finally {
                 _isSaving.value = false
                 _queuedForUpload.value = false

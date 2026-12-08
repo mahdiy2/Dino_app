@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -15,6 +16,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -34,6 +36,7 @@ internal fun DinoRow(
     trailing: @Composable (() -> Unit)? = null,
     showsChevron: Boolean = true,
     rowHeight: Dp = if (subtitle == null) 52.dp else 68.dp,
+    subtitleDirection: TextDirection = TextDirection.Unspecified,
     onClick: (() -> Unit)? = null,
 ) {
     val rowContent: @Composable () -> Unit = {
@@ -45,7 +48,13 @@ internal fun DinoRow(
             leading?.invoke()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 DinoText(title, color = if (destructive) dinoSettings.danger else dinoSettings.text)
-                if (subtitle != null) DinoText(subtitle, style = DinoTextStyle.Detail, color = dinoSettings.secondary)
+                if (subtitle != null) BasicText(
+                    subtitle,
+                    style = dinoTextStyle(DinoTextStyle.Detail).copy(
+                        color = dinoSettings.secondary,
+                        textDirection = subtitleDirection,
+                    ),
+                )
             }
             if (value != null) {
                 DinoText(value, Modifier.widthIn(max = 112.dp), DinoTextStyle.Detail, dinoSettings.secondary)
