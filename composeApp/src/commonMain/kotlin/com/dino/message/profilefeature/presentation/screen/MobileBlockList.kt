@@ -32,7 +32,7 @@ internal fun MobileBlockList(
     val title = stringResource(Res.string.block_list)
     val list = rememberLazyListState()
     DinoSettingsPage(
-        title, list, onBack, LocalSettingsBackHistory.current, onRefresh,
+        title, list, onBack, LocalSettingsBackHistory.current, onRefresh, glassBackHistory = true,
     ) { toolbarInset, headerScroll ->
         Box(Modifier.fillMaxSize()) {
             LazyColumn(

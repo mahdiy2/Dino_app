@@ -11,7 +11,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -30,15 +29,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.dino.message.corefeature.presentation.platform.PlatformBackHandler
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazePerformanceMode
-import dev.chrisbanes.haze.HazeSourceRetention
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,15 +58,6 @@ internal fun DinoCascadingGlassMenu(
     val dismiss by rememberUpdatedState(onDismiss)
     val closed by rememberUpdatedState(onClosed)
     val shape = remember { ContinuousRoundedCornerShape(26.dp) }
-    val colors = dinoSettings
-    val frostedSource = if (haze == null) null else rememberHazeState()
-    val menuBlur = remember(colors) {
-        HazeBlurStyle {
-            backgroundColor(colors.background)
-            blurRadius(13.dp)
-            noiseFactor(0f)
-        }
-    }
     var origin by remember { mutableStateOf(Offset.Zero) }
     val panelClip = remember { mutableStateOf(Rect.Zero) }
     val panelOutline = remember { Path() }
@@ -175,18 +158,15 @@ internal fun DinoCascadingGlassMenu(
         val verticalRecoil = direction * 11.dp.toPx() * recoil.value
         val lensY = (interpolate(sourceCenterY, targetCenterY, position) - lensHeight / 2f - verticalRecoil).roundToInt()
         val lens = subcompose("glass") {
-            Box(Modifier.fillMaxSize().clip(shape), contentAlignment = Alignment.Center) {
-                if (frostedSource != null && haze != null) {
-                    val screenInput = remember(haze) {
-                        HazeInput.Sources(haze, retention = HazeSourceRetention.ClearWhenUnavailable)
-                    }
-                    // Capture the blurred screen pixels for the moving lens to refract.
-                    Box(
-                        Modifier.matchParentSize().hazeSource(frostedSource)
-                            .hazeBlur(screenInput, style = menuBlur, performanceMode = HazePerformanceMode.Balanced),
-                    )
+            Box(
+                Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                DinoGlassOverlayBackdrop(shape, 26.dp, haze, Modifier.matchParentSize()) {
+                    if (reduceMotion) {
+                        if (expanded) 1f else 0f
+                    } else rows.value
                 }
-                Box(Modifier.matchParentSize().then(dinoMenuSurface(shape, frostedSource, luminous = true)))
                 Box(
                     Modifier.graphicsLayer {
                         val retained = (1f - widthGrowth.value / 0.55f).coerceIn(0f, 1f)

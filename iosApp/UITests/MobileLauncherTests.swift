@@ -319,8 +319,9 @@ final class MobileLauncherTests: XCTestCase {
             approvePhoneIfAsked(app)
         }
         XCTAssertTrue(account.waitForExistence(timeout: 20))
-        account.tap()
         let settings = element(app, "profile_settings")
+        account.tap()
+        if !settings.waitForExistence(timeout: 3), account.isHittable { account.tap() }
         XCTAssertTrue(settings.waitForExistence(timeout: 15))
         settings.tap()
 
@@ -364,6 +365,7 @@ final class MobileLauncherTests: XCTestCase {
         app.buttons["Back"].firstMatch.press(forDuration: 0.75)
         let blockHistory = element(app, "settings_back_history")
         XCTAssertTrue(blockHistory.waitForExistence(timeout: 5))
+        addSettingsScreenshot(app, named: "block-list-back-history")
         blockHistory.buttons["Settings"].firstMatch.tap()
 
         let encryption = element(app, "settings_encryption")
@@ -381,7 +383,11 @@ final class MobileLauncherTests: XCTestCase {
         aboutRefresh.tap()
         assertExpandedSettingsTitle(app)
         addSettingsScreenshot(app, named: "glasmio-about")
-        app.buttons["Back"].firstMatch.tap()
+        app.buttons["Back"].firstMatch.press(forDuration: 0.75)
+        let aboutHistory = element(app, "settings_back_history")
+        XCTAssertTrue(aboutHistory.waitForExistence(timeout: 5))
+        addSettingsScreenshot(app, named: "about-back-history")
+        aboutHistory.buttons["Settings"].firstMatch.tap()
 
         let confirmation = settingsLabel(app, "Delete account?")
         tapSettingsRow(app, identifier: "settings_delete_account")
@@ -402,6 +408,8 @@ final class MobileLauncherTests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
 
         settings.tap()
+        if !language.waitForExistence(timeout: 3), settings.isHittable { settings.tap() }
+        XCTAssertTrue(language.waitForExistence(timeout: 10))
         let back = app.buttons["Back"].firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 10))
         back.press(forDuration: 0.75)
@@ -417,12 +425,16 @@ final class MobileLauncherTests: XCTestCase {
         XCTAssertTrue(feedHistoryItem.waitForExistence(timeout: 5))
         addSettingsScreenshot(app, named: "settings-back-history")
         feedHistoryItem.tap()
+        XCTAssertTrue(history.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(language.waitForNonExistence(timeout: 5))
         XCTAssertTrue(account.waitForExistence(timeout: 15))
         XCTAssertFalse(settings.exists)
 
         account.tap()
+        if !settings.waitForExistence(timeout: 3), account.isHittable { account.tap() }
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
+        XCTAssertTrue(language.waitForExistence(timeout: 10))
         XCTAssertTrue(back.waitForExistence(timeout: 10))
         back.press(forDuration: 0.75)
         XCTAssertTrue(feedHistoryItem.waitForExistence(timeout: 5))
@@ -482,6 +494,7 @@ final class MobileLauncherTests: XCTestCase {
         XCTAssertTrue(account.waitForExistence(timeout: 20))
         account.tap()
         let settings = element(app, "profile_settings")
+        if !settings.waitForExistence(timeout: 3), account.isHittable { account.tap() }
         XCTAssertTrue(settings.waitForExistence(timeout: 15))
         settings.tap()
         let language = element(app, "settings_language")

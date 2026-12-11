@@ -21,6 +21,7 @@ internal fun DinoSettingsPage(
     backHistory: DinoBackHistory?,
     onRefresh: (() -> Unit)? = null,
     captureAlertBackdrop: Boolean = false,
+    glassBackHistory: Boolean = false,
     compactTitleTag: String = "settings_toolbar_title",
     bottomEdgeToEdge: Boolean = false,
     content: @Composable (Dp, DinoSettingsHeaderScroll) -> Unit,
@@ -34,6 +35,7 @@ internal fun DinoSettingsPage(
         liquidControls = true,
         backHistory = backHistory,
         captureAlertBackdrop = captureAlertBackdrop,
+        glassBackHistory = glassBackHistory,
         compactTitleTag = compactTitleTag,
         bottomEdgeToEdge = bottomEdgeToEdge,
         backIcon = {

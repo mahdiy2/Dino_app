@@ -44,7 +44,9 @@ internal fun MobileSettingsContent(
 ) {
     val title = stringResource(Res.string.settings)
     val list = rememberLazyListState()
-    DinoSettingsPage(title, list, onBack, backHistory, captureAlertBackdrop = true) { toolbarInset, headerScroll ->
+    DinoSettingsPage(
+        title, list, onBack, backHistory, captureAlertBackdrop = true, glassBackHistory = true,
+    ) { toolbarInset, headerScroll ->
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val minimumContentHeight = maxHeight
             LazyColumn(

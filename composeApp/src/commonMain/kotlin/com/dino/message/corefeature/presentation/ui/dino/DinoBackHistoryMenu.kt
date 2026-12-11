@@ -5,6 +5,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +49,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
 
 internal data class DinoBackHistoryItem(val id: String, val title: String)
 
@@ -64,6 +67,7 @@ internal fun DinoBackHistoryMenu(
     onDismiss: () -> Unit,
     onSelect: (String) -> Unit,
     drag: DinoBackHistoryDrag,
+    glassBackdrop: HazeState? = null,
 ) {
     val reduceMotion = dinoReduceMotion()
     val transition = updateTransition(expanded, label = "toolbar history")
@@ -119,11 +123,12 @@ internal fun DinoBackHistoryMenu(
         // The original button keeps its pointer until lift. Once lifted, the popup takes focus.
         properties = PopupProperties(focusable = !drag.tracking),
     ) {
-        val shape = RoundedCornerShape(24.dp)
-        Column(
+        val shape = remember { RoundedCornerShape(24.dp) }
+        val glassShape = remember { ContinuousRoundedCornerShape(24.dp) }
+        val surface = if (glassBackdrop == null) Modifier.clip(shape).background(colors.surface).border(1.dp, colors.divider, shape)
+            else Modifier
+        Box(
             Modifier.width(maxWidth).heightIn(max = maxHeight)
-                .testTag("settings_back_history")
-                .semantics { paneTitle = title }
                 .graphicsLayer {
                     val reveal = if (reduceMotion) 1f else progress.coerceIn(0f, 1f)
                     transformOrigin = TransformOrigin(if (rtl) 0.9f else 0.1f, 0f)
@@ -131,23 +136,34 @@ internal fun DinoBackHistoryMenu(
                     scaleX = 0.20f + 0.80f * reveal
                     scaleY = 0.20f + 0.80f * reveal
                 }
-                .clip(shape).background(colors.surface).border(1.dp, colors.divider, shape)
-                .verticalScroll(rememberScrollState()).padding(4.dp),
+                .then(surface),
         ) {
-            items.forEachIndexed { index, item ->
-                key(item.id) {
-                    val highlighted = drag.hoveredId == item.id
-                    DinoRow(
-                        title = item.title,
-                        showsChevron = false,
-                        rowHeight = 48.dp,
-                        onClick = { if (expanded) onSelect(item.id) },
-                        modifier = Modifier.fillMaxWidth()
-                            .onGloballyPositioned { drag.setItemCoordinates(item.id, it) }
-                            .then(if (highlighted) Modifier.background(colors.divider, RoundedCornerShape(10.dp)) else Modifier)
-                            .then(if (index == 0) Modifier.focusRequester(focus) else Modifier),
-                    )
-                    if (index < items.lastIndex) DinoDivider(Modifier.padding(horizontal = 12.dp))
+            if (glassBackdrop != null) {
+                DinoGlassOverlayBackdrop(glassShape, 24.dp, glassBackdrop, Modifier.matchParentSize()) {
+                    if (reduceMotion) 1f else progress
+                }
+            }
+            Column(
+                Modifier.fillMaxWidth()
+                    .testTag("settings_back_history").semantics { paneTitle = title }
+                    .clip(if (glassBackdrop != null) glassShape else shape)
+                    .verticalScroll(rememberScrollState()).padding(4.dp),
+            ) {
+                items.forEachIndexed { index, item ->
+                    key(item.id) {
+                        val highlighted = drag.hoveredId == item.id
+                        DinoRow(
+                            title = item.title,
+                            showsChevron = false,
+                            rowHeight = 48.dp,
+                            onClick = { if (expanded) onSelect(item.id) },
+                            modifier = Modifier.fillMaxWidth()
+                                .onGloballyPositioned { drag.setItemCoordinates(item.id, it) }
+                                .then(if (highlighted) Modifier.background(colors.divider, RoundedCornerShape(10.dp)) else Modifier)
+                                .then(if (index == 0) Modifier.focusRequester(focus) else Modifier),
+                        )
+                        if (index < items.lastIndex) DinoDivider(Modifier.padding(horizontal = 12.dp))
+                    }
                 }
             }
         }

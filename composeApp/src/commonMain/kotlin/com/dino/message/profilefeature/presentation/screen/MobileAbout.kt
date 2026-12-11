@@ -37,7 +37,7 @@ internal fun MobileAbout(
     val title = stringResource(Res.string.about_us)
     val list = rememberLazyListState()
     DinoSettingsPage(
-        title, list, onBack, LocalSettingsBackHistory.current, onRefresh,
+        title, list, onBack, LocalSettingsBackHistory.current, onRefresh, glassBackHistory = true,
     ) { toolbarInset, headerScroll ->
         Box(Modifier.fillMaxSize()) {
             DinoPullToRefresh(refreshing = about != null && isLoading, onRefresh = onRefresh, indicatorInset = toolbarInset) {

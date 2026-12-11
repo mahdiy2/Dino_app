@@ -64,6 +64,7 @@ internal fun DinoToolbarScreen(
     liquidControls: Boolean = false,
     backHistory: DinoBackHistory? = null,
     captureAlertBackdrop: Boolean = false,
+    glassBackHistory: Boolean = false,
     trailingAction: DinoToolbarAction? = null,
     compactTitleTag: String = "settings_toolbar_title",
     compactTitleMaxLines: Int = Int.MAX_VALUE,
@@ -176,6 +177,7 @@ internal fun DinoToolbarScreen(
                         title = historyLabel,
                         items = history.items,
                         expanded = historyOpen,
+                        glassBackdrop = haze.takeIf { glassBackHistory },
                         onDismiss = {
                             historyOpen = false
                             drag.cancel()

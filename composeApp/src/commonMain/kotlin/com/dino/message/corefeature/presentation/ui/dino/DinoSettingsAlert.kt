@@ -13,7 +13,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -83,38 +82,41 @@ internal fun DinoSettingsAlert(
             val availableHeight = maxHeight
             DialogPanel(
                 modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth().heightIn(max = availableHeight)
-                    .testTag("settings_alert").clip(shape).then(dinoMenuSurface(shape, LocalDinoAlertBackdrop.current)),
+                    .testTag("settings_alert"),
                 paneTitle = title,
                 enter = fadeIn(timing) + if (reduceMotion) EnterTransition.None
                     else scaleIn(timing, initialScale = 1.2f),
                 exit = fadeOut(timing),
             ) {
-                Column(Modifier.padding(10.dp)) {
-                    Column(
-                        Modifier.weight(1f, fill = false).fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        DinoText(title, Modifier.semantics { heading() }, DinoTextStyle.Title)
-                        body()
-                    }
-                    if (actions.isNotEmpty()) {
-                        DinoDivider(Modifier.padding(horizontal = 16.dp, vertical = 5.dp))
+                Box {
+                    DinoGlassOverlayBackdrop(shape, 34.dp, LocalDinoAlertBackdrop.current, Modifier.matchParentSize())
+                    Column(Modifier.padding(10.dp)) {
                         Column(
-                            Modifier.heightIn(max = availableHeight * 0.6f)
-                                .verticalScroll(rememberScrollState()),
+                            Modifier.weight(1f, fill = false).fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            actions.forEach { action ->
-                                DinoMenuAction(
-                                    label = action.label,
-                                    icon = action.icon,
-                                    onClick = action.onClick,
-                                    modifier = action.modifier,
-                                    destructive = action.role == DinoAlertRole.Destructive,
-                                    enabled = visible && !busy && action.enabled,
-                                    busy = action.busy,
-                                )
+                            DinoText(title, Modifier.semantics { heading() }, DinoTextStyle.Title)
+                            body()
+                        }
+                        if (actions.isNotEmpty()) {
+                            DinoDivider(Modifier.padding(horizontal = 16.dp, vertical = 5.dp))
+                            Column(
+                                Modifier.heightIn(max = availableHeight * 0.6f)
+                                    .verticalScroll(rememberScrollState()),
+                            ) {
+                                actions.forEach { action ->
+                                    DinoMenuAction(
+                                        label = action.label,
+                                        icon = action.icon,
+                                        onClick = action.onClick,
+                                        modifier = action.modifier,
+                                        destructive = action.role == DinoAlertRole.Destructive,
+                                        enabled = visible && !busy && action.enabled,
+                                        busy = action.busy,
+                                    )
+                                }
                             }
                         }
                     }
