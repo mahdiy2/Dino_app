@@ -23,26 +23,56 @@ import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeSourceRetention
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
+
+import dev.chrisbanes.haze.glass.GlassStyle
+import dev.chrisbanes.haze.glass.hazeGlass
+
+@Composable
+internal fun Modifier.dinoToolbarControlGlass(
+    haze: HazeState?,
+    liquid: Boolean = true,
+): Modifier {
+    val colors = dinoSettings
+    val mode = LocalDinoBackdropMode.current
+    if (!liquid || haze == null) {
+        return dinoControlGlass(haze, mode, colors, LocalDinoGlassRim.current)
+    }
+
+    val input = remember(haze) {
+        HazeInput.Sources(haze, retention = HazeSourceRetention.ClearWhenUnavailable)
+    }
+    val style = remember(colors) {
+        GlassStyle.regular.then {
+            shape(CircleShape)
+            backgroundColor(colors.background)
+            tint(colors.surface.copy(alpha = 0.30f))
+            fallbackColor(colors.surface.copy(alpha = 0.94f))
+        }
+    }
+    return hazeGlass(input = input, style = style)
+}
 
 @Composable
 internal fun Modifier.dinoToolbarBackdrop(
     haze: HazeState?,
     mode: DinoBackdropMode,
     colors: DinoSettingsTokens,
+    bottomEdge: Boolean = false,
 ): Modifier = when {
     mode == DinoBackdropMode.Opaque -> background(colors.background)
     haze == null -> background(
         Brush.verticalGradient(
-            0f to colors.background,
-            0.6f to colors.background.copy(alpha = 0.9f),
-            1f to colors.background.copy(alpha = 0f),
+            0f to if (bottomEdge) Color.Transparent else colors.background,
+            (if (bottomEdge) 0.4f else 0.6f) to colors.background.copy(alpha = 0.9f),
+            1f to if (bottomEdge) colors.background else Color.Transparent,
         ),
     )
     else -> {
-        val style = remember(mode, colors) {
+        val style = remember(mode, colors, bottomEdge) {
             HazeBlurStyle {
                 backgroundColor(colors.background)
                 blurRadius(if (mode == DinoBackdropMode.Progressive) 22.dp else 18.dp)
@@ -52,25 +82,27 @@ internal fun Modifier.dinoToolbarBackdrop(
                     progressive(
                         HazeProgressive.verticalGradient(
                             easing = LinearEasing,
-                            startIntensity = 1f,
-                            endIntensity = 0f,
+                            startIntensity = if (bottomEdge) 0f else 1f,
+                            endIntensity = if (bottomEdge) 1f else 0f,
                         ),
                     )
                 }
             }
         }
-        then(if (mode == DinoBackdropMode.Masked) Modifier.dinoBackdropFade() else Modifier)
+        then(if (mode == DinoBackdropMode.Masked) Modifier.dinoBackdropFade(bottomEdge) else Modifier)
             .hazeBlur(input = HazeInput.Sources(haze), style = style, performanceMode = HazePerformanceMode.Balanced)
     }
 }
 
-private fun Modifier.dinoBackdropFade(): Modifier =
+private fun Modifier.dinoBackdropFade(bottomEdge: Boolean): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
         val fade = Brush.verticalGradient(
             0f to Color.Black,
             0.52f to Color.Black,
             0.80f to Color.Black.copy(alpha = 0.66f),
             1f to Color.Transparent,
+            startY = if (bottomEdge) size.height else 0f,
+            endY = if (bottomEdge) 0f else size.height,
         )
         onDrawWithContent {
             drawContent()

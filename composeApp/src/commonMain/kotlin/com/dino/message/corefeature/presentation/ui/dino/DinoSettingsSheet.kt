@@ -41,6 +41,7 @@ internal fun DinoSettingsSheet(
     title: String,
     closeLabel: String,
     onDismiss: () -> Unit,
+    avoidKeyboard: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val reduceMotion = dinoReduceMotion()
@@ -82,7 +83,10 @@ internal fun DinoSettingsSheet(
         val density = LocalDensity.current
         val safe = WindowInsets.safeDrawing
         val shape = remember { ContinuousRoundedCornerShape(topStart = 34.dp, topEnd = 34.dp) }
-        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        BoxWithConstraints(
+            Modifier.fillMaxSize().then(if (avoidKeyboard) Modifier.imePadding() else Modifier),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
             val safeHeight = maxHeight - with(density) { safe.getTop(this).toDp() }
             Sheet(
                 Modifier.widthIn(max = 620.dp).fillMaxWidth().height((safeHeight - 8.dp).coerceAtLeast(1.dp))

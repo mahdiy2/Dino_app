@@ -1,5 +1,8 @@
 package com.dino.message.threadfeature.presentation.screen
 
+import androidx.compose.foundation.layout.imePadding
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoSettings
+
 import com.dino.message.composeapp.generated.resources.Res
 import com.dino.message.composeapp.generated.resources.back
 import com.dino.message.composeapp.generated.resources.post
@@ -101,7 +104,8 @@ fun SharedPostDetailsScreen(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(paddingValues),
+                        .padding(paddingValues)
+                        .then(if (LocalDinoSettings.current != null) Modifier.imePadding() else Modifier),
                     verticalArrangement = Arrangement.spacedBy(DPSmall)
                 ) {
                     item {

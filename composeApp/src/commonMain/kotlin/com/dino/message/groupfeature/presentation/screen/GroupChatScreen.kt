@@ -1,5 +1,12 @@
 package com.dino.message.groupfeature.presentation.screen
 
+import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
+
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.style.TextOverflow
+import com.dino.message.composeapp.generated.resources.chat_actions
+import com.dino.message.corefeature.presentation.ui.dino.*
+
 import com.dino.message.reportfeature.presentation.screen.LocalSafetyControls
 import com.dino.message.reportfeature.presentation.screen.SafetyTarget
 import com.dino.message.composeapp.generated.resources.safety_report
@@ -58,6 +65,7 @@ import com.dino.message.composeapp.generated.resources.message
 import com.dino.message.composeapp.generated.resources.copied_to_clipboard
 import com.dino.message.composeapp.generated.resources.nothing_to_copy
 import com.dino.message.composeapp.generated.resources.delete
+import com.dino.message.composeapp.generated.resources.cancel
 import com.dino.message.composeapp.generated.resources.delete_message_title
 import com.dino.message.composeapp.generated.resources.group_delete_message_body_owner
 import com.dino.message.composeapp.generated.resources.group_delete_message_body_self_only
@@ -71,7 +79,6 @@ import com.dino.message.composeapp.generated.resources.message_security_info
 import com.dino.message.composeapp.generated.resources.unknown_time
 import com.dino.message.corefeature.presentation.platform.LocalPlatformUiEffect
 import com.dino.message.corefeature.presentation.util.rememberSharedLayoutDirection
-import com.dino.message.corefeature.presentation.util.sharedBackIconModifier
 import com.dino.message.groupfeature.domain.model.GroupMessageEntity
 import com.dino.message.groupfeature.presentation.component.GroupChatSurface
 import com.dino.message.groupfeature.presentation.component.OnlineAvatarBubbleCluster
@@ -222,7 +229,7 @@ fun GroupChatScreen(
         if (inlineBackHandler != null) return
     }
 
-    if (popupMounted && popupMessage != null && popupMessageAnchor != null) {
+    if (deleteCandidate == null && popupMounted && popupMessage != null && popupMessageAnchor != null) {
         val message = popupMessage!!
         val isMine = message.sender == myUsername
         val (anchorOffset, anchorSize) = popupMessageAnchor!!
@@ -417,12 +424,10 @@ fun GroupChatScreen(
                         AbsoluteAlignment.CenterLeft
                     }
                 ) {
-                    Surface(
-                        modifier = Modifier.wrapContentSize(),
-                        shape = RoundedCornerShape(20.dp),
-                        tonalElevation = 10.dp,
-                        shadowElevation = 10.dp,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    val menuShape = ContinuousRoundedCornerShape(26.dp)
+                    Box(
+                        modifier = Modifier.widthIn(max = 238.dp)
+                            .clip(menuShape).then(dinoMenuSurface(menuShape, null)),
                     ) {
                         Column(
                             modifier = Modifier.padding(vertical = 4.dp),
@@ -484,57 +489,13 @@ fun GroupChatScreen(
         }
     }
 
-    if (deleteCandidate != null) {
-        val message = deleteCandidate!!
-        val isMine = message.sender == myUsername
-        AlertDialog(
-            onDismissRequest = { deleteCandidate = null },
-            title = { Text(stringResource(Res.string.delete_message_title)) },
-            text = {
-                Text(
-                    if (isMine) {
-                        stringResource(Res.string.group_delete_message_body_owner)
-                    } else {
-                        stringResource(Res.string.group_delete_message_body_self_only)
-                    }
-                )
-            },
-            confirmButton = {
-                if (isMine) {
-                    TextButton(
-                        onClick = {
-                            viewModel.deleteMessageForEveryone(message)
-                            deleteCandidate = null
-                        }
-                    ) { Text(stringResource(Res.string.for_everyone)) }
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.deleteMessageOnlyForMe(message)
-                        deleteCandidate = null
-                    }
-                ) { Text(stringResource(Res.string.only_for_me)) }
-            }
-        )
-    }
-
-    if (showMessageSecurityDialog) {
-        AlertDialog(
-            onDismissRequest = { showMessageSecurityDialog = false },
-            title = { Text("Security Alert") },
-            text = {
-                Text(
-                    "در این بخش پیام ها به صورت پابلیک می باشد. برخلاف گروه های شخصی فعلا پیام ها بدون رمز نگاری ارسال می شود!"
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showMessageSecurityDialog = false }) {
-                    Text(stringResource(Res.string.got_it))
-                }
-            }
-        )
+    DinoSettingsAlert(
+        title = "Security Alert",
+        onDismiss = { showMessageSecurityDialog = false },
+        visible = showMessageSecurityDialog,
+        actions = listOf(DinoAlertAction(stringResource(Res.string.got_it), { showMessageSecurityDialog = false })),
+    ) {
+        DinoText("در این بخش پیام ها به صورت پابلیک می باشد. برخلاف گروه های شخصی فعلا پیام ها بدون رمز نگاری ارسال می شود!")
     }
 
     val isMenuOpen = selectedMessage != null
@@ -555,176 +516,145 @@ fun GroupChatScreen(
         label = "group_scaffold_dim"
     )
 
+    val toolbarHaze = rememberDinoGlassButtonBackdrop()
+    var toolbarMenuAnchor by remember { mutableStateOf<Rect?>(null) }
+    val chatActionsLabel = stringResource(Res.string.chat_actions)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .blur(blurRadius)
     ) {
         Scaffold(
+            modifier = Modifier.imePadding(),
         topBar = {
-            CenterAlignedTopAppBar(
-                modifier = Modifier.height(146.dp),
-                title = {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp),
-                    ) {
-                        if (onlineGroupUsers.isEmpty()) {
-                            Text(
-                                text = resolvedName,
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.testTag("group_members_$groupId").clickable(
+            DinoConversationTopBar(
+                onBack = viewModel::navigateUp,
+                haze = toolbarHaze,
+                onActionAnchor = { toolbarMenuAnchor = it },
+                centered = true,
+                actionEnabled = isPublicRoomChat || !isLeavingGroup,
+                action = if (isPublicRoomChat) {
+                    DinoToolbarAction(
+                        stringResource(Res.string.message_security_info),
+                        { showMessageSecurityDialog = true },
+                    ) { DinoIcon(AppIcons.Info, tint = dinoSettings.accent) }
+                } else {
+                    DinoToolbarAction(chatActionsLabel, { showGroupMenu = true }) {
+                        DinoIcon(AppIcons.MoreVert, tint = dinoSettings.accent)
+                    }
+                },
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
+                ) {
+                    if (onlineGroupUsers.isEmpty()) {
+                        Text(
+                            text = resolvedName,
+                            style = dinoTextStyle(DinoTextStyle.Label),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("group_members_$groupId").clickable(
+                                enabled = !isPublicRoomChat
+                            ) {
+                                viewModel.openGroupMembersScreen(resolvedName)
+                            },
+                        )
+                    } else {
+                        Text(
+                            text = resolvedName,
+                            style = dinoTextStyle(DinoTextStyle.Detail),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = dinoSettings.secondary,
+                            modifier = Modifier
+                                .padding(bottom = 6.dp)
+                                .testTag("group_members_$groupId")
+                                .clickable(
                                     enabled = !isPublicRoomChat
                                 ) {
                                     viewModel.openGroupMembersScreen(resolvedName)
                                 },
-                            )
-                        } else {
-                            Text(
-                                text = resolvedName,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .padding(bottom = 6.dp)
-                                    .testTag("group_members_$groupId")
-                                    .clickable(
-                                        enabled = !isPublicRoomChat
-                                    ) {
-                                        viewModel.openGroupMembersScreen(resolvedName)
-                                    },
-                            )
-                            OnlineAvatarBubbleCluster(
-                                onlineUsers = onlineGroupUsers,
-                                typingUsers = typingGroupUsers,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 8.dp)
-                                    .height(54.dp)
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = { viewModel.navigateUp() }) {
-                        Icon(
-                            imageVector = AppIcons.ArrowBackIosNew,
-                            contentDescription = stringResource(Res.string.back),
-                            modifier = sharedBackIconModifier()
+                        )
+                        OnlineAvatarBubbleCluster(
+                            onlineUsers = onlineGroupUsers,
+                            typingUsers = typingGroupUsers,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp)
+                                .height(54.dp)
                         )
                     }
-                },
-                actions = {
-                    if (!isPublicRoomChat) {
-                        Box {
-                            IconButton(
-                                onClick = { showGroupMenu = true },
-                                enabled = !isLeavingGroup
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.MoreVert,
-                                    contentDescription = null
-                                )
-                            }
-                            DropdownMenu(
-                                shape = MaterialTheme.shapes.extraLarge,
-                                expanded = showGroupMenu,
-                                onDismissRequest = { showGroupMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(stringResource(Res.string.reset_encryption_key))
-                                    },
-                                    onClick = {
-                                        showGroupMenu = false
-                                        viewModel.openPrivateKeyResetDialog()
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = AppIcons.VpnKey,
-                                            contentDescription = null
-                                        )
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(stringResource(Res.string.leave_group))
-                                    },
-                                    onClick = {
-                                        showGroupMenu = false
-                                        viewModel.leaveGroup()
-                                    },
-                                    enabled = !isLeavingGroup,
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = AppIcons.ExitToApp,
-                                            contentDescription = null
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    } else {
-                        IconButton(onClick = { showMessageSecurityDialog = true }) {
-                            Icon(
-                                imageVector = AppIcons.Info,
-                                contentDescription = stringResource(Res.string.message_security_info)
-                            )
-                        }
-                    }
                 }
-            )
+            }
         },
         bottomBar = {
-            if (!isPublicRoom && !encryptedMessagingReady) {
-                PhoneMessagingUnavailableBar(viewModel::openPrivateKeyResetDialog)
-            } else ChatScreenBottomAppBar(
-                draftText = draft,
-                textDirection = { rememberSharedLayoutDirection(it) },
-                onSendClicked = {
-                    viewModel.sendTextMessage(it)
-                    draft = ""
-                },
-                onInputTextChanged = {
-                    draft = it
-                    viewModel.onComposerTextChanged(it)
-                },
-                onPickImage = { chooseAttachment(UploadMediaCategory.Image) },
-                onPickVideo = { chooseAttachment(UploadMediaCategory.Video) },
-                onVoiceRecordStart = {
-                    microphone.request { granted ->
-                        if (granted) viewModel.startRecording()
-                        else platformUiEffect.showToast(microphoneError)
-                    }
-                },
-                onVoiceRecordStop = { viewModel.stopRecordingAndSend() },
-                onVoiceRecordCancel = { viewModel.cancelRecording() },
-                isRecording = isRecording,
-                recordingDurationMs = recordingDurationMs,
-                enabled = !isUploading,
-                replySenderName = replyingTo?.sender,
-                replyPreviewText = replyingTo?.content,
-                onDismissReply = { viewModel.clearReply() }
-            )
+            DinoConversationComposerBackdrop(toolbarHaze) {
+                if (!isPublicRoom && !encryptedMessagingReady) {
+                    PhoneMessagingUnavailableBar(viewModel::openPrivateKeyResetDialog, glass = true)
+                } else ChatScreenBottomAppBar(
+                    draftText = draft,
+                    textDirection = { rememberSharedLayoutDirection(it) },
+                    onSendClicked = {
+                        viewModel.sendTextMessage(it)
+                        draft = ""
+                    },
+                    onInputTextChanged = {
+                        draft = it
+                        viewModel.onComposerTextChanged(it)
+                    },
+                    onPickImage = { chooseAttachment(UploadMediaCategory.Image) },
+                    onPickVideo = { chooseAttachment(UploadMediaCategory.Video) },
+                    onVoiceRecordStart = {
+                        microphone.request { granted ->
+                            if (granted) viewModel.startRecording()
+                            else platformUiEffect.showToast(microphoneError)
+                        }
+                    },
+                    onVoiceRecordStop = { viewModel.stopRecordingAndSend() },
+                    onVoiceRecordCancel = { viewModel.cancelRecording() },
+                    isRecording = isRecording,
+                    recordingDurationMs = recordingDurationMs,
+                    enabled = !isUploading,
+                    replySenderName = replyingTo?.sender,
+                    replyPreviewText = replyingTo?.content,
+                    onDismissReply = { viewModel.clearReply() }
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
         ) { innerPadding ->
+            val direction = LocalLayoutDirection.current
+            val topInset = innerPadding.calculateTopPadding()
+            val bottomInset = innerPadding.calculateBottomPadding()
+            val listPadding = PaddingValues(
+                top = topInset,
+                bottom = bottomInset,
+            )
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
+                modifier = Modifier.fillMaxSize()
+                    .padding(start = innerPadding.calculateStartPadding(direction), end = innerPadding.calculateEndPadding(direction))
+                    .consumeWindowInsets(innerPadding)
+                    .conversationToolbarBackdropSource(toolbarHaze)
+                    .background(dinoSettings.background)
             ) {
                 when {
                     isLoading -> Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
-                    ) { CircularProgressIndicator() }
+                    ) { DinoProgress() }
 
                     isUploading -> {
                         Column(Modifier.fillMaxSize()) {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = dinoSettings.accent,
+                                trackColor = dinoSettings.divider,
+                            )
                             Box(modifier = Modifier.fillMaxSize()) {
                                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                     GroupChatSurface(
@@ -732,6 +662,7 @@ fun GroupChatScreen(
                                         state = groupListState,
                                         items = messages,
                                         topOverlaySpacerHeight = reservedNowPlayingHeight,
+                                        contentPadding = listPadding,
                                         messageDeliveryStatuses = messageDeliveryStatuses,
                                         canLoadOlder = canLoadOlderHistory,
                                         isLoadingOlder = isLoadingOlderHistory,
@@ -769,6 +700,7 @@ fun GroupChatScreen(
                             state = groupListState,
                             items = messages,
                             topOverlaySpacerHeight = reservedNowPlayingHeight,
+                            contentPadding = listPadding,
                             messageDeliveryStatuses = messageDeliveryStatuses,
                             canLoadOlder = canLoadOlderHistory,
                             isLoadingOlder = isLoadingOlderHistory,
@@ -801,12 +733,44 @@ fun GroupChatScreen(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .onGloballyPositioned { nowPlayingHeightPx = it.size.height }
+                        .padding(top = topInset)
                 ) {
-                    NowPlayingTopBarRow(onOpenPlaylist = viewModel::openPlaylistBottomSheetIfTrackExists)
+                    Box(Modifier.onGloballyPositioned { nowPlayingHeightPx = it.size.height }) {
+                        NowPlayingTopBarRow(
+                            onOpenPlaylist = viewModel::openPlaylistBottomSheetIfTrackExists,
+                            liquidGlass = true,
+                        )
+                    }
                 }
             }
         }
+    }
+
+    DinoGlassMenu(
+        expanded = showGroupMenu && !isPublicRoomChat,
+        anchor = toolbarMenuAnchor,
+        title = chatActionsLabel,
+        haze = toolbarHaze,
+        onDismiss = { showGroupMenu = false },
+    ) {
+        DinoMenuAction(
+            stringResource(Res.string.reset_encryption_key),
+            AppIcons.VpnKey,
+            onClick = {
+                showGroupMenu = false
+                viewModel.openPrivateKeyResetDialog()
+            },
+        )
+        DinoMenuAction(
+            stringResource(Res.string.leave_group),
+            AppIcons.ExitToApp,
+            enabled = !isLeavingGroup,
+            destructive = true,
+            onClick = {
+                showGroupMenu = false
+                viewModel.leaveGroup()
+            },
+        )
     }
 
     if (isMenuOpen || dimAlpha > 0f) {
@@ -821,6 +785,32 @@ fun GroupChatScreen(
                     dismissPopup()
                 }
         )
+    }
+
+    deleteCandidate?.let { message ->
+        val isMine = message.sender == myUsername
+        DinoSettingsAlert(
+            title = stringResource(Res.string.delete_message_title),
+            onDismiss = { deleteCandidate = null },
+            backdrop = toolbarHaze,
+            backedSurface = true,
+            actions = buildList {
+                if (isMine) add(DinoAlertAction(stringResource(Res.string.for_everyone), {
+                    viewModel.deleteMessageForEveryone(message)
+                    deleteCandidate = null
+                }, DinoAlertRole.Destructive))
+                add(DinoAlertAction(stringResource(Res.string.only_for_me), {
+                    viewModel.deleteMessageOnlyForMe(message)
+                    deleteCandidate = null
+                }, DinoAlertRole.Destructive))
+                add(DinoAlertAction(stringResource(Res.string.cancel), { deleteCandidate = null }, DinoAlertRole.Cancel))
+            },
+        ) {
+            DinoText(stringResource(
+                if (isMine) Res.string.group_delete_message_body_owner
+                else Res.string.group_delete_message_body_self_only,
+            ))
+        }
     }
 }
 
@@ -837,28 +827,16 @@ private fun GroupMessageMenuRow(
     onClick: () -> Unit,
     enabled: Boolean = true,
 ) {
-    Row(
-        modifier = Modifier
-            .padding(horizontal = 10.dp)
-            .clip(MaterialTheme.shapes.extraLarge)
-            .clickable(
-                onClick = onClick,
-                enabled = enabled
-            ),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        TextButton(
-            onClick = onClick,
-            enabled = enabled
+    if (enabled) {
+        DinoMenuAction(title, icon, onClick, destructive = icon == AppIcons.Delete)
+    } else {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title)
+            DinoIcon(icon, tint = dinoSettings.secondary)
+            DinoText(title, style = DinoTextStyle.Detail, color = dinoSettings.secondary)
         }
     }
 }
@@ -929,12 +907,14 @@ private fun GroupMessageQuickReactionsRow(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = if (alignEnd) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft
     ) {
+        val menuShape = ContinuousRoundedCornerShape(26.dp)
         Surface(
-            modifier = Modifier.wrapContentWidth(),
-            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.wrapContentWidth()
+                .clip(menuShape).then(dinoMenuSurface(menuShape, null)),
+            shape = menuShape,
             tonalElevation = 8.dp,
             shadowElevation = 8.dp,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
+            color = Color.Transparent
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -944,7 +924,7 @@ private fun GroupMessageQuickReactionsRow(
                 reactions.take(min(reactions.size, 6)).forEach { emoji ->
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        color = dinoSettings.background,
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .clickable { onReactionClick(emoji) }

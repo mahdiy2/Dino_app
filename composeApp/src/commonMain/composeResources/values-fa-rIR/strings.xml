@@ -165,6 +165,11 @@
     <string name="share_error_invalid_group_key_data">داده کلید گروه نامعتبر است</string>
     <string name="share_error_group_encryption_failed">رمزنگاری گروه ناموفق: %1$s</string>
     <string name="comments">کامنت‌ها</string>
+    <string name="comments_actions">گزینه‌های نظر</string>
+    <string name="comments_upvote">رأی مثبت به نظر</string>
+    <string name="comments_downvote">رأی منفی به نظر</string>
+    <string name="comments_replying_to">پاسخ به ‎@%1$s</string>
+    <string name="delete_comment_title">نظر حذف شود؟</string>
     <string name="comments_empty_subtitle">نظر تو چیه؟</string>
     <string name="comments_empty_title">کامنتی نیست</string>
     <string name="comments_hide_replies">مخفی‌کردن پاسخ‌ها</string>
@@ -299,6 +304,7 @@
     <string name="create_post_options_music_title">ارسال موسیقی</string>
     <string name="create_post_options_music_description">یک آهنگ با متن اختیاری</string>
     <string name="messages">پیام‌ها</string>
+    <string name="chat_actions">گزینه‌های گفتگو</string>
     <string name="message_security_info">اطلاعات امنیت پیام</string>
     <string name="message_privacy_body">پیام‌ها رمزنگاری می‌شوند. تاریخچه چت با امنیت نگهداری می‌شود.</string>
     <string name="got_it">متوجه شدم</string>

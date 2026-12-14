@@ -1,5 +1,9 @@
 package com.dino.message.corefeature.presentation.navigation
 
+import androidx.compose.runtime.CompositionLocalProvider
+
+import com.dino.message.chatfeature.presentation.component.LocalDinoChatStyle
+
 import androidx.compose.runtime.Composable
 import com.dino.message.authfeature.presentation.screen.LoginScreen
 import com.dino.message.authfeature.presentation.screen.RegisterScreen
@@ -52,13 +56,17 @@ fun MobileRouteContent(
 ) {
     when (route) {
         is AppRoute.Chat -> conversationGate(route) {
-            ChatScreen(
-                route.chatId, route.displayName, route.badge,
-                route.profileImageUrl, route.profileImageShape, route.profileVideoUrl, encryptedMessagingReady,
-            )
+            CompositionLocalProvider(LocalDinoChatStyle provides true) {
+                ChatScreen(
+                    route.chatId, route.displayName, route.badge,
+                    route.profileImageUrl, route.profileImageShape, route.profileVideoUrl, encryptedMessagingReady,
+                )
+            }
         }
         is AppRoute.GroupChat -> conversationGate(route) {
-            GroupChatScreen(route.groupId, route.groupName, route.isPublicRoom, encryptedMessagingReady)
+            CompositionLocalProvider(LocalDinoChatStyle provides true) {
+                GroupChatScreen(route.groupId, route.groupName, route.isPublicRoom, encryptedMessagingReady)
+            }
         }
         AppRoute.Main, AppRoute.Inbox -> MainScreen()
         AppRoute.Thread -> PostCardMenuHost { ThreadScreen(null, storyPicker(), observeResume) }

@@ -130,7 +130,7 @@ class ThreadCommentsViewModel constructor(
         }
     }
 
-    fun submitComment(parentId: Long? = null) {
+    fun submitComment(parentId: Long? = null, onSuccess: () -> Unit = {}) {
         if (postId <= 0L || _isCommentSending.value) return
         val draft = if (parentId == null) {
             commentDraft.value
@@ -152,6 +152,7 @@ class ThreadCommentsViewModel constructor(
                                 replyDraftByComment[parentId] = ""
                                 replyComposerVisibleByComment[parentId] = false
                             }
+                            onSuccess()
                             refreshComments()
                         }
 

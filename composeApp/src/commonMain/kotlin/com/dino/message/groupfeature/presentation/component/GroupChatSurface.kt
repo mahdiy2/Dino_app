@@ -1,5 +1,9 @@
 package com.dino.message.groupfeature.presentation.component
 
+import com.dino.message.corefeature.presentation.ui.dino.DinoProgress
+import com.dino.message.chatfeature.presentation.component.LocalDinoChatStyle
+
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +63,7 @@ fun GroupChatSurface(
     onMessageLongClick: ((GroupMessageEntity) -> Unit)? = null,
     onSwipeToReply: ((GroupMessageEntity) -> Unit)? = null,
     onLoadOlder: (() -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
 ) {
     val sanitizedItems = remember(items) {
         val seenKeys = HashSet<String>(items.size)
@@ -118,6 +123,7 @@ fun GroupChatSurface(
         modifier = modifier,
         state = state,
         reverseLayout = true,
+        contentPadding = contentPadding,
     ) {
         items(
             items = renderItems,
@@ -207,7 +213,7 @@ fun GroupChatSurface(
                         .padding(vertical = DPSmall),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator()
+                    if (LocalDinoChatStyle.current) DinoProgress() else CircularProgressIndicator()
                 }
             }
         }

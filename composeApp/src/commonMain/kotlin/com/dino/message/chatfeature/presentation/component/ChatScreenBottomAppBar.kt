@@ -1,5 +1,9 @@
 package com.dino.message.chatfeature.presentation.component
 
+
+import com.dino.message.corefeature.presentation.ui.dino.*
+import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -192,7 +196,8 @@ private fun InputBar(
     onMicClick: () -> Unit,
     enabled: Boolean
 ) {
-    val composerElementColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f)
+    val glass = LocalDinoChatStyle.current
+    val composerElementColor = if (glass) dinoSettings.surface else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f)
 
     Row(
         modifier = Modifier
@@ -216,7 +221,8 @@ private fun InputBar(
             label = "attach_icon_scale"
         )
         Box {
-            IconButton(
+            ChatControl(
+                label = stringResource(Res.string.attach),
                 modifier = Modifier
                     .size(38.dp),
                 colors = IconButtonDefaults.iconButtonColors(
@@ -237,31 +243,47 @@ private fun InputBar(
                         MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.38f)
                 )
             }
-            DropdownMenu(
-                shape = MaterialTheme.shapes.extraLarge,
-                expanded = showAttachMenu,
-                onDismissRequest = onDismissAttachMenu
-            ) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(Res.string.photo)) },
-                    onClick = onPickImage,
-                    leadingIcon = {
-                        Icon(AppIcons.Image, contentDescription = null)
+            if (glass) {
+                val shape = ContinuousRoundedCornerShape(26.dp)
+                DropdownMenu(
+                    expanded = showAttachMenu,
+                    onDismissRequest = onDismissAttachMenu,
+                    shape = shape,
+                    containerColor = dinoSettings.surface,
+                ) {
+                    DinoMenuAction(stringResource(Res.string.photo), AppIcons.Image, onPickImage)
+                    DinoMenuAction(stringResource(Res.string.video), AppIcons.Videocam, onPickVideo)
+                    if (onPickAudio != null) {
+                        DinoMenuAction(stringResource(Res.string.chat_audio_attachment), AppIcons.Mic, onPickAudio)
                     }
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(Res.string.video)) },
-                    onClick = onPickVideo,
-                    leadingIcon = {
-                        Icon(AppIcons.Videocam, contentDescription = null)
-                    }
-                )
-                if (onPickAudio != null) {
+                }
+            } else {
+                DropdownMenu(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    expanded = showAttachMenu,
+                    onDismissRequest = onDismissAttachMenu
+                ) {
                     DropdownMenuItem(
-                        text = { Text(stringResource(Res.string.chat_audio_attachment)) },
-                        onClick = onPickAudio,
-                        leadingIcon = { Icon(AppIcons.Mic, contentDescription = null) },
+                        text = { Text(stringResource(Res.string.photo)) },
+                        onClick = onPickImage,
+                        leadingIcon = {
+                            Icon(AppIcons.Image, contentDescription = null)
+                        }
                     )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(Res.string.video)) },
+                        onClick = onPickVideo,
+                        leadingIcon = {
+                            Icon(AppIcons.Videocam, contentDescription = null)
+                        }
+                    )
+                    if (onPickAudio != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(Res.string.chat_audio_attachment)) },
+                            onClick = onPickAudio,
+                            leadingIcon = { Icon(AppIcons.Mic, contentDescription = null) },
+                        )
+                    }
                 }
             }
         }
@@ -273,7 +295,7 @@ private fun InputBar(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 42.dp, max = 120.dp)
-                    .clip(MaterialTheme.shapes.extraLarge)
+                    .clip(if (glass) ContinuousRoundedCornerShape(24.dp) else MaterialTheme.shapes.extraLarge)
                     .background(composerElementColor)
             ) {
                 BasicTextField(
@@ -317,7 +339,8 @@ private fun InputBar(
             }
         ) { hasText ->
             if (hasText) {
-                IconButton(
+                ChatControl(
+                    label = stringResource(Res.string.send),
                     modifier = Modifier.size(38.dp).testTag("conversation_send"),
                     colors = IconButtonDefaults.iconButtonColors(
                         containerColor = composerElementColor
@@ -332,7 +355,8 @@ private fun InputBar(
                     )
                 }
             } else if (showVoiceControl) {
-                IconButton(
+                ChatControl(
+                    label = stringResource(Res.string.record_voice),
                     modifier = Modifier.size(38.dp),
                     colors = IconButtonDefaults.iconButtonColors(
                         containerColor = composerElementColor
@@ -360,7 +384,8 @@ private fun RecordingBar(
     onStop: () -> Unit,
     onCancel: () -> Unit
 ) {
-    val composerElementColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f)
+    val glass = LocalDinoChatStyle.current
+    val composerElementColor = if (glass) dinoSettings.surface else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f)
     val totalSeconds = (durationMs / 1000).toInt()
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
@@ -386,7 +411,8 @@ private fun RecordingBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(
+        ChatControl(
+            label = stringResource(Res.string.cancel_recording),
             onClick = onCancel,
             modifier = Modifier.size(38.dp),
             colors = IconButtonDefaults.iconButtonColors(
@@ -408,7 +434,7 @@ private fun RecordingBar(
             modifier = Modifier
                 .weight(1f)
                 .height(42.dp)
-                .clip(MaterialTheme.shapes.extraLarge)
+                .clip(if (glass) ContinuousRoundedCornerShape(24.dp) else MaterialTheme.shapes.extraLarge)
                 .background(composerElementColor)
                 .padding(horizontal = 14.dp)
         ) {
@@ -430,7 +456,8 @@ private fun RecordingBar(
 
         Spacer(Modifier.width(6.dp))
 
-        IconButton(
+        ChatControl(
+            label = stringResource(Res.string.send_voice),
             modifier = Modifier
                 .size(38.dp),
             onClick = onStop,

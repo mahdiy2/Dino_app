@@ -18,3 +18,6 @@ and Haze for the presentation and rendering.
 
 The Settings dialog surface and action rows reference the Menus demo in sample
 MainActivity.kt and IosMenus.kt at the same revision.
+
+The conversation message bubble shape is adapted from MessageBubbleShape.kt
+at the same revision and retains the Apache License, Version 2.0.

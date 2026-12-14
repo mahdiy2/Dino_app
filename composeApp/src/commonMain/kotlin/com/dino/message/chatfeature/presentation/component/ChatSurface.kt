@@ -1,5 +1,7 @@
 package com.dino.message.chatfeature.presentation.component
 
+import com.dino.message.corefeature.presentation.ui.dino.DinoProgress
+
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
@@ -54,6 +56,7 @@ fun ChatSurface(
     onMessageLongClick: ((MessageEntity) -> Unit)? = null,
     onSwipeToReply: ((MessageEntity) -> Unit)? = null,
     onLoadOlder: (() -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(vertical = 6.dp),
 ) {
     val sanitizedItems = remember(items) {
         val seenKeys = HashSet<String>(items.size)
@@ -146,7 +149,7 @@ fun ChatSurface(
         modifier = modifier,
         state = state,
         reverseLayout = true,
-        contentPadding = PaddingValues(vertical = 6.dp)
+        contentPadding = contentPadding
     ) {
         items(
             items = decoratedItems,
@@ -236,7 +239,7 @@ fun ChatSurface(
                         .padding(vertical = DPSmall),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator()
+                    if (LocalDinoChatStyle.current) DinoProgress() else CircularProgressIndicator()
                 }
             }
         }

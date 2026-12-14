@@ -125,6 +125,13 @@ private fun AppDestinations(
             if (LocalDinoSettings.current != null) render(modal)
             else Dialog(onDismissRequest = dismiss) { render(modal) }
         }
+        is AppRoute.ThreadCommentsSheet -> {
+            if (LocalDinoSettings.current != null) {
+                ModalBottomSheetHost(Modifier.fillMaxSize()) { render(modal) }
+            } else {
+                ModalBottomSheet(onDismissRequest = dismiss, modifier = Modifier.fillMaxWidth()) { render(modal) }
+            }
+        }
         is AppRoute.TrackPlaylistAddersDialog -> {
             Dialog(onDismissRequest = dismiss) { render(modal) }
         }

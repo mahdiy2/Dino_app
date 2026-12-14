@@ -3,7 +3,6 @@ package com.dino.message.corefeature.presentation.ui.dino
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,11 +28,7 @@ import com.dino.message.composeapp.generated.resources.refresh
 import com.dino.message.composeapp.generated.resources.settings_back_history
 import com.dino.message.corefeature.presentation.icons.AppIcons
 import com.dino.message.corefeature.presentation.util.sharedBackIconModifier
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazeSourceRetention
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.glass.GlassStyle
-import dev.chrisbanes.haze.glass.hazeGlass
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import org.jetbrains.compose.resources.stringResource
@@ -82,18 +77,6 @@ internal fun DinoToolbarScreen(
         DinoBackdropMode.Masked, DinoBackdropMode.Progressive -> alertBackdrop ?: rememberHazeState()
         else -> null
     }
-    val rim = LocalDinoGlassRim.current
-    val liquidInput = if (liquidControls && haze != null) {
-        remember(haze) { HazeInput.Sources(haze, retention = HazeSourceRetention.ClearWhenUnavailable) }
-    } else null
-    val liquidStyle = remember(colors) {
-        GlassStyle.regular.then {
-            shape(CircleShape)
-            backgroundColor(colors.background)
-            tint(colors.surface.copy(alpha = 0.30f))
-            fallbackColor(colors.surface.copy(alpha = 0.94f))
-        }
-    }
     val density = LocalDensity.current
     val safeDrawing = WindowInsets.safeDrawing
     val direction = LocalLayoutDirection.current
@@ -133,11 +116,7 @@ internal fun DinoToolbarScreen(
                 .windowInsetsPadding(topInsets)
                 .padding(horizontal = 12.dp + toolbarSideInset, vertical = 6.dp),
         ) {
-            val glass = if (liquidInput != null) {
-                Modifier.hazeGlass(input = liquidInput, style = liquidStyle)
-            } else {
-                Modifier.dinoControlGlass(haze, mode, colors, rim)
-            }
+            val glass = Modifier.dinoToolbarControlGlass(haze, liquidControls)
             val backLabel = stringResource(Res.string.back)
             val historyLabel = stringResource(Res.string.settings_back_history)
             val history = backHistory?.takeIf { it.items.isNotEmpty() }

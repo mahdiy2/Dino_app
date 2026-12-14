@@ -1,5 +1,8 @@
 package com.dino.message.corefeature.presentation.ui.dino
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -39,19 +42,25 @@ internal fun DinoButton(
         destructive -> colors.onDanger
         else -> colors.onAccent
     }
-    val background = when {
+    val enhanced = LocalDinoCommentButtonFeedback.current
+    val interactive = enabled && !busy
+    val highlight = dinoPressFeedback(interactions, enhanced && interactive)
+    val colorTarget = when {
+        enhanced && interactive && (highlight || focused) && !filled -> actionColor.copy(alpha = 0.18f)
+
         filled -> actionColor
         pressed || focused -> colors.divider
         else -> Color.Transparent
     }
+    val animatedBackground by animateColorAsState(colorTarget, if (dinoReduceMotion()) snap() else tween(100))
     UnstyledButton(
         onClick = onClick,
         enabled = enabled && !busy,
         modifier = modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
             .clip(shape)
             .alpha(if ((!enabled && !busy) || (filled && pressed)) 0.65f else 1f)
-            .background(background)
-            .then(if (filled && focused) Modifier.border(2.dp, foreground, shape) else Modifier),
+            .background(if (enhanced) animatedBackground else colorTarget)
+            .then(if (focused && (filled || enhanced && interactive)) Modifier.border(2.dp, foreground, shape) else Modifier),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         interactionSource = interactions,
         indication = null,

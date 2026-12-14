@@ -1,5 +1,7 @@
 package com.dino.message.chatfeature.presentation.component
 
+import com.dino.message.corefeature.presentation.ui.dino.dinoSettings
+
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -93,18 +95,23 @@ fun ChatContainer(
     val normalizedAttachmentType = attachmentType?.trim()?.lowercase()
     val isStoryReferenceAttachment =
         normalizedAttachmentType == "story_reply" || normalizedAttachmentType == "story_mention"
-    val bubbleShape = RoundedCornerShape(
+    val glass = LocalDinoChatStyle.current
+    val bubbleShape = if (glass) MessageBubbleShape(outgoing = sent) else RoundedCornerShape(
         topStart = 20.dp,
         topEnd = 20.dp,
         bottomStart = if (sent) 20.dp else 4.dp,
         bottomEnd = if (sent) 4.dp else 20.dp
     )
-    val bubbleContainerColor = if (sent) {
+    val bubbleContainerColor = if (glass) {
+        if (sent) MaterialTheme.colorScheme.primaryContainer else dinoSettings.surface
+    } else if (sent) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
         MaterialTheme.colorScheme.secondaryContainer
     }
-    val bubbleContentColor = if (sent) {
+    val bubbleContentColor = if (glass) {
+        if (sent) MaterialTheme.colorScheme.onPrimaryContainer else dinoSettings.text
+    } else if (sent) {
         MaterialTheme.colorScheme.onPrimaryContainer
     } else {
         MaterialTheme.colorScheme.onSecondaryContainer
@@ -134,7 +141,8 @@ fun ChatContainer(
         var bubbleSize = IntSize.Zero
         Column(
             modifier = Modifier
-                .padding(horizontal = 11.dp, vertical = 9.dp)
+                .then(if (glass) Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 17.dp)
+                    else Modifier.padding(horizontal = 11.dp, vertical = 9.dp))
                 .widthIn(max = 280.dp)
                 .animateContentSize()
                 .onGloballyPositioned { coordinates ->

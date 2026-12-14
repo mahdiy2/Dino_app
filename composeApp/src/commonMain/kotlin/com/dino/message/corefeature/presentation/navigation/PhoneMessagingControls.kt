@@ -1,5 +1,8 @@
 package com.dino.message.corefeature.presentation.navigation
 
+import com.dino.message.corefeature.presentation.ui.dino.DinoGlassButton
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoComposerBackdrop
+
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -38,7 +41,16 @@ import org.jetbrains.compose.resources.stringResource
 import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
 
 @Composable
-internal fun PhoneMessagingUnavailableBar(onUsePhone: () -> Unit) {
+internal fun PhoneMessagingUnavailableBar(onUsePhone: () -> Unit, glass: Boolean = false) {
+    if (glass) {
+        DinoGlassButton(
+            label = stringResource(Res.string.messaging_use_phone),
+            onClick = onUsePhone,
+            backdrop = LocalDinoComposerBackdrop.current,
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().testTag("encrypted_messaging_use_phone"),
+        )
+        return
+    }
     TextButton(
         onClick = onUsePhone,
         modifier = Modifier.fillMaxWidth()

@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -62,6 +63,8 @@ internal fun DinoSettingsAlert(
     actions: List<DinoAlertAction>,
     visible: Boolean = true,
     busy: Boolean = false,
+    backdrop: HazeState? = LocalDinoAlertBackdrop.current,
+    backedSurface: Boolean = false,
     body: @Composable ColumnScope.() -> Unit,
 ) {
     val reduceMotion = dinoReduceMotion()
@@ -89,7 +92,10 @@ internal fun DinoSettingsAlert(
                 exit = fadeOut(timing),
             ) {
                 Box {
-                    DinoGlassOverlayBackdrop(shape, 34.dp, LocalDinoAlertBackdrop.current, Modifier.matchParentSize())
+                    if (backedSurface) {
+                        Box(Modifier.matchParentSize().background(dinoSettings.surface, shape))
+                    }
+                    DinoGlassOverlayBackdrop(shape, 34.dp, backdrop, Modifier.matchParentSize())
                     Column(Modifier.padding(10.dp)) {
                         Column(
                             Modifier.weight(1f, fill = false).fillMaxWidth()

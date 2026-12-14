@@ -29,6 +29,7 @@ internal data class PostCardMenuAction(
     val icon: ImageVector,
     val onClick: () -> Unit,
     val destructive: Boolean = false,
+    val enabled: Boolean = true,
 )
 
 internal class PostCardMenuState {
@@ -36,6 +37,8 @@ internal class PostCardMenuState {
         val owner: Any,
         val anchor: Rect,
         val actions: State<List<PostCardMenuAction>>,
+        val title: StringResource,
+        val menuTag: String,
     )
 
     var entry by mutableStateOf<Entry?>(null)
@@ -46,10 +49,16 @@ internal class PostCardMenuState {
         private set
     private var selectedAction: (() -> Unit)? = null
 
-    fun open(owner: Any, anchor: Rect, actions: State<List<PostCardMenuAction>>) {
+    fun open(
+        owner: Any,
+        anchor: Rect,
+        actions: State<List<PostCardMenuAction>>,
+        title: StringResource,
+        menuTag: String,
+    ) {
         ready = false
         selectedAction = null
-        entry = Entry(owner, anchor, actions)
+        entry = Entry(owner, anchor, actions, title, menuTag)
         expanded = true
     }
 
@@ -60,7 +69,7 @@ internal class PostCardMenuState {
     fun update(owner: Any, anchor: Rect) {
         val current = entry?.takeIf { it.owner === owner } ?: return
         if (anchor.isEmpty) dismiss() else if (current.anchor != anchor) {
-            entry = Entry(owner, anchor, current.actions)
+            entry = Entry(owner, anchor, current.actions, current.title, current.menuTag)
         }
     }
 
@@ -114,12 +123,12 @@ internal fun PostCardMenuHost(content: @Composable () -> Unit) {
             DinoCascadingGlassMenu(
                 expanded = menu.expanded,
                 anchor = entry.anchor,
-                title = stringResource(Res.string.post_actions),
+                title = stringResource(entry.title),
                 haze = haze.takeIf { capture },
                 itemCount = actions.size,
                 onDismiss = { menu.dismiss() },
                 onClosed = menu::finishClosing,
-                modifier = Modifier.testTag("glass_post_menu"),
+                modifier = Modifier.testTag(entry.menuTag),
                 anchorIcon = { PostMoreIcon() },
             ) { index, enabled ->
                 val action = actions[index]
@@ -127,7 +136,7 @@ internal fun PostCardMenuHost(content: @Composable () -> Unit) {
                     label = stringResource(action.label),
                     icon = action.icon,
                     destructive = action.destructive,
-                    enabled = enabled,
+                    enabled = enabled && action.enabled,
                     onClick = { menu.select(action.onClick) },
                 )
             }
@@ -137,27 +146,40 @@ internal fun PostCardMenuHost(content: @Composable () -> Unit) {
 
 @Composable
 internal fun PostCardMenuButton(postId: Long, actions: List<PostCardMenuAction>) {
+    CardMoreButton(postId, actions, Res.string.post_actions, "glass_post_more_$postId", "glass_post_menu")
+}
+
+@Composable
+internal fun CardMoreButton(
+    id: Long,
+    actions: List<PostCardMenuAction>,
+    title: StringResource,
+    buttonTag: String,
+    menuTag: String,
+) {
     val menu = LocalPostCardMenu.current ?: return
-    val owner = remember(postId) { Any() }
+    val owner = remember(id) { Any() }
     val currentActions = rememberUpdatedState(actions)
     var anchor by remember(owner) { mutableStateOf(Rect.Zero) }
     DisposableEffect(menu, owner) {
         onDispose { menu.dismiss(owner) }
     }
-    DinoGlassIconButton(
-        label = stringResource(Res.string.post_actions),
-        onClick = { if (!anchor.isEmpty) menu.open(owner, anchor, currentActions) },
-        glass = Modifier.background(dinoSettings.background, CircleShape)
-            .border(1.dp, dinoSettings.divider, CircleShape),
-        modifier = Modifier.testTag("glass_post_more_$postId")
-            .graphicsLayer { alpha = if (menu.ready && menu.entry?.owner === owner) 0f else 1f }
-            .onGloballyPositioned {
-                anchor = it.boundsInRoot()
-                menu.update(owner, anchor)
-            },
-        liquidPress = true,
-    ) {
-        PostMoreIcon()
+    CompositionLocalProvider(LocalDinoCommentButtonFeedback provides false) {
+        DinoGlassIconButton(
+            label = stringResource(title),
+            onClick = { if (!anchor.isEmpty) menu.open(owner, anchor, currentActions, title, menuTag) },
+            glass = Modifier.background(dinoSettings.background, CircleShape)
+                .border(1.dp, dinoSettings.divider, CircleShape),
+            modifier = Modifier.testTag(buttonTag)
+                .graphicsLayer { alpha = if (menu.ready && menu.entry?.owner === owner) 0f else 1f }
+                .onGloballyPositioned {
+                    anchor = it.boundsInRoot()
+                    menu.update(owner, anchor)
+                },
+            liquidPress = true,
+        ) {
+            PostMoreIcon()
+        }
     }
 }
 

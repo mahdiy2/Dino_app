@@ -1,5 +1,7 @@
 package com.dino.message.threadfeature.presentation.component
 
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoSettings
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoCommentButtonFeedback
 import com.dino.message.reportfeature.presentation.screen.SafetyReportButton
 import com.dino.message.reportfeature.presentation.screen.SafetyTarget
 import com.dino.message.composeapp.generated.resources.empty_comments
@@ -99,6 +101,12 @@ fun ThreadCommentsSection(
     style: ThreadCommentsSectionStyle = ThreadCommentsSectionStyle.Embedded,
     bottomSheetListMaxHeight: Dp = 560.dp
 ) {
+    if (style == ThreadCommentsSectionStyle.Embedded && LocalDinoSettings.current != null) {
+        CompositionLocalProvider(LocalDinoCommentButtonFeedback provides true) {
+            MobileCommentsSection(viewModel, modifier)
+        }
+        return
+    }
     val isLoadingComments by viewModel.isCommentsLoading.collectAsState()
     val hasMoreComments by viewModel.hasMoreComments.collectAsState()
     val commentsError by viewModel.error.collectAsState()

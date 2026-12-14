@@ -165,6 +165,11 @@
     <string name="share_error_invalid_group_key_data">invalid group key data</string>
     <string name="share_error_group_encryption_failed">Group encryption failed: %1$s</string>
     <string name="comments">Comments</string>
+    <string name="comments_actions">Comment actions</string>
+    <string name="comments_upvote">Upvote comment</string>
+    <string name="comments_downvote">Downvote comment</string>
+    <string name="comments_replying_to">Replying to @%1$s</string>
+    <string name="delete_comment_title">Delete comment?</string>
     <string name="comments_empty_subtitle">Share your thoughts.</string>
     <string name="comments_empty_title">No comments yet</string>
     <string name="comments_hide_replies">Hide replies</string>
@@ -315,6 +320,7 @@
     <string name="create_post_options_music_title">Post Music</string>
     <string name="create_post_options_music_description">Share one track with optional text</string>
     <string name="messages">Messages</string>
+    <string name="chat_actions">Chat actions</string>
     <string name="message_security_info">Message security info</string>
     <string name="message_privacy_body">Your messages are encrypted. Chat history is stored securely on our servers for sync and history availability.</string>
     <string name="got_it">Got it</string>

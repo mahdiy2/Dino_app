@@ -44,8 +44,14 @@ internal fun DinoMenuAction(
     val pressed by interactions.collectIsPressedAsState()
     val focused by interactions.collectIsFocusedAsState()
     val clickable = enabled && !busy
+    val enhanced = LocalDinoCommentButtonFeedback.current
+    val linger = dinoPressFeedback(interactions, enhanced && clickable)
     val highlight by animateColorAsState(
-        targetValue = if (pressed && clickable) colors.text.copy(alpha = 0.13f) else Color.Transparent,
+        targetValue = when {
+            enhanced && clickable && (linger || focused) -> ink.copy(alpha = 0.19f)
+            pressed && clickable -> colors.text.copy(alpha = 0.13f)
+            else -> Color.Transparent
+        },
         animationSpec = if (dinoReduceMotion()) snap() else tween(if (pressed) 75 else 160),
         label = "glass menu press",
     )

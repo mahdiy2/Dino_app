@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.dino.message.corefeature.presentation.ui.dino.dinoSettings
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -36,6 +36,7 @@ fun ChatMediaViewerDialog(
         LocalPlatformMediaRenderer.current.video(source, modifier, false, {}, {}, {})
     },
 ) {
+    val controlTint = if (LocalDinoChatStyle.current) dinoSettings.text else Color.White
     val content: @Composable () -> Unit = {
         Box(
             modifier = Modifier
@@ -61,7 +62,8 @@ fun ChatMediaViewerDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (onSave != null) {
-                    IconButton(
+                    ChatControl(
+                        label = saveDescription,
                         onClick = onSave,
                         colors = IconButtonDefaults.iconButtonColors(
                             containerColor = Color.Black.copy(alpha = 0.5f)
@@ -70,12 +72,13 @@ fun ChatMediaViewerDialog(
                         Icon(
                             imageVector = AppIcons.Download,
                             contentDescription = saveDescription,
-                            tint = Color.White,
+                            tint = controlTint,
                             modifier = Modifier.size(24.dp)
                         )
                     }
                 }
-                IconButton(
+                ChatControl(
+                    label = "Close",
                     onClick = onDismiss,
                     colors = IconButtonDefaults.iconButtonColors(
                         containerColor = Color.Black.copy(alpha = 0.5f)
@@ -84,7 +87,7 @@ fun ChatMediaViewerDialog(
                     Icon(
                         imageVector = AppIcons.Close,
                         contentDescription = "Close",
-                        tint = Color.White,
+                        tint = controlTint,
                         modifier = Modifier.size(24.dp)
                     )
                 }

@@ -1,401 +1,285 @@
 package com.dino.message.mainpage.presentation.screen
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import com.dino.message.composeapp.generated.resources.*
+import com.dino.message.corefeature.presentation.component.UserBadgeIcon
+import com.dino.message.corefeature.presentation.icons.AppIcons
+import com.dino.message.corefeature.presentation.platform.LocalPlatformUiEffect
+import com.dino.message.corefeature.presentation.ui.dino.*
+import com.dino.message.corefeature.presentation.util.LocalRelativeTimeFormatter
+import com.dino.message.corefeature.presentation.viewmodel.rememberStateHolder
+import com.dino.message.mainpage.presentation.viewmodel.MainScreenViewModel
+import com.dino.message.profilefeature.presentation.component.ProfileAvatarMedia
+import com.dino.message.threadfeature.presentation.component.NowPlayingTopBarRow
+import com.dino.message.threadfeature.presentation.music.LocalMediaPlaybackController
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import com.dino.message.corefeature.presentation.viewmodel.rememberStateHolder
-import com.dino.message.composeapp.generated.resources.Res
-import com.dino.message.composeapp.generated.resources.messages
-import com.dino.message.composeapp.generated.resources.back
-import com.dino.message.composeapp.generated.resources.message_security_info
-import com.dino.message.composeapp.generated.resources.group_create_title
-import com.dino.message.composeapp.generated.resources.message_privacy_title
-import com.dino.message.composeapp.generated.resources.message_privacy_body
-import com.dino.message.composeapp.generated.resources.got_it
-import com.dino.message.composeapp.generated.resources.start_follow
-import com.dino.message.composeapp.generated.resources.main_no_contacts_title
-import com.dino.message.composeapp.generated.resources.main_no_contacts_subtitle
-import com.dino.message.composeapp.generated.resources.groups
-import com.dino.message.composeapp.generated.resources.contacts
-import com.dino.message.composeapp.generated.resources.add_contact
-import com.dino.message.composeapp.generated.resources.username
-import com.dino.message.corefeature.presentation.ui.theme.DPExtraLarge
-import com.dino.message.corefeature.presentation.ui.theme.DPMedium
-import com.dino.message.corefeature.presentation.ui.theme.DPSmall
-import com.dino.message.corefeature.presentation.util.sharedBackIconModifier
-import com.dino.message.corefeature.presentation.util.LocalRelativeTimeFormatter
-import com.dino.message.corefeature.presentation.platform.LocalPlatformUiEffect
-import com.dino.message.errorfeature.presentation.screen.ErrorScreen
-import com.dino.message.mainpage.presentation.component.inboxContacts
-import com.dino.message.mainpage.presentation.component.inboxGroups
-import com.dino.message.mainpage.presentation.viewmodel.MainScreenViewModel
-import com.dino.message.nointernetfeature.presentation.screen.NoInternetScreen
-import com.dino.message.threadfeature.presentation.component.NowPlayingTopBarRow
-import kotlinx.coroutines.delay
-import com.dino.message.corefeature.presentation.icons.AppIcons
-import com.dino.message.threadfeature.presentation.music.LocalMediaPlaybackController
 
-
-@OptIn(
-    ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class
-)
 @Composable
 fun MainScreen() {
     val viewModel = rememberStateHolder(MainScreenViewModel::class)
-    val platformUiEffect = LocalPlatformUiEffect.current
-    var isNoInternet by remember { mutableStateOf(!viewModel.isConnected()) }
-
     val listState = rememberLazyListState()
-
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val isSheetVisible by viewModel.isBottomSheetVisible.collectAsState()
-
-    var showMessageSecurityDialog by rememberSaveable { mutableStateOf(false) }
-
+    val header = rememberDinoSettingsHeaderScroll(listState)
+    val title = stringResource(Res.string.messages)
+    val colors = dinoSettings
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val isLoadingMore by viewModel.isLoadingMore.collectAsState()
     val hasMore by viewModel.hasMore.collectAsState()
+    val showAddContact by viewModel.isBottomSheetVisible.collectAsState()
+    var showSecurity by rememberSaveable { mutableStateOf(false) }
+    var offline by remember { mutableStateOf(!viewModel.isConnected()) }
     val playback = requireNotNull(LocalMediaPlaybackController.current)
     val playbackState by playback.playbackState.collectAsState()
     val hasNowPlaying = !playbackState.currentTrackUrl.isNullOrBlank()
-    var nowPlayingHeightPx by remember { mutableIntStateOf(0) }
-    val density = LocalDensity.current
-    val nowPlayingHeightDp = with(density) { nowPlayingHeightPx.toDp() }
-    val reservedNowPlayingHeight =
-        if (!hasNowPlaying) 0.dp else nowPlayingHeightDp.takeIf { it > 0.dp } ?: 64.dp
-
-
-    LaunchedEffect(hasNowPlaying) {
-        if (!hasNowPlaying) nowPlayingHeightPx = 0
+    var playerHeight by remember { mutableIntStateOf(0) }
+    val playerInset = with(LocalDensity.current) {
+        if (hasNowPlaying) playerHeight.takeIf { it > 0 }?.toDp() ?: 64.dp else 0.dp
     }
+    val formatTime = LocalRelativeTimeFormatter.current
+    val groups = viewModel.groupList.filterNot { it.isPublicRoom }.distinctBy { it.id }
+    val contacts = viewModel.contactList.filterNotNull().distinctBy { it.username }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(viewModel) {
         while (true) {
-            isNoInternet = !viewModel.isConnected()
+            offline = !viewModel.isConnected()
             delay(2000)
         }
     }
 
     val shouldLoadMore by remember {
         derivedStateOf {
-            val lastVisibleItem = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            val totalItems = listState.layoutInfo.totalItemsCount
-            lastVisibleItem >= totalItems - 3 && hasMore && !isLoadingMore
+            val layout = listState.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            last >= 0 && last >= layout.totalItemsCount - 3 && hasMore && !isLoadingMore
         }
     }
     LaunchedEffect(shouldLoadMore) {
         if (shouldLoadMore) viewModel.loadNextPage()
     }
 
-    val formatTime = LocalRelativeTimeFormatter.current
-    Scaffold(
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    Text(text = stringResource(Res.string.messages))
-                },
-                navigationIcon = {
-                    IconButton(onClick = { viewModel.navigateUp() }) {
-                        Icon(
-                            imageVector = AppIcons.ArrowBackIosNew,
-                            contentDescription = stringResource(Res.string.back),
-                            modifier = sharedBackIconModifier()
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showMessageSecurityDialog = true }) {
-                        Icon(
-                            imageVector = AppIcons.Info,
-                            contentDescription = stringResource(Res.string.message_security_info)
-                        )
-                    }
-                }
+    DinoToolbarScreen(
+        title = title,
+        onBack = viewModel::navigateUp,
+        collapsingTitle = header,
+        liquidControls = true,
+        captureAlertBackdrop = true,
+        compactTitleTag = "chat_list_toolbar_title",
+        trailingAction = DinoToolbarAction(
+            label = stringResource(Res.string.message_security_info),
+            onClick = { showSecurity = true },
+        ) { DinoIcon(AppIcons.Info, tint = colors.accent) },
+        overlay = { haze ->
+            val glass = Modifier.dinoControlGlass(
+                haze, LocalDinoBackdropMode.current, colors, LocalDinoGlassRim.current,
             )
+            Box(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
+                DinoGlassIconButton(
+                    label = stringResource(Res.string.group_create_title),
+                    onClick = viewModel::navigateToCreateGroupScreen,
+                    glass = glass,
+                    liquidPress = true,
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                ) { DinoIcon(AppIcons.Group, tint = colors.accent) }
+            }
         },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = { viewModel.navigateToCreateGroupScreen() },
-                shape = CircleShape,
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    ) { toolbarInset ->
+        DinoPullToRefresh(isRefreshing, { viewModel.refresh() }, toolbarInset + playerInset) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp, end = 16.dp, top = toolbarInset + playerInset + 4.dp, bottom = 80.dp,
+                ),
             ) {
-                Icon(
-                    imageVector = AppIcons.Group,
-                    contentDescription = stringResource(Res.string.group_create_title)
+                item("title") { DinoCollapsingLargeTitle(title, header, "chat_list_large_title") }
+                if (offline || viewModel.isError.value) {
+                    item("status") {
+                        ChatListStatus(offline) {
+                            if (offline) offline = !viewModel.isConnected()
+                            else viewModel.refresh()
+                        }
+                    }
+                }
+                if (groups.isEmpty() && contacts.isEmpty() && !isRefreshing) {
+                    item("empty") { ChatListEmpty() }
+                }
+                if (groups.isNotEmpty()) item("groups") { DinoSectionTitle(stringResource(Res.string.groups)) }
+                itemsIndexed(groups, key = { _, group -> "group:${group.id}" }) { index, group ->
+                    DinoGroupedItem(index == 0, index == groups.lastIndex) {
+                        DinoRow(
+                            title = group.name,
+                            subtitle = stringResource(Res.string.group_members_count, group.memberCount),
+                            leading = {
+                                Box(
+                                    Modifier.size(48.dp).background(colors.background, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) { DinoIcon(AppIcons.Group, tint = colors.accent) }
+                            },
+                            trailing = { ChatListUnread(group.hasUnread) },
+                            onClick = { viewModel.navigateToGroupChatScreen(group) },
+                        )
+                    }
+                }
+                if (contacts.isNotEmpty()) item("contacts") { DinoSectionTitle(stringResource(Res.string.contacts)) }
+                itemsIndexed(contacts, key = { _, contact -> "contact:${contact.username}" }) { index, contact ->
+                    DinoGroupedItem(index == 0, index == contacts.lastIndex) {
+                        DinoRow(
+                            title = contact.displayName,
+                            subtitle = contact.time.takeIf { it.isNotBlank() }?.let(formatTime),
+                            leading = {
+                                ProfileAvatarMedia(
+                                    modifier = Modifier.size(48.dp).clip(CircleShape),
+                                    profileImageUrl = contact.profileImageUrl,
+                                    profileImageShape = contact.profileImageShape,
+                                    profileVideoUrl = contact.profileVideoUrl,
+                                    badge = contact.badge,
+                                )
+                            },
+                            trailing = {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    UserBadgeIcon(badge = contact.badge)
+                                    ChatListUnread(contact.newMessage)
+                                }
+                            },
+                            onClick = { viewModel.navigateToChatScreen(contact.username) },
+                        )
+                    }
+                }
+                if (isLoadingMore) item("loading") {
+                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                        DinoProgress()
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().padding(top = toolbarInset).onSizeChanged { playerHeight = it.height }) {
+                NowPlayingTopBarRow(
+                    onOpenPlaylist = viewModel::openPlaylistBottomSheetIfTrackExists,
+                    liquidGlass = true,
                 )
             }
         }
-    ) { innerPadding ->
-        if (showMessageSecurityDialog) {
-            AlertDialog(
-                onDismissRequest = { showMessageSecurityDialog = false },
-                title = { Text(stringResource(Res.string.message_privacy_title)) },
-                text = {
-                    Text(
-                        stringResource(Res.string.message_privacy_body)
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = { showMessageSecurityDialog = false }) {
-                        Text(stringResource(Res.string.got_it))
-                    }
-                }
+    }
+
+    DinoSettingsAlert(
+        title = stringResource(Res.string.message_privacy_title),
+        onDismiss = { showSecurity = false },
+        actions = listOf(DinoAlertAction(stringResource(Res.string.got_it), { showSecurity = false })),
+        visible = showSecurity,
+    ) { DinoText(stringResource(Res.string.message_privacy_body)) }
+
+    if (showAddContact) AddContactSheet(viewModel)
+}
+
+@Composable
+private fun ChatListUnread(unread: Boolean) {
+    if (unread) DinoText(
+        stringResource(Res.string.notification_unread),
+        style = DinoTextStyle.Detail,
+        color = dinoSettings.accent,
+    )
+}
+
+@Composable
+private fun ChatListEmpty() {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Image(painterResource(Res.drawable.start_follow), null, Modifier.fillMaxWidth())
+        DinoText(stringResource(Res.string.main_no_contacts_title), style = DinoTextStyle.Title)
+        DinoText(
+            stringResource(Res.string.main_no_contacts_subtitle),
+            style = DinoTextStyle.Detail,
+            color = dinoSettings.secondary,
+        )
+    }
+}
+
+@Composable
+private fun ChatListStatus(offline: Boolean, onRetry: () -> Unit) {
+    DinoGroup {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DinoIcon(
+                if (offline) AppIcons.WarningAmber else AppIcons.ErrorOutline,
+                tint = if (offline) dinoSettings.accent else dinoSettings.danger,
+            )
+            DinoText(
+                stringResource(if (offline) Res.string.no_internet_connection else Res.string.error_message_title),
+                style = DinoTextStyle.Title,
+            )
+            DinoStatus(
+                stringResource(if (offline) Res.string.no_internet_connection_dsc else Res.string.error_message_dsc),
+                error = true,
+            )
+            if (offline) {
+                DinoText(stringResource(Res.string.troubleshooting), style = DinoTextStyle.Label)
+                DinoText(stringResource(Res.string.troubleshooting_step_one))
+                DinoText(stringResource(Res.string.troubleshooting_step_two))
+                DinoText(stringResource(Res.string.troubleshooting_step_three))
+            }
+            DinoButton(stringResource(Res.string.retry), onRetry)
+        }
+    }
+}
+
+@Composable
+private fun AddContactSheet(viewModel: MainScreenViewModel) {
+    val colors = dinoSettings
+    val platform = LocalPlatformUiEffect.current
+    DinoSettingsSheet(
+        stringResource(Res.string.add_contact),
+        stringResource(Res.string.close),
+        viewModel::hideBottomSheet,
+    ) { padding ->
+        Column(
+            Modifier.fillMaxWidth().padding(padding).imePadding()
+                .verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            OutlinedTextField(
+                value = viewModel.addUserTextField.value,
+                onValueChange = viewModel::updateAddUserText,
+                modifier = Modifier.fillMaxWidth(),
+                label = { DinoText(stringResource(Res.string.username)) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                textStyle = dinoTextStyle(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = colors.text,
+                    unfocusedTextColor = colors.text,
+                    focusedBorderColor = colors.accent,
+                    unfocusedBorderColor = colors.divider,
+                    cursorColor = colors.accent,
+                ),
+            )
+            DinoGlassButton(
+                label = stringResource(Res.string.add),
+                onClick = { viewModel.onAddNewUserBtnClicked(platform) },
+                backdrop = null,
+                modifier = Modifier.fillMaxWidth(),
+                prominent = true,
             )
         }
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            PullToRefreshBox(
-                isRefreshing = isRefreshing,
-                onRefresh = {
-                    viewModel.refresh()
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                )
-                {
-                    Column(
-                        Modifier
-                            .fillMaxSize()
-                    ) {
-                        when {
-                            isNoInternet -> NoInternetScreen {
-                                if (viewModel.isConnected()) {
-                                    isNoInternet = false
-                                }
-                            }
-
-                            viewModel.isError.value -> ErrorScreen {
-                            }
-
-                        }
-
-                        if (viewModel.groupList.isEmpty() && viewModel.contactList.isEmpty() && !isRefreshing) {
-                                Column(
-                                    Modifier.fillMaxSize(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Image(
-                                        painter = painterResource(Res.drawable.start_follow),
-                                        contentDescription = null,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = DPMedium, end = DPMedium, start = DPMedium)
-                                    )
-
-                                    Text(
-                                        text = stringResource(Res.string.main_no_contacts_title),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onBackground
-                                    )
-
-                                    Spacer(Modifier.height(8.dp))
-
-                                    Text(
-                                        text = stringResource(Res.string.main_no_contacts_subtitle),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center
-                                    )
-
-                                    Spacer(Modifier.size(DPExtraLarge))
-
-                                }
-                        } else {
-                            LazyColumn(
-                                state = listState,
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                if (reservedNowPlayingHeight > 0.dp) {
-                                    item {
-                                        Spacer(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(reservedNowPlayingHeight)
-                                        )
-                                    }
-                                }
-
-
-                                if (viewModel.groupList.isNotEmpty()) {
-                                    item {
-                                        Text(
-                                            text = stringResource(Res.string.groups),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(
-                                                start = DPMedium,
-                                                top = DPSmall,
-                                                bottom = DPSmall
-                                            )
-                                        )
-                                    }
-                                    inboxGroups(viewModel.groupList.filterNot { it.isPublicRoom }, viewModel::navigateToGroupChatScreen)
-                                    item {
-                                        Text(
-                                            text = stringResource(Res.string.contacts),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(
-                                                start = DPMedium,
-                                                top = DPMedium,
-                                                bottom = DPSmall
-                                            )
-                                        )
-                                    }
-                                }
-
-                                inboxContacts(
-                                    viewModel.contactList.filterNotNull(),
-                                    formatTime = formatTime,
-                                ) { viewModel.navigateToChatScreen(it.username) }
-
-                                if (isLoadingMore) {
-                                    item {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(16.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            CircularProgressIndicator()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .onGloballyPositioned { nowPlayingHeightPx = it.size.height }
-                    ) {
-                        NowPlayingTopBarRow(onOpenPlaylist = viewModel::openPlaylistBottomSheetIfTrackExists)
-                    }
-
-                    if (isSheetVisible) {
-                        ModalBottomSheet(
-                            onDismissRequest = { viewModel.hideBottomSheet() },
-                            sheetState = sheetState
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    stringResource(Res.string.add_contact),
-                                    style = MaterialTheme.typography.titleLarge
-                                )
-
-                                Spacer(Modifier.size(80.dp))
-
-                                OutlinedTextField(
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedTextColor = Color.White,
-                                        focusedBorderColor = Color.Transparent,
-                                        unfocusedBorderColor = MaterialTheme.colorScheme.inversePrimary,
-                                        focusedContainerColor = MaterialTheme.colorScheme.inversePrimary,
-                                        cursorColor = Color.White,
-                                        focusedPlaceholderColor = Color.Transparent,
-                                        unfocusedPlaceholderColor = MaterialTheme.colorScheme.secondary
-                                    ),
-                                    shape = MaterialTheme.shapes.extraLarge,
-                                    placeholder = {
-                                        Text(stringResource(Res.string.username))
-                                    },
-                                    value = viewModel.addUserTextField.value,
-                                    onValueChange = {
-                                        viewModel.updateAddUserText(it)
-                                    }
-                                )
-
-                                Spacer(Modifier.size(DPExtraLarge))
-                                FloatingActionButton(
-                                    shape = CircleShape,
-                                    containerColor = if (isSystemInDarkTheme())
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    else Color.Black,
-                                    contentColor = Color.White,
-                                    onClick = {
-                                        viewModel.onAddNewUserBtnClicked(platformUiEffect)
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = AppIcons.KeyboardArrowRight,
-                                        contentDescription = null,
-                                    )
-                                }
-                                Spacer(Modifier.size(80.dp))
-
-                            }
-
-                        }
-                    }
-                }
-            }
-        }
-
-
     }
 }

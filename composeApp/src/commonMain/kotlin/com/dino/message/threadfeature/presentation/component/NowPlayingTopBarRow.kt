@@ -28,12 +28,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dino.message.corefeature.presentation.icons.AppIcons
+import com.dino.message.corefeature.presentation.ui.dino.*
 import com.dino.message.threadfeature.presentation.music.LocalMediaPlaybackController
 
 @Composable
 fun NowPlayingTopBarRow(
     onOpenPlaylist: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    liquidGlass: Boolean = false,
 ) {
     val playback = requireNotNull(LocalMediaPlaybackController.current)
     val playbackState by playback.playbackState.collectAsState()
@@ -51,65 +53,72 @@ fun NowPlayingTopBarRow(
                 MaterialTheme.colorScheme.tertiaryContainer
             )
         )
-        val contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+        val contentColor = if (liquidGlass) dinoSettings.accent else MaterialTheme.colorScheme.onPrimaryContainer
 
         Surface(
             modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             shape = rowShape,
-            color = Color.Transparent,
-            shadowElevation = 4.dp
+            color = if (liquidGlass) dinoSettings.surface else Color.Transparent,
+            shadowElevation = if (liquidGlass) 0.dp else 4.dp
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(brush = coolGradient, shape = rowShape)
+                    .then(if (liquidGlass) Modifier else Modifier.background(brush = coolGradient, shape = rowShape))
                     .clickable(onClick = { onOpenPlaylist(currentTrackUrl.orEmpty()) }),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                IconButton(
-                    onClick = {
-                        playback.toggleTrack(currentTrackUrl.orEmpty(),
-                            title = playbackState.title,
-                            artist = playbackState.artist
-                        )
-                    }
-                ) {
-                    Icon(
-                        imageVector = if (playbackState.isPlaying) {
-                            AppIcons.Pause
-                        } else {
-                            AppIcons.PlayArrow
-                        },
-                        contentDescription = if (playbackState.isPlaying) "Pause music" else "Play music",
-                        tint = contentColor
+                val playIcon = if (playbackState.isPlaying) AppIcons.Pause else AppIcons.PlayArrow
+                val playLabel = if (playbackState.isPlaying) "Pause music" else "Play music"
+                NowPlayingAction(playIcon, playLabel, liquidGlass, contentColor) {
+                    playback.toggleTrack(
+                        currentTrackUrl.orEmpty(),
+                        title = playbackState.title,
+                        artist = playbackState.artist,
                     )
                 }
 
                 Text(
                     modifier = Modifier.weight(1f),
                     text = playbackState.title ?: "Music track",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = contentColor,
+                    style = if (liquidGlass) dinoTextStyle() else MaterialTheme.typography.bodyMedium,
+                    color = if (liquidGlass) dinoSettings.text else contentColor,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
                 )
 
-                IconButton(
-                    onClick = {
-                        playback.stop()
-                    }
-                ) {
-                    Icon(
-                        imageVector = AppIcons.Close,
-                        contentDescription = "Close music player",
-                        modifier = Modifier.size(20.dp),
-                        tint = contentColor
-                    )
+                NowPlayingAction(AppIcons.Close, "Close music player", liquidGlass, contentColor) {
+                    playback.stop()
                 }
             }
+        }
+    }
+}
+
+
+@Composable
+private fun NowPlayingAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    liquidGlass: Boolean,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    if (liquidGlass) {
+        DinoGlassIconButton(
+            label = label,
+            onClick = onClick,
+            glass = Modifier.dinoControlGlass(
+                null, LocalDinoBackdropMode.current, dinoSettings, LocalDinoGlassRim.current,
+            ),
+            liquidPress = true,
+        ) { DinoIcon(icon, tint = tint) }
+    } else {
+        IconButton(onClick = onClick) {
+            Icon(icon, label, modifier = if (icon == AppIcons.Close) Modifier.size(20.dp) else Modifier, tint = tint)
         }
     }
 }

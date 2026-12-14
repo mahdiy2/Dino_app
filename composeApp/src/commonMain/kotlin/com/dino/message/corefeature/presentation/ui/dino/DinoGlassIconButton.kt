@@ -69,7 +69,10 @@ internal fun DinoGlassIconButton(
     val focused by interactions.collectIsFocusedAsState()
     var touch by remember { mutableStateOf<Offset?>(null) }
     var displacement by remember { mutableStateOf(Offset.Zero) }
-    val animatePress = liquidPress && !reduceMotion
+    val enhanced = LocalDinoCommentButtonFeedback.current
+    val compact = compactPress || enhanced
+    val highlight = dinoPressFeedback(interactions, enhanced && enabled)
+    val animatePress = (liquidPress || enhanced) && !reduceMotion
     val currentDrag by rememberUpdatedState(historyDrag)
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var positionInGroup by remember { mutableStateOf(Offset.Zero) }
@@ -100,7 +103,7 @@ internal fun DinoGlassIconButton(
         }
     }
     val lift = animateFloatAsState(
-        if (animatePress && pressed) 1f else 0f,
+        if (animatePress && (pressed || highlight)) 1f else 0f,
         spring(dampingRatio = 0.5f, stiffness = 300f, visibilityThreshold = 0.001f),
         label = "toolbar glass lift",
     )
@@ -110,7 +113,7 @@ internal fun DinoGlassIconButton(
         label = "toolbar glass travel",
     )
     val tintTarget = when {
-        compactPress && (focused || pressed) -> colors.accent.copy(alpha = 0.18f)
+        compact && (focused || pressed || highlight) -> colors.accent.copy(alpha = 0.18f)
         focused || (pressed && !animatePress) -> colors.divider
         else -> Color.Transparent
     }
@@ -170,11 +173,11 @@ internal fun DinoGlassIconButton(
                     // Adapted from the grouped toolbar transform in Glasmio. See the bundled notice.
                     val offset = travel.value
                     val dimension = size.minDimension.coerceAtLeast(1f)
-                    val liftDistance = if (compactPress) 5.dp else 16.dp
+                    val liftDistance = if (compact) 5.dp else 16.dp
                     val scale = 1f + liftDistance.toPx() / dimension * lift.value.coerceIn(0f, 1f)
-                    val stretch = (if (compactPress) 1.5.dp else 4.dp).toPx() / dimension
+                    val stretch = (if (compact) 1.5.dp else 4.dp).toPx() / dimension
                     val angle = atan2(offset.y, offset.x)
-                    val dragScale = if (compactPress) 0.025f else 0.05f
+                    val dragScale = if (compact) 0.025f else 0.05f
                     translationX = dimension * tanh(dragScale * offset.x / dimension)
                     translationY = dimension * tanh(dragScale * offset.y / dimension)
                     scaleX = scale + stretch * abs(cos(angle) * offset.x / dimension)
@@ -188,7 +191,7 @@ internal fun DinoGlassIconButton(
                     if (animatePress && pressed && point != null) {
                         drawCircle(
                             Brush.radialGradient(
-                                listOf(Color.White.copy(alpha = if (compactPress) 0.62f else 0.30f), Color.Transparent),
+                                listOf(Color.White.copy(alpha = if (compact) 0.62f else 0.30f), Color.Transparent),
                                 center = point,
                                 radius = size.minDimension * 0.72f,
                             ),

@@ -1,5 +1,17 @@
 package com.dino.message.chatfeature.presentation.screen
 
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.imePadding
+import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
+
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.style.TextOverflow
+import com.dino.message.composeapp.generated.resources.chat_actions
+import com.dino.message.corefeature.presentation.ui.dino.*
+
 import com.dino.message.reportfeature.presentation.screen.LocalSafetyControls
 import com.dino.message.reportfeature.presentation.screen.SafetyTarget
 import com.dino.message.composeapp.generated.resources.safety_report
@@ -40,15 +52,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -62,7 +70,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -123,7 +130,6 @@ import com.dino.message.composeapp.generated.resources.unknown_time
 import com.dino.message.corefeature.presentation.component.UserBadgeIcon
 import com.dino.message.corefeature.presentation.platform.LocalPlatformUiEffect
 import com.dino.message.corefeature.presentation.util.rememberSharedLayoutDirection
-import com.dino.message.corefeature.presentation.util.sharedBackIconModifier
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -286,58 +292,24 @@ fun ChatScreen(
         if (inlineBackHandler != null) return
     }
 
-    if (showFollowRequired) {
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissFollowRequired() },
-            title = {
-                Text(text = stringResource(Res.string.follow_required_title))
-            },
-            text = {
-                Text(text = stringResource(Res.string.follow_required_message))
-            },
-            confirmButton = {
-                Button(
-                    onClick = { viewModel.followAndRetry() },
-                    enabled = !isFollowLoading
-                ) {
-                    if (isFollowLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(text = stringResource(Res.string.follow))
-                }
-            },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = { viewModel.dismissFollowRequired() },
-                    enabled = !isFollowLoading
-                ) {
-                    Text(text = stringResource(Res.string.cancel))
-                }
-            }
-        )
-    }
+    DinoSettingsAlert(
+        title = stringResource(Res.string.follow_required_title),
+        onDismiss = viewModel::dismissFollowRequired,
+        visible = showFollowRequired,
+        busy = isFollowLoading,
+        actions = listOf(
+            DinoAlertAction(stringResource(Res.string.follow), viewModel::followAndRetry, busy = isFollowLoading),
+            DinoAlertAction(stringResource(Res.string.cancel), viewModel::dismissFollowRequired, DinoAlertRole.Cancel),
+        ),
+    ) { DinoText(stringResource(Res.string.follow_required_message)) }
 
-    if (showBlockedDialog) {
-        AlertDialog(
-            onDismissRequest = { viewModel.acknowledgeBlockedDialogAndExit() },
-            title = { Text(stringResource(Res.string.chat_unavailable_title)) },
-            text = {
-                Text(
-                    blockedDialogMessage
-                        ?: stringResource(Res.string.chat_blocked_message)
-                )
-            },
-            confirmButton = {
-                Button(onClick = { viewModel.acknowledgeBlockedDialogAndExit() }) {
-                    Text(stringResource(Res.string.ok_upper))
-                }
-            }
-        )
+    DinoSettingsAlert(
+        title = stringResource(Res.string.chat_unavailable_title),
+        onDismiss = viewModel::acknowledgeBlockedDialogAndExit,
+        visible = showBlockedDialog,
+        actions = listOf(DinoAlertAction(stringResource(Res.string.ok_upper), viewModel::acknowledgeBlockedDialogAndExit)),
+    ) {
+        DinoText(blockedDialogMessage ?: stringResource(Res.string.chat_blocked_message))
     }
     var popupSize by remember { mutableStateOf(IntSize.Zero) }
 
@@ -373,7 +345,7 @@ fun ChatScreen(
     }
 
 
-    if (popupMounted && popupMessage != null && popupMessageAnchor != null) {
+    if (deleteCandidate == null && popupMounted && popupMessage != null && popupMessageAnchor != null) {
         val message = popupMessage!!
         val isMine = message.senderOrReceiver != chatId
         val (anchorOffset, anchorSize) = popupMessageAnchor!!
@@ -591,12 +563,10 @@ fun ChatScreen(
                         AbsoluteAlignment.CenterLeft
                     }
                 ) {
-                    Surface(
-                        modifier = Modifier.wrapContentSize(),
-                        shape = RoundedCornerShape(20.dp),
-                        tonalElevation = 10.dp,
-                        shadowElevation = 10.dp,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    val menuShape = ContinuousRoundedCornerShape(26.dp)
+                    Box(
+                        modifier = Modifier.widthIn(max = 238.dp)
+                            .clip(menuShape).then(dinoMenuSurface(menuShape, null)),
                     ) {
                         Column(
                             modifier = Modifier.padding(vertical = 4.dp),
@@ -664,31 +634,6 @@ fun ChatScreen(
     }
 
 
-    if (deleteCandidate != null) {
-        val message = deleteCandidate!!
-        AlertDialog(
-            onDismissRequest = { deleteCandidate = null },
-            title = { Text(stringResource(Res.string.delete_message_title)) },
-            text = { Text(stringResource(Res.string.delete_message_body_both_sides)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.deleteMessageForEveryone(message)
-                        deleteCandidate = null
-                    }
-                ) { Text(stringResource(Res.string.for_both_sides)) }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.deleteMessageOnlyForMe(message)
-                        deleteCandidate = null
-                    }
-                ) { Text(stringResource(Res.string.only_for_me)) }
-            }
-        )
-    }
-
     val isMenuOpen = selectedMessage != null
 
     val blurRadius by animateDpAsState(
@@ -709,163 +654,131 @@ fun ChatScreen(
         label = "scaffold_dim"
     )
 
+    val toolbarHaze = rememberDinoGlassButtonBackdrop()
+    var toolbarMenuAnchor by remember { mutableStateOf<Rect?>(null) }
+    val chatActionsLabel = stringResource(Res.string.chat_actions)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .blur(blurRadius)
     ) {
         Scaffold(
+            modifier = Modifier.imePadding(),
             contentWindowInsets = WindowInsets(0),
             topBar = {
-                TopAppBar(
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            ProfileAvatarMedia(
-                                modifier = Modifier.size(36.dp),
-                                profileImageUrl = profileImageUrl,
-                                badge = badge,
-                                profileImageShape = profileImageShape,
-                                profileVideoUrl = profileVideoUrl,
-                                autoPlayVideo = true,
-                                onClick = viewModel::openPeerProfile
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Column {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = resolvedName,
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                    UserBadgeIcon(badge = badge)
-                                }
+                DinoConversationTopBar(
+                    onBack = viewModel::navigateUp,
+                    haze = toolbarHaze,
+                    onActionAnchor = { toolbarMenuAnchor = it },
+                    action = DinoToolbarAction(chatActionsLabel, { showMenu = true }) {
+                        DinoIcon(AppIcons.MoreVert, tint = dinoSettings.accent)
+                    },
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        ProfileAvatarMedia(
+                            modifier = Modifier.size(36.dp),
+                            profileImageUrl = profileImageUrl,
+                            badge = badge,
+                            profileImageShape = profileImageShape,
+                            profileVideoUrl = profileVideoUrl,
+                            autoPlayVideo = true,
+                            onClick = viewModel::openPeerProfile
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f, fill = false)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Text(
-                                    text = if (isPeerOnline) {
-                                        stringResource(Res.string.online)
-                                    } else {
-                                        stringResource(Res.string.offline)
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (isPeerOnline)
-                                        MaterialTheme.colorScheme.primary
-                                    else
-                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = resolvedName,
+                                    style = dinoTextStyle(DinoTextStyle.Label),
+                                    color = dinoSettings.text,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
+                                UserBadgeIcon(badge = badge)
                             }
-                        }
-                    },
-                    actions = {
-                        Box {
-                            IconButton(
-                                onClick = { showMenu = true }
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.MoreVert,
-                                    contentDescription = null
-                                )
-                            }
-
-                            DropdownMenu(
-                                shape = MaterialTheme.shapes.extraLarge,
-                                expanded = showMenu,
-                                onDismissRequest = { showMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(stringResource(Res.string.reset_encryption_key))
-                                    },
-                                    onClick = {
-                                        showMenu = false
-                                        viewModel.openPrivateKeyResetDialog()
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = AppIcons.VpnKey,
-                                            contentDescription = null
-                                        )
-                                    }
-                                )
-
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(stringResource(Res.string.clear))
-                                    },
-                                    onClick = {
-                                        showMenu = false
-                                        viewModel.clearMessages()
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = AppIcons.Delete,
-                                            contentDescription = null
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = { viewModel.navigateUp() }) {
-                            Icon(
-                                imageVector = AppIcons.ArrowBackIosNew,
-                                contentDescription = stringResource(Res.string.back),
-                                modifier = sharedBackIconModifier()
+                            Text(
+                                text = if (isPeerOnline) {
+                                    stringResource(Res.string.online)
+                                } else {
+                                    stringResource(Res.string.offline)
+                                },
+                                style = dinoTextStyle(DinoTextStyle.Detail),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (isPeerOnline)
+                                    dinoSettings.accent
+                                else
+                                    dinoSettings.secondary
                             )
                         }
                     }
-                )
+                }
             },
             bottomBar = {
-                if (!encryptedMessagingReady) {
-                    PhoneMessagingUnavailableBar(viewModel::openPrivateKeyResetDialog)
-                } else ChatScreenBottomAppBar(
-                    draftText = draft,
-                    onInputTextChanged = { draft = it },
-                    textDirection = { rememberSharedLayoutDirection(it) },
-                    onSendClicked = { message ->
-                        if (message.isNotBlank()) {
-                            viewModel.sendMessage(message)
-                        }
-                        draft = ""
-                    },
-                    onPickImage = { chooseAttachment(UploadMediaCategory.Image) },
-                    onPickVideo = { chooseAttachment(UploadMediaCategory.Video) },
-                    onVoiceRecordStart = {
-                        microphone.request { granted ->
-                            if (granted) viewModel.startVoiceRecording()
-                            else platformUiEffect.showToast(microphoneError)
-                        }
-                    },
-                    onVoiceRecordStop = { viewModel.stopVoiceRecording() },
-                    onVoiceRecordCancel = { viewModel.cancelVoiceRecording() },
-                    isRecording = isRecording,
-                    recordingDurationMs = recordingDurationMs,
-                    enabled = isPublicKeyReady,
-                    replySenderName = replyingTo?.senderOrReceiver,
-                    replyPreviewText = replyingTo?.content?.take(100),
-                    onDismissReply = { viewModel.clearReplyingTo() }
-                )
+                DinoConversationComposerBackdrop(toolbarHaze) {
+                    if (!encryptedMessagingReady) {
+                        PhoneMessagingUnavailableBar(viewModel::openPrivateKeyResetDialog, glass = true)
+                    } else ChatScreenBottomAppBar(
+                        draftText = draft,
+                        onInputTextChanged = { draft = it },
+                        textDirection = { rememberSharedLayoutDirection(it) },
+                        onSendClicked = { message ->
+                            if (message.isNotBlank()) {
+                                viewModel.sendMessage(message)
+                            }
+                            draft = ""
+                        },
+                        onPickImage = { chooseAttachment(UploadMediaCategory.Image) },
+                        onPickVideo = { chooseAttachment(UploadMediaCategory.Video) },
+                        onVoiceRecordStart = {
+                            microphone.request { granted ->
+                                if (granted) viewModel.startVoiceRecording()
+                                else platformUiEffect.showToast(microphoneError)
+                            }
+                        },
+                        onVoiceRecordStop = { viewModel.stopVoiceRecording() },
+                        onVoiceRecordCancel = { viewModel.cancelVoiceRecording() },
+                        isRecording = isRecording,
+                        recordingDurationMs = recordingDurationMs,
+                        enabled = isPublicKeyReady,
+                        replySenderName = replyingTo?.senderOrReceiver,
+                        replyPreviewText = replyingTo?.content?.take(100),
+                        onDismissReply = { viewModel.clearReplyingTo() }
+                    )
+                }
             },
             snackbarHost = {
                 SnackbarHost(hostState = snackbarHostState) { data ->
                     Snackbar(
                         snackbarData = data,
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        actionColor = MaterialTheme.colorScheme.primary
+                        containerColor = dinoSettings.surface,
+                        contentColor = dinoSettings.danger,
+                        actionColor = dinoSettings.accent
                     )
                 }
             }
         ) { innerPadding ->
+            val direction = LocalLayoutDirection.current
+            val topInset = innerPadding.calculateTopPadding()
+            val bottomInset = innerPadding.calculateBottomPadding()
+            val listPadding = PaddingValues(
+                top = topInset + 6.dp,
+                bottom = bottomInset + 6.dp,
+            )
             Box(
-                modifier = Modifier
-                    .padding(innerPadding)
-                    .fillMaxSize()
+                modifier = Modifier.fillMaxSize()
+                    .padding(start = innerPadding.calculateStartPadding(direction), end = innerPadding.calculateEndPadding(direction))
+                    .consumeWindowInsets(innerPadding)
+                    .conversationToolbarBackdropSource(toolbarHaze)
+                    .background(dinoSettings.background)
             ) {
                 when {
                     isPublicKeyLoading -> {
@@ -873,7 +786,7 @@ fun ChatScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
                         ) {
-                            CircularProgressIndicator()
+                            DinoProgress()
                         }
                     }
 
@@ -890,9 +803,11 @@ fun ChatScreen(
                                 color = MaterialTheme.colorScheme.error
                             )
                             Spacer(Modifier.height(16.dp))
-                            Button(onClick = { viewModel.retryLoadPublicKey() }) {
-                                Text(stringResource(Res.string.retry))
-                            }
+                            DinoGlassButton(
+                                label = stringResource(Res.string.retry),
+                                onClick = viewModel::retryLoadPublicKey,
+                                backdrop = toolbarHaze,
+                            )
                         }
                     }
 
@@ -903,7 +818,7 @@ fun ChatScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    CircularProgressIndicator()
+                                    DinoProgress()
                                 }
                             } else {
                                 Box(modifier = Modifier.fillMaxSize()) {
@@ -913,6 +828,7 @@ fun ChatScreen(
                                             state = chatListState,
                                             items = messages,
                                             topOverlaySpacerHeight = reservedNowPlayingHeight,
+                                            contentPadding = listPadding,
                                             messageDeliveryStatuses = messageDeliveryStatuses,
                                             canLoadOlder = canLoadOlderHistory,
                                             isLoadingOlder = isLoadingOlderHistory,
@@ -976,9 +892,14 @@ fun ChatScreen(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .onGloballyPositioned { nowPlayingHeightPx = it.size.height }
+                        .padding(top = topInset)
                 ) {
-                    NowPlayingTopBarRow(onOpenPlaylist = viewModel::openPlaylistBottomSheetIfTrackExists)
+                    Box(Modifier.onGloballyPositioned { nowPlayingHeightPx = it.size.height }) {
+                        NowPlayingTopBarRow(
+                            onOpenPlaylist = viewModel::openPlaylistBottomSheetIfTrackExists,
+                            liquidGlass = true,
+                        )
+                    }
                 }
             }
 
@@ -987,7 +908,7 @@ fun ChatScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
+                    color = dinoSettings.surface.copy(alpha = 0.97f)
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         Row(
@@ -1002,7 +923,10 @@ fun ChatScreen(
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Row {
-                                IconButton(onClick = {
+                                DinoGlassIconButton(
+                                    label = stringResource(Res.string.copy_all),
+                                    glass = Modifier.dinoControlGlass(toolbarHaze, LocalDinoBackdropMode.current, dinoSettings, LocalDinoGlassRim.current),
+                                    onClick = {
                                     val allLogs = socketDebugEvents.joinToString("\n")
                                     platformUiEffect.copyPlainText(
                                         label = textSocketDebugLog,
@@ -1015,7 +939,11 @@ fun ChatScreen(
                                         contentDescription = stringResource(Res.string.copy_all)
                                     )
                                 }
-                                IconButton(onClick = { showDebugLog = false }) {
+                                DinoGlassIconButton(
+                                    label = stringResource(Res.string.close),
+                                    glass = Modifier.dinoControlGlass(toolbarHaze, LocalDinoBackdropMode.current, dinoSettings, LocalDinoGlassRim.current),
+                                    onClick = { showDebugLog = false },
+                                ) {
                                     Icon(
                                         imageVector = AppIcons.Close,
                                         contentDescription = stringResource(Res.string.close)
@@ -1069,6 +997,32 @@ fun ChatScreen(
         }
     }
 
+    DinoGlassMenu(
+        expanded = showMenu,
+        anchor = toolbarMenuAnchor,
+        title = chatActionsLabel,
+        haze = toolbarHaze,
+        onDismiss = { showMenu = false },
+    ) {
+        DinoMenuAction(
+            stringResource(Res.string.reset_encryption_key),
+            AppIcons.VpnKey,
+            onClick = {
+                showMenu = false
+                viewModel.openPrivateKeyResetDialog()
+            },
+        )
+        DinoMenuAction(
+            stringResource(Res.string.clear),
+            AppIcons.Delete,
+            destructive = true,
+            onClick = {
+                showMenu = false
+                viewModel.clearMessages()
+            },
+        )
+    }
+
     if (isMenuOpen || dimAlpha > 0f) {
         Box(
             modifier = Modifier
@@ -1083,6 +1037,25 @@ fun ChatScreen(
         )
     }
 
+    deleteCandidate?.let { message ->
+        DinoSettingsAlert(
+            title = stringResource(Res.string.delete_message_title),
+            onDismiss = { deleteCandidate = null },
+            backdrop = toolbarHaze,
+            backedSurface = true,
+            actions = listOf(
+                DinoAlertAction(stringResource(Res.string.for_both_sides), {
+                    viewModel.deleteMessageForEveryone(message)
+                    deleteCandidate = null
+                }, DinoAlertRole.Destructive),
+                DinoAlertAction(stringResource(Res.string.only_for_me), {
+                    viewModel.deleteMessageOnlyForMe(message)
+                    deleteCandidate = null
+                }, DinoAlertRole.Destructive),
+                DinoAlertAction(stringResource(Res.string.cancel), { deleteCandidate = null }, DinoAlertRole.Cancel),
+            ),
+        ) { DinoText(stringResource(Res.string.delete_message_body_both_sides)) }
+    }
 }
 
 @Composable
@@ -1098,33 +1071,19 @@ private fun MessageMenuRow(
     onClick: () -> Unit,
     enabled: Boolean = true
 ) {
-    Row(
-        modifier = Modifier
-//            .fillMaxWidth()
-            .padding(horizontal = 10.dp)
-            .clip(MaterialTheme.shapes.extraLarge)
-            .clickable(
-                onClick = onClick,
-                enabled = enabled
-            ),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        TextButton(
-            onClick = onClick,
-            enabled = enabled
+    if (enabled) {
+        DinoMenuAction(title, icon, onClick, destructive = icon == AppIcons.Delete)
+    } else {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title)
+            DinoIcon(icon, tint = dinoSettings.secondary)
+            DinoText(title, style = DinoTextStyle.Detail, color = dinoSettings.secondary)
         }
     }
 }
-
 
 @Composable
 private fun MessagePopupPreview(
@@ -1192,12 +1151,14 @@ private fun MessageQuickReactionsRow(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = if (alignEnd) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft
     ) {
+        val menuShape = ContinuousRoundedCornerShape(26.dp)
         Surface(
-            modifier = Modifier.wrapContentWidth(),
-            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.wrapContentWidth()
+                .clip(menuShape).then(dinoMenuSurface(menuShape, null)),
+            shape = menuShape,
             tonalElevation = 8.dp,
             shadowElevation = 8.dp,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
+            color = Color.Transparent
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -1207,7 +1168,7 @@ private fun MessageQuickReactionsRow(
                 reactions.take(min(reactions.size, 6)).forEach { emoji ->
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        color = dinoSettings.background,
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .clickable { onReactionClick(emoji) }
