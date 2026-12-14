@@ -37,22 +37,21 @@ fun SecMessageTheme(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val colors = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val dynamicColors = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         if (darkTheme) {
             dynamicDarkColorScheme(context = context)
         } else {
             dynamicLightColorScheme(context = context)
         }
-    } else {
-        secMessageColorScheme(darkTheme)
-    }
+    } else null
+    val colors = dynamicColors ?: secMessageColorScheme(darkTheme)
 
     SecMessageThemeContent(
         colorScheme = colors,
         appLanguage = appLanguage,
     ) {
         CompositionLocalProvider(LocalDinoBackdropMode provides rememberDinoBackdropMode()) {
-            ProvideDinoSettings(darkTheme, appLanguage, content)
+            ProvideDinoSettings(darkTheme, appLanguage, dynamicColors = dynamicColors, content = content)
         }
     }
 

@@ -1,10 +1,26 @@
 package com.dino.message.threadfeature.presentation.screen
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.runtime.mutableFloatStateOf
+
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.geometry.Rect
+import com.dino.message.corefeature.presentation.ui.dino.*
+import com.dino.message.threadfeature.presentation.component.DinoFeedToolbar
+import com.dino.message.threadfeature.presentation.component.DinoFeedDock
+import com.dino.message.threadfeature.presentation.component.DinoFeedModeTabs
+import com.dino.message.composeapp.generated.resources.retry
+import com.dino.message.composeapp.generated.resources.view_story
+import com.dino.message.composeapp.generated.resources.create
+
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateIntOffsetAsState
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -181,14 +197,87 @@ fun ThreadScreen(
         }
     }
 
-    var previousFirstVisibleIndex by remember { mutableIntStateOf(0) }
-    val isDockVisible by remember {
-        derivedStateOf {
-            val currentIndex = listState.firstVisibleItemIndex
-            val scrollingUp = currentIndex <= previousFirstVisibleIndex
-            previousFirstVisibleIndex = currentIndex
-            scrollingUp || currentIndex == 0
+    var isDockVisible by remember { mutableStateOf(true) }
+    val reduceMotion = dinoReduceMotion()
+    val feedHaze = rememberDinoGlassButtonBackdrop()
+    var storyAnchor by remember { mutableStateOf<Rect?>(null) }
+    var showStoryMenu by remember { mutableStateOf(false) }
+    var dockHeightPx by remember { mutableIntStateOf(0) }
+    val scrollThreshold = with(LocalDensity.current) { 24.dp.roundToPx() }
+    LaunchedEffect(listState, scrollThreshold) {
+        var previousIndex = listState.firstVisibleItemIndex
+        var previousOffset = listState.firstVisibleItemScrollOffset
+        var distance = 0
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) ->
+                val delta = when {
+                    index > previousIndex -> scrollThreshold
+                    index < previousIndex -> -scrollThreshold
+                    else -> offset - previousOffset
+                }
+                previousIndex = index
+                previousOffset = offset
+                if (delta != 0) {
+                    if ((delta > 0) != (distance > 0)) distance = 0
+                    distance += delta
+                }
+                when {
+                    index == 0 || distance <= -scrollThreshold -> {
+                        isDockVisible = true
+                        distance = 0
+                    }
+                    distance >= scrollThreshold -> {
+                        isDockVisible = false
+                        distance = 0
+                    }
+                }
+            }
+    }
+
+    // GlasmioNavigationScrollState uses a 64 dp travel threshold and a 96 dp minimum range.
+    var compactDock by rememberSaveable { mutableStateOf(false) }
+    var dockTravel by remember { mutableFloatStateOf(0f) }
+    var dockHint by remember { mutableFloatStateOf(0f) }
+    val dockDistance = with(LocalDensity.current) { 64.dp.toPx() }
+    val minimumRange = with(LocalDensity.current) { 96.dp.toPx() }
+    val dockScroll = remember(listState, dockDistance, minimumRange) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || consumed.y == 0f) return Offset.Zero
+                val layout = listState.layoutInfo
+                val visible = layout.visibleItemsInfo
+                val average = visible.map { it.size }.average()
+                val estimatedRange = average * layout.totalItemsCount +
+                    layout.beforeContentPadding + layout.afterContentPadding - layout.viewportSize.height
+                if (!listState.canScrollBackward || estimatedRange < minimumRange || visible.isEmpty()) {
+                    compactDock = false
+                    dockTravel = 0f
+                    dockHint = 0f
+                    return Offset.Zero
+                }
+                val delta = -consumed.y
+                if (delta * dockTravel < 0f) dockTravel = 0f
+                dockTravel = (dockTravel + delta).coerceIn(-dockDistance, dockDistance)
+                dockHint = if (compactDock) 0f else (dockTravel / dockDistance).coerceIn(0f, 1f)
+                when {
+                    dockTravel >= dockDistance -> compactDock = true
+                    dockTravel <= -dockDistance -> compactDock = false
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                dockTravel = 0f
+                dockHint = 0f
+                return Velocity.Zero
+            }
         }
+    }
+
+    LaunchedEffect(selectedFeedMode) {
+        compactDock = false
+        dockTravel = 0f
+        dockHint = 0f
     }
 
     var topBarHeightPx by remember { mutableIntStateOf(0) }
@@ -199,15 +288,19 @@ fun ThreadScreen(
     } else {
         topBarHeightFallback
     }
+    val dockInset = with(density) { dockHeightPx.toDp() }.takeIf { it > 0.dp } ?: 76.dp
+    val navigationInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val nowPlayingHeightDp = with(density) { nowPlayingHeightPx.toDp() }
     val reservedNowPlayingHeight = if (!hasNowPlaying) 0.dp else nowPlayingHeightDp.takeIf { it > 0.dp } ?: 64.dp
     val topBarOffsetY by animateIntOffsetAsState(
         targetValue = if (isDockVisible) IntOffset.Zero
-        else IntOffset(0, -topBarHeightPx),
+        else IntOffset(0, -with(density) { topBarHeight.roundToPx() }),
+        animationSpec = if (reduceMotion) snap() else spring(),
         label = "topBarOffset"
     )
     val nowPlayingTopPadding by animateDpAsState(
         targetValue = if (isDockVisible) topBarHeight else statusBarTop,
+        animationSpec = if (reduceMotion) snap() else spring(),
         label = "nowPlayingTopPadding"
     )
 
@@ -238,11 +331,14 @@ fun ThreadScreen(
         viewModel.refreshAfterPostIfNeeded()
     }
 
-    LaunchedEffect(listState, viewModel.posts.size) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
-            .map { it >= (viewModel.posts.lastIndex - 2).coerceAtLeast(0) }
-            .distinctUntilChanged()
-            .filter { it && viewModel.posts.isNotEmpty() }
+    LaunchedEffect(listState, viewModel.posts.size, selectedFeedMode) {
+        snapshotFlow {
+            val threshold = (listState.layoutInfo.totalItemsCount - 3 - (if (isLoadingMore) 1 else 0))
+                .coerceAtLeast(0)
+            viewModel.posts.isNotEmpty() &&
+                listState.layoutInfo.visibleItemsInfo.any { it.key is Long && it.index >= threshold }
+        }
+            .filter { it }
             .collectLatest { viewModel.loadNextPage() }
     }
 
@@ -284,39 +380,23 @@ fun ThreadScreen(
     val ownStory = storyFeed.firstOrNull { it.username == viewModel.viewerUsername }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        containerColor = dinoSettings.background,
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState, modifier = Modifier.padding(bottom = dockInset))
+        },
     ) { _ ->
-        val animatedTopPadding by animateDpAsState(
-            targetValue = if (isDockVisible) topBarHeight else 0.dp,
-            label = "topBarPadding"
-        )
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-        ) {
-            PullToRefreshBox(
-                isRefreshing = isRefreshing,
-                onRefresh = { viewModel.refresh() },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = animatedTopPadding)
-            ) {
+        Box(Modifier.fillMaxSize().nestedScroll(dockScroll)) {
+            DinoPullToRefresh(isRefreshing, { viewModel.refresh() }, nowPlayingTopPadding + reservedNowPlayingHeight) {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(DPMedium)
+                    modifier = Modifier.fillMaxSize().conversationToolbarBackdropSource(feedHaze)
+                        .background(dinoSettings.background),
+                    contentPadding = PaddingValues(
+                        top = topBarHeight + reservedNowPlayingHeight + 8.dp,
+                        bottom = dockInset + navigationInset + 8.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (reservedNowPlayingHeight > 0.dp) {
-                        item(key = "thread_now_playing_spacer") {
-                            Spacer(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(reservedNowPlayingHeight)
-                            )
-                        }
-                    }
-
                     item(key = "thread_story_row") {
                         StoryRow(
                             items = storyFeed.filter { it.username != viewModel.viewerUsername },
@@ -327,6 +407,10 @@ fun ThreadScreen(
                             },
                             onCreateNewStory = launchNewStoryPicker,
                             onStoryClick = viewModel::openStoryForUser,
+                            onOwnStoryMenu = {
+                                storyAnchor = it
+                                showStoryMenu = true
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = DPMedium)
@@ -335,27 +419,15 @@ fun ThreadScreen(
 
                     if (storyFeedError != null) {
                         item(key = "thread_story_error_banner") {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = DPMedium),
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                shape = MaterialTheme.shapes.medium
-                            ) {
-                                Text(
-                                    modifier = Modifier.padding(DPMedium),
-                                    text = storyFeedError!!,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                            }
+                            FeedStatusCard(storyFeedError.orEmpty(), refreshFromTop)
                         }
                     }
 
 
                     item(key = "thread_feed_mode_switcher") {
-                        ExpressiveFeedModeTabs(
-                            selectedMode = selectedFeedMode,
+                        DinoFeedModeTabs(
+                            mode = selectedFeedMode,
+                            haze = feedHaze,
                             onModeSelected = viewModel::onFeedModeSelected,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -365,20 +437,7 @@ fun ThreadScreen(
 
                     if (postsError != null) {
                         item(key = "thread_posts_error_banner") {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = DPMedium),
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                shape = MaterialTheme.shapes.medium
-                            ) {
-                                Text(
-                                    modifier = Modifier.padding(DPMedium),
-                                    text = postsError!!,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                            }
+                            FeedStatusCard(postsError.orEmpty(), refreshFromTop)
                         }
                     }
 
@@ -404,9 +463,9 @@ fun ThreadScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = postsError ?: stringResource(Res.string.thread_posts_empty),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = stringResource(Res.string.thread_posts_empty),
+                                    style = dinoTextStyle(),
+                                    color = dinoSettings.secondary
                                 )
                             }
                         }
@@ -418,7 +477,7 @@ fun ThreadScreen(
                             ThreadPostCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(DPMedium),
+                                    .padding(horizontal = DPMedium),
                                 post = post,
                                 canDownloadMedia = canDownloadPostMedia,
                                 selectedPostVote = viewModel.selectedPostVote(post.id),
@@ -459,7 +518,7 @@ fun ThreadScreen(
                                     .padding(DPMedium),
                                 contentAlignment = Alignment.Center
                             ) {
-                                CircularProgressIndicator()
+                                DinoProgress()
                             }
                         }
                     }
@@ -472,38 +531,61 @@ fun ThreadScreen(
                     .offset { topBarOffsetY }
                     .onGloballyPositioned { topBarHeightPx = it.size.height }
             ) {
-                FeedToolbar(onRefresh = refreshFromTop, onSearch = viewModel::openSearchScreen)
+                DinoFeedToolbar(feedHaze, refreshFromTop, viewModel::openSearchScreen)
             }
 
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = nowPlayingTopPadding)
+                    .offset(y = nowPlayingTopPadding)
                     .onGloballyPositioned { nowPlayingHeightPx = it.size.height }
             ) {
-                NowPlayingTopBarRow(onOpenPlaylist = viewModel::openPlaylistBottomSheetIfTrackExists)
+                NowPlayingTopBarRow(onOpenPlaylist = viewModel::openPlaylistBottomSheetIfTrackExists, liquidGlass = true)
             }
 
-            AnimatedVisibility(
-                visible = isDockVisible,
-                modifier = Modifier.align(Alignment.BottomCenter)
+            Box(
+                Modifier.align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.navigationBars),
-                enter = slideInVertically(initialOffsetY = { it * 2 }),
-                exit = slideOutVertically(targetOffsetY = { it * 2 })
             ) {
-                FloatingDockNavigation(
-                    selectedIndex = -1,
-                    unreadNotificationCount = unreadCount,
-                    profileBadge = profile?.badge,
-                    profileImageUrl = profile?.profile_image_url,
-                    profileImageShape = profile?.profile_image_shape,
-                    profileVideoUrl = profile?.profile_video_url,
-                    onChatClick = { viewModel.navigateChat() },
-                    onPlaylistClick = { viewModel.openPlaylistBottomSheet() },
-                    onNotificationsClick = { viewModel.openActivityNotifications() },
-                    onProfileClick = { viewModel.openUserProfile() },
-                    onFabClick = { viewModel.showCreateOptionsSheet() }
-                )
+                Box(Modifier.onGloballyPositioned { dockHeightPx = it.size.height }) {
+                    DinoFeedDock(
+                        haze = feedHaze,
+                        compact = compactDock,
+                        scrollHint = dockHint,
+                        onExpand = {
+                            compactDock = false
+                            dockTravel = 0f
+                            dockHint = 0f
+                        },
+                        unread = unreadCount,
+                        profileBadge = profile?.badge,
+                        profileImageUrl = profile?.profile_image_url,
+                        profileImageShape = profile?.profile_image_shape,
+                        profileVideoUrl = profile?.profile_video_url,
+                        onMessages = { viewModel.navigateChat() },
+                        onPlaylist = { viewModel.openPlaylistBottomSheet() },
+                        onNotifications = { viewModel.openActivityNotifications() },
+                        onProfile = { viewModel.openUserProfile() },
+                        onCreate = { viewModel.showCreateOptionsSheet() },
+                    )
+                }
+            }
+
+            DinoGlassMenu(
+                expanded = showStoryMenu,
+                anchor = storyAnchor,
+                title = stringResource(Res.string.view_story),
+                haze = feedHaze,
+                onDismiss = { showStoryMenu = false },
+            ) {
+                DinoMenuAction(stringResource(Res.string.view_story), AppIcons.PlayArrow, {
+                    showStoryMenu = false
+                    ownStory?.let(viewModel::openStoryForUser)
+                })
+                DinoMenuAction(stringResource(Res.string.create), AppIcons.Add, {
+                    showStoryMenu = false
+                    launchNewStoryPicker()
+                })
             }
 
             if (isStoryViewerVisible && activeStoryBundle != null) {
@@ -557,6 +639,7 @@ fun ThreadScreen(
             if (shouldShowBadgeFeaturesDialog) {
                 BadgeFeaturesActivatedDialog(
                     badge = profile?.badge.orEmpty(),
+                    backdrop = feedHaze,
                     onDismiss = viewModel::dismissBadgeFeaturesDialog
                 )
             }
@@ -566,237 +649,96 @@ fun ThreadScreen(
 }
 
 @Composable
+private fun FeedStatusCard(message: String, onRetry: () -> Unit) {
+    DinoGroup(modifier = Modifier.fillMaxWidth().padding(horizontal = DPMedium)) {
+        Column(Modifier.padding(12.dp)) {
+            DinoStatus(message, error = true)
+            DinoButton(stringResource(Res.string.retry), onRetry)
+        }
+    }
+}
+
+@Composable
 private fun FollowingSuggestionsSection(
     suggestions: List<FollowSuggestion>,
     followedUsernames: Set<String>,
     isLoading: Boolean,
     onFollowClick: (String) -> Unit,
     onConfirm: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
+    DinoGroup(title = stringResource(Res.string.following_empty_title), modifier = modifier) {
+        DinoText(
+            stringResource(Res.string.following_empty_subtitle),
+            Modifier.padding(12.dp), DinoTextStyle.Detail, dinoSettings.secondary,
         )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = stringResource(Res.string.following_empty_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+        when {
+            isLoading -> Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                DinoProgress()
+            }
+            suggestions.isEmpty() -> DinoText(
+                stringResource(Res.string.following_empty_no_suggestions), Modifier.padding(12.dp),
             )
-            Text(
-                text = stringResource(Res.string.following_empty_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            if (isLoading) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
-            } else if (suggestions.isEmpty()) {
-                Text(
-                    text = stringResource(Res.string.following_empty_no_suggestions),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                suggestions.forEach { suggestion ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+            else -> suggestions.forEach { suggestion ->
+                val followed = suggestion.username in followedUsernames
+                DinoRow(
+                    title = suggestion.username,
+                    subtitle = suggestion.name?.takeIf { it.isNotBlank() },
+                    leading = {
                         ProfileAvatarMedia(
-                            modifier = Modifier.size(48.dp),
                             profileImageUrl = suggestion.profileImageUrl,
                             profileVideoUrl = null,
                             badge = suggestion.badge,
-                            profileImageShape = suggestion.profileImageShape
+                            profileImageShape = suggestion.profileImageShape,
+                            modifier = Modifier.size(42.dp),
                         )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = suggestion.username,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (!suggestion.name.isNullOrBlank()) {
-                                Text(
-                                    text = suggestion.name,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        val followed = followedUsernames.contains(suggestion.username)
-                        if (followed) {
-                            FilledTonalButton(
-                                enabled = false,
-                                onClick = {}
-                            ) {
-                                Text(text = stringResource(Res.string.following_suggestion_following))
-                            }
-                        } else {
-                            OutlinedButton(onClick = { onFollowClick(suggestion.username) }) {
-                                Text(text = stringResource(Res.string.following_suggestion_follow))
-                            }
-                        }
-                    }
-                }
-            }
-
-            Button(
-                onClick = onConfirm,
-                enabled = followedUsernames.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors()
-            ) {
-                Text(text = stringResource(Res.string.following_suggestion_confirm))
+                    },
+                    trailing = {
+                        DinoButton(
+                            stringResource(if (followed) Res.string.following_suggestion_following else Res.string.following_suggestion_follow),
+                            { onFollowClick(suggestion.username) },
+                            enabled = !followed,
+                        )
+                    },
+                )
             }
         }
+        DinoButton(
+            stringResource(Res.string.following_suggestion_confirm), onConfirm,
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            enabled = followedUsernames.isNotEmpty(), filled = true,
+        )
     }
 }
 
 @Composable
 private fun BadgeFeaturesActivatedDialog(
     badge: String,
+    backdrop: dev.chrisbanes.haze.HazeState?,
     onDismiss: () -> Unit,
 ) {
-    val badgeTypeLabel = when (parseUserBadgeRole(badge)) {
+    val badgeType = when (parseUserBadgeRole(badge)) {
         UserBadgeRole.STAFF -> stringResource(Res.string.badge_type_staff)
         UserBadgeRole.MODERATOR -> stringResource(Res.string.badge_type_moderator)
         UserBadgeRole.VERIFIED -> stringResource(Res.string.badge_type_verified)
         UserBadgeRole.POST_OF_THE_DAY -> stringResource(Res.string.badge_type_post_of_day)
         null -> badge.ifBlank { stringResource(Res.string.badge_type_unknown) }
     }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.42f))
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
+    DinoSettingsAlert(
+        title = stringResource(Res.string.badge_features_dialog_title),
+        onDismiss = onDismiss,
+        actions = listOf(DinoAlertAction(stringResource(Res.string.got_it), onDismiss)),
+        backdrop = backdrop,
+        backedSurface = true,
     ) {
-        Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.TopEnd
-                ) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = AppIcons.Close,
-                            contentDescription = stringResource(Res.string.close)
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
-                                )
-                            ),
-                            shape = MaterialTheme.shapes.large
-                        )
-                        .padding(vertical = 14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        painter = painterResource(Res.drawable.ic_badge_features_activated),
-                        contentDescription = null,
-                        modifier = Modifier.size(86.dp)
-                    )
-                }
-
-                Text(
-                    text = stringResource(Res.string.badge_features_dialog_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = stringResource(Res.string.badge_features_dialog_message, badgeTypeLabel),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                FeaturePill(
-                    icon = AppIcons.Download,
-                    text = stringResource(Res.string.badge_features_dialog_item_post_download)
-                )
-                FeaturePill(
-                    icon = AppIcons.LibraryMusic,
-                    text = stringResource(Res.string.badge_features_dialog_item_playlist_download)
-                )
-
-                FilledTonalButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = onDismiss
-                ) {
-                    Text(text = stringResource(Res.string.got_it))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FeaturePill(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    text: String
-) {
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        androidx.compose.foundation.layout.Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
+        DinoText(stringResource(Res.string.badge_features_dialog_message, badgeType))
+        DinoRow(
+            title = stringResource(Res.string.badge_features_dialog_item_post_download),
+            leading = { DinoIcon(AppIcons.Download, tint = dinoSettings.accent) },
+        )
+        DinoRow(
+            title = stringResource(Res.string.badge_features_dialog_item_playlist_download),
+            leading = { DinoIcon(AppIcons.LibraryMusic, tint = dinoSettings.accent) },
+        )
     }
 }

@@ -1,6 +1,6 @@
 package com.dino.message.corefeature.presentation.ui.dino
 
-import androidx.compose.foundation.background
+import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ProvidedValue
@@ -42,9 +42,10 @@ internal val dinoSettings: DinoSettingsTokens
 fun ProvideDinoSettings(
     dark: Boolean,
     language: AppLanguage,
+    dynamicColors: ColorScheme? = null,
     content: @Composable () -> Unit,
 ) {
-    CompositionLocalProvider(dinoSettingsValue(dark, language), content = content)
+    CompositionLocalProvider(dinoSettingsValue(dark, language, dynamicColors = dynamicColors), content = content)
 }
 
 @Composable
@@ -52,6 +53,7 @@ internal fun dinoSettingsValue(
     dark: Boolean,
     language: AppLanguage,
     enabled: Boolean = true,
+    dynamicColors: ColorScheme? = null,
 ): ProvidedValue<DinoSettingsTokens?> {
     val font = if (enabled && language == AppLanguage.Farsi) {
         FontFamily(
@@ -59,22 +61,39 @@ internal fun dinoSettingsValue(
             Font(Res.font.shabnam_bold, FontWeight.Bold),
         )
     } else FontFamily.Default
-    val tokens = remember(dark, font, enabled) {
-        when {
-            !enabled -> null
-            dark -> DinoSettingsTokens(
-                background = Color(0xFF131515), surface = Color(0xFF202322),
-                text = Color(0xFFF3F5F4), secondary = Color(0xFFADB8B3),
-                divider = Color(0xFF3B4440), accent = PrimaryDark, onAccent = OnPrimaryDark,
-                danger = ErrorDark, onDanger = Color(0xFF4F0C0D), fontFamily = font,
-            )
-            else -> DinoSettingsTokens(
-                background = Color(0xFFF4F6F5), surface = Color.White,
-                text = Color(0xFF19211D), secondary = Color(0xFF52625A),
-                divider = Color(0xFFDCE4DF), accent = PrimaryLight, onAccent = OnPrimaryLight,
-                danger = ErrorLight, onDanger = Color.White, fontFamily = font,
-            )
-        }
+    val tokens = remember(dark, font, enabled, dynamicColors) {
+        if (enabled) dinoSettingsTokens(dark, font, dynamicColors) else null
     }
     return LocalDinoSettings provides tokens
+}
+
+internal fun dinoSettingsTokens(
+    dark: Boolean,
+    font: FontFamily,
+    dynamicColors: ColorScheme? = null,
+): DinoSettingsTokens = when {
+    dynamicColors != null -> DinoSettingsTokens(
+        background = dynamicColors.surface,
+        surface = dynamicColors.surfaceContainer,
+        text = dynamicColors.onSurface,
+        secondary = dynamicColors.onSurfaceVariant,
+        divider = dynamicColors.outlineVariant,
+        accent = dynamicColors.primary,
+        onAccent = dynamicColors.onPrimary,
+        danger = dynamicColors.error,
+        onDanger = dynamicColors.onError,
+        fontFamily = font,
+    )
+    dark -> DinoSettingsTokens(
+        background = Color(0xFF131515), surface = Color(0xFF202322),
+        text = Color(0xFFF3F5F4), secondary = Color(0xFFADB8B3),
+        divider = Color(0xFF3B4440), accent = PrimaryDark, onAccent = OnPrimaryDark,
+        danger = ErrorDark, onDanger = Color(0xFF4F0C0D), fontFamily = font,
+    )
+    else -> DinoSettingsTokens(
+        background = Color(0xFFF4F6F5), surface = Color.White,
+        text = Color(0xFF19211D), secondary = Color(0xFF52625A),
+        divider = Color(0xFFDCE4DF), accent = PrimaryLight, onAccent = OnPrimaryLight,
+        danger = ErrorLight, onDanger = Color.White, fontFamily = font,
+    )
 }

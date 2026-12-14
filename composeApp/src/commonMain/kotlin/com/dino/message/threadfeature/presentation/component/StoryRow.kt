@@ -1,5 +1,10 @@
 package com.dino.message.threadfeature.presentation.component
 
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoSettings
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -43,7 +48,8 @@ fun StoryRow(
     onViewYourStory: () -> Unit,
     onCreateNewStory: () -> Unit,
     onStoryClick: (StoryUserFeedItem) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOwnStoryMenu: ((Rect) -> Unit)? = null,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         LazyRow(
@@ -61,6 +67,7 @@ fun StoryRow(
                     showYourStoryMenu = hasActiveYourStory,
                     onClick = onCreateNewStory,
                     onViewYourStory = onViewYourStory,
+                    onOwnStoryMenu = onOwnStoryMenu,
                     onCreateNewStory = onCreateNewStory
                 )
             }
@@ -94,13 +101,16 @@ private fun StoryCircleItem(
     showYourStoryMenu: Boolean,
     onClick: () -> Unit,
     onViewYourStory: (() -> Unit)? = null,
-    onCreateNewStory: (() -> Unit)? = null
+    onCreateNewStory: (() -> Unit)? = null,
+    onOwnStoryMenu: ((Rect) -> Unit)? = null,
 ) {
     val avatarShape = resolveProfileImageShape(
         badge = badge,
         profileImageShape = profileImageShape
     )
     var isMenuExpanded by remember { mutableStateOf(false) }
+    var anchor by remember { mutableStateOf<Rect?>(null) }
+    val colors = LocalDinoSettings.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -109,7 +119,7 @@ private fun StoryCircleItem(
             .clip(MaterialTheme.shapes.medium)
             .clickable {
                 if (hasAddBadge && showYourStoryMenu) {
-                    isMenuExpanded = true
+                    if (onOwnStoryMenu == null) isMenuExpanded = true else anchor?.let(onOwnStoryMenu)
                 } else {
                     onClick()
                 }
@@ -117,14 +127,15 @@ private fun StoryCircleItem(
             .padding(top = 2.dp)
     ) {
         Surface(
+            modifier = Modifier.onGloballyPositioned { anchor = it.boundsInRoot() },
             shape = avatarShape,
-            color = MaterialTheme.colorScheme.surface,
+            color = colors?.surface ?: MaterialTheme.colorScheme.surface,
             border = BorderStroke(
                 width = 2.5.dp,
                 color = if (hasUnseen) {
-                    MaterialTheme.colorScheme.primary
+                    colors?.accent ?: MaterialTheme.colorScheme.primary
                 } else {
-                    MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                    colors?.divider ?: MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
                 }
             )
         ) {
@@ -146,7 +157,7 @@ private fun StoryCircleItem(
         if (hasAddBadge) {
             Surface(
                 shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.primaryContainer,
+                color = colors?.accent ?: MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.padding(top = 2.dp)
             ) {
                 Row(
@@ -157,13 +168,13 @@ private fun StoryCircleItem(
                     Icon(
                         imageVector = AppIcons.Add,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        tint = colors?.onAccent ?: MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(12.dp)
                     )
                     Text(
                         text = "New",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        color = colors?.onAccent ?: MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
             }
