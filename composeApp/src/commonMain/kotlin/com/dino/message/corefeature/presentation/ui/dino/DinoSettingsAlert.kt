@@ -95,7 +95,7 @@ internal fun DinoSettingsAlert(
                     if (backedSurface) {
                         Box(Modifier.matchParentSize().background(dinoSettings.surface, shape))
                     }
-                    DinoGlassOverlayBackdrop(shape, 34.dp, backdrop, Modifier.matchParentSize())
+                    DinoGlassOverlayBackdrop(shape, 34.dp, backdrop, Modifier.matchParentSize(), dialog = true)
                     Column(Modifier.padding(10.dp)) {
                         Column(
                             Modifier.weight(1f, fill = false).fillMaxWidth()

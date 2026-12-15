@@ -36,18 +36,39 @@ internal fun DinoGlassOverlayBackdrop(
     cornerRadius: Dp,
     haze: HazeState?,
     modifier: Modifier = Modifier,
+    dialog: Boolean = false,
     blurProgress: () -> Float = { 1f },
 ) {
-    val mode = LocalDinoBackdropMode.current
-    Box(modifier.clip(shape).then(dinoMenuSurface(shape, haze, luminous = true))) {
-        if (haze != null && (mode == DinoBackdropMode.Masked || mode == DinoBackdropMode.Progressive)) {
+    Box(modifier.clip(shape)) {
+        DinoMenuMaterial(shape, haze, Modifier.matchParentSize(), luminous = true, dialog = dialog)
+        if (haze != null && LocalDinoBackdropMode.current.allowsGlass() && !platformGlassAvailable(haze)) {
             Box(Modifier.matchParentSize().dinoMenuCenterBlur(haze, cornerRadius, blurProgress))
         }
     }
 }
 
 @Composable
-internal fun dinoMenuSurface(
+internal fun DinoMenuMaterial(
+    shape: ContinuousRoundedCornerShape,
+    haze: HazeState?,
+    modifier: Modifier,
+    luminous: Boolean = false,
+    dialog: Boolean = false,
+) {
+    val colors = dinoSettings
+    DinoGlassSurface(
+        DinoGlassSpec(
+            haze, shape,
+            if (luminous) colors.luminousMenuTint() else colors.surface.copy(alpha = .54f),
+            if (dialog) DinoGlassRole.Dialog else DinoGlassRole.Menu,
+            dinoMenuSurface(shape, haze, luminous),
+        ),
+        modifier,
+    )
+}
+
+@Composable
+private fun dinoMenuSurface(
     shape: ContinuousRoundedCornerShape,
     haze: HazeState?,
     luminous: Boolean = false,

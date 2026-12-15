@@ -59,7 +59,13 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
               ["https", "http"].contains(scheme), url.host != nil else {
             return nil
         }
-        return IosLauncher(backendUrl: backend)
+        let launcher = IosLauncher(backendUrl: backend)
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *), !UserDefaults.standard.bool(forKey: "DinoDisableNativeGlass") {
+            launcher.glassFactory = NativeGlassFactory()
+        }
+        #endif
+        return launcher
     }()
 
     func application(
@@ -165,3 +171,120 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         }
     }
 }
+
+#if compiler(>=6.2)
+@available(iOS 26.0, *)
+private final class NativeGlassFactory: NSObject, DinoGlassFactory {
+    func makeController(backdrop: UIViewController, grouped: Bool) -> UIViewController {
+        GlassMaterialController(backdrop: backdrop, grouped: grouped)
+    }
+
+    func update(controller: UIViewController, surfaces: [DinoGlassFrame]) {
+        (controller as? GlassMaterialController)?.apply(surfaces)
+    }
+}
+
+// Fade only the material. The live replay below it stays visible at the clear edge.
+@available(iOS 26.0, *)
+private final class GlassEdgeMask: UIView {
+    override class var layerClass: AnyClass { CAGradientLayer.self }
+
+    init(bounds: CGRect, bottom: Bool) {
+        super.init(frame: bounds)
+        let gradient = layer as! CAGradientLayer
+        gradient.colors = [UIColor.black.cgColor, UIColor.black.withAlphaComponent(0.66).cgColor,
+                           UIColor.clear.cgColor]
+        gradient.locations = [0, 0.52, 1]
+        gradient.startPoint = CGPoint(x: 0.5, y: bottom ? 1 : 0)
+        gradient.endPoint = CGPoint(x: 0.5, y: bottom ? 0 : 1)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+// Compose owns the live source and all foreground drawing, semantics and hit testing.
+// This child controller owns only the intervening UIKit material and its source replay.
+@available(iOS 26.0, *)
+private final class GlassMaterialController: UIViewController {
+    private let backdrop: UIViewController
+    private let group: UIVisualEffectView?
+    private var panes: [UIVisualEffectView] = []
+    private var frames: [DinoGlassFrame] = []
+
+    init(backdrop: UIViewController, grouped: Bool) {
+        self.backdrop = backdrop
+        if grouped {
+            let effect = UIGlassContainerEffect()
+            effect.spacing = 6
+            group = UIVisualEffectView(effect: effect)
+        } else {
+            group = nil
+        }
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        addChild(backdrop)
+        view.addSubview(backdrop.view)
+        backdrop.didMove(toParent: self)
+        if let group { view.addSubview(group) }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        backdrop.view.frame = view.bounds
+        group?.frame = view.bounds
+        layoutPanes()
+    }
+
+    func apply(_ surfaces: [DinoGlassFrame]) {
+        loadViewIfNeeded()
+        let parent = group?.contentView ?? view!
+        while panes.count > surfaces.count { panes.removeLast().removeFromSuperview() }
+        for (index, frame) in surfaces.enumerated() {
+            if index == panes.count {
+                let pane = UIVisualEffectView(effect: nil)
+                pane.isUserInteractionEnabled = false
+                // Keep the lifted lens above the merged backplate, below Compose glyphs.
+                (frame.dockLens ? view! : parent).addSubview(pane)
+                panes.append(pane)
+            }
+            if index < frames.count {
+                let old = frames[index]
+                if old.topEdge != frame.topEdge || old.bottomEdge != frame.bottomEdge {
+                    panes[index].mask = nil
+                }
+                if old.clearGlass == frame.clearGlass && old.red == frame.red && old.green == frame.green
+                    && old.blue == frame.blue && old.alpha == frame.alpha { continue }
+            }
+            let glass = UIGlassEffect(style: frame.clearGlass ? .clear : .regular)
+            glass.isInteractive = false
+            glass.tintColor = UIColor(red: frame.red, green: frame.green, blue: frame.blue, alpha: frame.alpha)
+            panes[index].effect = glass
+        }
+        frames = surfaces
+        layoutPanes()
+    }
+
+    private func layoutPanes() {
+        for (pane, frame) in zip(panes, frames) {
+            pane.frame = group == nil ? view.bounds :
+                CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
+            if (frame.topEdge || frame.bottomEdge) && pane.mask?.bounds.size != pane.bounds.size {
+                pane.mask = GlassEdgeMask(bounds: pane.bounds, bottom: frame.bottomEdge)
+            }
+            pane.cornerConfiguration = .corners(
+                topLeftRadius: .fixed(frame.topLeft), topRightRadius: .fixed(frame.topRight),
+                bottomLeftRadius: .fixed(frame.bottomLeft), bottomRightRadius: .fixed(frame.bottomRight)
+            )
+        }
+    }
+}
+#endif

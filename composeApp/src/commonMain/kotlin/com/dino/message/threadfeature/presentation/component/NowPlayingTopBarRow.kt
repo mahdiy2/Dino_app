@@ -111,9 +111,7 @@ private fun NowPlayingAction(
         DinoGlassIconButton(
             label = label,
             onClick = onClick,
-            glass = Modifier.dinoControlGlass(
-                null, LocalDinoBackdropMode.current, dinoSettings, LocalDinoGlassRim.current,
-            ),
+            material = solidControlGlass(dinoSettings.surface),
             liquidPress = true,
         ) { DinoIcon(icon, tint = tint) }
     } else {

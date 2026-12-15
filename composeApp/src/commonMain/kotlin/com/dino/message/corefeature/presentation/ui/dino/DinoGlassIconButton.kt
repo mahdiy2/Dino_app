@@ -51,7 +51,7 @@ internal val DinoToolbarControlSize = 48.dp
 internal fun DinoGlassIconButton(
     label: String,
     onClick: () -> Unit,
-    glass: Modifier,
+    glass: Modifier = Modifier,
     modifier: Modifier = Modifier,
     liquidPress: Boolean = false,
     longClickLabel: String? = null,
@@ -60,6 +60,8 @@ internal fun DinoGlassIconButton(
     enabled: Boolean = true,
     compactPress: Boolean = false,
     groupInteractions: MutableInteractionSource? = null,
+    material: DinoGlassSpec? = null,
+    showPressOverlay: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val colors = dinoSettings
@@ -113,8 +115,8 @@ internal fun DinoGlassIconButton(
         label = "toolbar glass travel",
     )
     val tintTarget = when {
-        compact && (focused || pressed || highlight) -> colors.accent.copy(alpha = 0.18f)
-        focused || (pressed && !animatePress) -> colors.divider
+        compact && (focused || (showPressOverlay && (pressed || highlight))) -> colors.accent.copy(alpha = 0.18f)
+        focused || (showPressOverlay && pressed && !animatePress) -> colors.divider
         else -> Color.Transparent
     }
     val tint = animateColorAsState(tintTarget, tween(110), label = "toolbar control tint")
@@ -183,12 +185,18 @@ internal fun DinoGlassIconButton(
                     scaleX = scale + stretch * abs(cos(angle) * offset.x / dimension)
                     scaleY = scale + stretch * abs(sin(angle) * offset.y / dimension)
                 } else Modifier)
-                .then(glass)
-                .drawWithContent {
+                .then(glass),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (material != null) {
+                DinoGlassSurface(material.copy(pressed = enabled && pressed), Modifier.matchParentSize())
+            }
+            Box(
+                Modifier.matchParentSize().drawWithContent {
                     val shade = if (reduceMotion) tintTarget else tint.value
                     if (shade != Color.Transparent) drawCircle(shade)
                     val point = touch
-                    if (animatePress && pressed && point != null) {
+                    if (showPressOverlay && animatePress && pressed && point != null) {
                         drawCircle(
                             Brush.radialGradient(
                                 listOf(Color.White.copy(alpha = if (compact) 0.62f else 0.30f), Color.Transparent),
@@ -199,7 +207,8 @@ internal fun DinoGlassIconButton(
                     }
                     drawContent()
                 },
-            contentAlignment = Alignment.Center,
-        ) { content() }
+                contentAlignment = Alignment.Center,
+            ) { content() }
+        }
     }
 }

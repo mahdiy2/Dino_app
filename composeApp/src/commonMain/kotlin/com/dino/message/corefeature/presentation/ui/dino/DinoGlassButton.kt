@@ -42,12 +42,13 @@ internal fun rememberDinoGlassButtonBackdrop(): HazeState? = when (LocalDinoBack
 internal fun DinoGlassButton(
     label: String,
     onClick: () -> Unit,
-    backdrop: HazeState?,
+    backdrop: HazeState? = null,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     prominent: Boolean = false,
     destructive: Boolean = false,
     busy: Boolean = false,
+    solidBackdrop: Color? = null,
 ) {
     val colors = dinoSettings
     val reduceMotion = dinoReduceMotion()
@@ -68,6 +69,7 @@ internal fun DinoGlassButton(
         destructive -> colors.danger
         else -> colors.accent
     }
+    val glassTint = fill.copy(alpha = if (emphasized) .90f else .48f)
     val material = if (backdrop == null) {
         val background = if (interactive && pressed) {
             if (destructive) colors.divider else fill.copy(alpha = 0.82f)
@@ -87,7 +89,7 @@ internal fun DinoGlassButton(
             GlassStyle.regular.then {
                 shape(CircleShape)
                 backgroundColor(colors.background)
-                tint(fill.copy(alpha = if (emphasized) 0.90f else 0.48f))
+                tint(glassTint)
                 fallbackColor(fill)
                 if (interactive) pressed {
                     val response = spring<Float>(dampingRatio = 0.68f, stiffness = 300f)
@@ -105,18 +107,25 @@ internal fun DinoGlassButton(
             else GlassReducedMotionPolicy.System,
         )
     }
-    UnstyledButton(
-        onClick = onClick,
-        enabled = interactive,
-        modifier = modifier.heightIn(min = 50.dp).then(material)
-            .then(if (focused) Modifier.border(2.dp, ink, CircleShape) else Modifier),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        interactionSource = interaction,
-        indication = null,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (busy) DinoProgress(Modifier.size(16.dp), ink)
-            BasicText(label, style = dinoTextStyle(DinoTextStyle.Label).copy(color = ink, textAlign = TextAlign.Center))
+    DinoPressableGlass(
+        DinoGlassSpec(backdrop, CircleShape, glassTint,
+            DinoGlassRole.Button, material, interactive && pressed, solidBackdrop = solidBackdrop),
+        modifier.heightIn(min = 50.dp),
+        reduceMotion,
+    ) { buttonModifier ->
+        UnstyledButton(
+            onClick = onClick,
+            enabled = interactive,
+            modifier = buttonModifier
+                .then(if (focused) Modifier.border(2.dp, ink, CircleShape) else Modifier),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            interactionSource = interaction,
+            indication = null,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (busy) DinoProgress(Modifier.size(16.dp), ink)
+                BasicText(label, style = dinoTextStyle(DinoTextStyle.Label).copy(color = ink, textAlign = TextAlign.Center))
+            }
         }
     }
 }

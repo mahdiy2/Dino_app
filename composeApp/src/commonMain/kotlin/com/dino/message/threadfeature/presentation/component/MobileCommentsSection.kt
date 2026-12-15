@@ -102,6 +102,7 @@ internal fun MobileCommentsSection(
             draft = target?.let { viewModel.replyDraft(it.id) } ?: viewModel.commentDraft.value,
             sending = sending,
             haze = haze,
+            inSheet = inSheet,
             onEdit = { text ->
                 if (target == null) viewModel.commentDraft.value = text
                 else viewModel.onReplyDraftChanged(target.id, text)
@@ -137,7 +138,6 @@ internal fun MobileCommentsSection(
                     ))
                 }
             },
-            haze = haze,
             onAuthor = { viewModel.openUserProfile(comment.author.username) },
             onVote = { viewModel.voteComment(comment.id, it) },
             onReply = { reply = comment },
@@ -203,7 +203,7 @@ internal fun MobileCommentsSection(
                 item("comment_status") { status() }
             }
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { footerPx = it.height }) {
-                Box(Modifier.matchParentSize().dinoToolbarBackdrop(haze, LocalDinoBackdropMode.current, dinoSettings, bottomEdge = true))
+                DinoToolbarBackdrop(haze, Modifier.matchParentSize(), bottomEdge = true)
                 Column(
                     Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(vertical = 8.dp),
                 ) { composer(reply) }
@@ -247,7 +247,6 @@ private fun CommentCard(
     selectedVote: Long,
     expanded: Boolean,
     menuActions: List<PostCardMenuAction>,
-    haze: HazeState?,
     onAuthor: () -> Unit,
     onVote: (Long) -> Unit,
     onReply: () -> Unit,
@@ -331,7 +330,7 @@ private fun CommentCard(
                             ) {
                                 Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                                     if (pressed) {
-                                        Box(Modifier.matchParentSize().dinoToolbarControlGlass(haze))
+                                        DinoGlassSurface(solidControlGlass(colors.surface).copy(pressed = true), Modifier.matchParentSize())
                                     }
                                     Icon(
                                         painterResource(if (vote == 1L) Res.drawable.ic_like_filled else Res.drawable.ic_dislike_filled),
@@ -371,6 +370,7 @@ private fun CommentDock(
     draft: String,
     sending: Boolean,
     haze: HazeState?,
+    inSheet: Boolean,
     onEdit: (String) -> Unit,
     onCancel: () -> Unit,
     onSend: () -> Unit,
@@ -422,30 +422,36 @@ private fun CommentDock(
             ) { (target ?: lastTarget)?.let { banner(it) } }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            BasicTextField(
-                value = draft,
-                onValueChange = onEdit,
-                enabled = !sending,
-                maxLines = 4,
-                textStyle = dinoTextStyle().copy(color = colors.text),
-                cursorBrush = SolidColor(colors.accent),
-                modifier = Modifier.weight(1f).focusRequester(focus)
-                    .onFocusChanged { focused = it.isFocused }
-                    .bringIntoViewRequester(bringIntoView).heightIn(min = 48.dp)
-                    .clip(ContinuousRoundedCornerShape(24.dp)).background(colors.surface)
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                    .semantics { contentDescription = placeholder },
-                decorationBox = { inner ->
-                    Box {
-                        if (draft.isEmpty()) DinoText(placeholder, color = colors.secondary)
-                        inner()
-                    }
-                },
-            )
+            Box(Modifier.weight(1f)) {
+                DinoComposerMaterial(
+                    Modifier.matchParentSize(), backdrop = haze.takeIf { inSheet },
+                    solidBackdrop = colors.background.takeUnless { inSheet },
+                )
+                BasicTextField(
+                    value = draft,
+                    onValueChange = onEdit,
+                    enabled = !sending,
+                    maxLines = 4,
+                    textStyle = dinoTextStyle().copy(color = colors.text),
+                    cursorBrush = SolidColor(colors.accent),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                        .onFocusChanged { focused = it.isFocused }
+                        .bringIntoViewRequester(bringIntoView).heightIn(min = 48.dp)
+                        .clip(ContinuousRoundedCornerShape(24.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .semantics { contentDescription = placeholder },
+                    decorationBox = { inner ->
+                        Box {
+                            if (draft.isEmpty()) DinoText(placeholder, color = colors.secondary)
+                            inner()
+                        }
+                    },
+                )
+            }
             DinoGlassIconButton(
                 label = stringResource(if (target == null) Res.string.send else Res.string.send_reply),
                 onClick = onSend,
-                glass = Modifier.dinoToolbarControlGlass(haze),
+                material = if (inSheet) dinoToolbarControlGlass(haze) else solidControlGlass(colors.background),
                 enabled = draft.isNotBlank() && !sending,
             ) {
                 if (sending) DinoProgress() else Icon(

@@ -39,12 +39,12 @@ val AUTH_PASSWORD_REQUIRE_SYMBOL: Boolean =
 android {
     namespace = "com.dino.message"
     compileSdk {
-        version = release(37) { minorApiLevel = 0 }
+        version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {
         applicationId = "com.sec.message"
-        minSdk = 28
+        minSdk = 31
         targetSdk = 36
         versionCode = 50
         versionName = "0.9.8beta"

@@ -19,7 +19,6 @@ import com.dino.message.composeapp.generated.resources.Res
 import com.dino.message.composeapp.generated.resources.post_actions
 import com.dino.message.corefeature.presentation.icons.AppIcons
 import com.dino.message.corefeature.presentation.ui.dino.*
-import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -115,7 +114,7 @@ internal fun PostCardMenuHost(content: @Composable () -> Unit) {
         }
     }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().then(if (capture) Modifier.hazeSource(haze) else Modifier)) {
+        Box(Modifier.fillMaxSize().dinoGlassSource(haze.takeIf { capture })) {
             CompositionLocalProvider(LocalPostCardMenu provides menu, content = content)
         }
         if (entry != null && menu.ready) {
@@ -168,8 +167,10 @@ internal fun CardMoreButton(
         DinoGlassIconButton(
             label = stringResource(title),
             onClick = { if (!anchor.isEmpty) menu.open(owner, anchor, currentActions, title, menuTag) },
-            glass = Modifier.background(dinoSettings.background, CircleShape)
-                .border(1.dp, dinoSettings.divider, CircleShape),
+            material = solidControlGlass(dinoSettings.surface).copy(
+                fallback = Modifier.background(dinoSettings.background, CircleShape)
+                    .border(1.dp, dinoSettings.divider, CircleShape),
+            ),
             modifier = Modifier.testTag(buttonTag)
                 .graphicsLayer { alpha = if (menu.ready && menu.entry?.owner === owner) 0f else 1f }
                 .onGloballyPositioned {

@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Icon
 import com.dino.message.corefeature.presentation.ui.dino.dinoSettings
+import com.dino.message.corefeature.presentation.ui.dino.dinoGlassSource
+import com.dino.message.corefeature.presentation.ui.dino.rememberDinoGlassButtonBackdrop
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -38,6 +40,8 @@ fun ChatMediaViewerDialog(
 ) {
     val controlTint = if (LocalDinoChatStyle.current) dinoSettings.text else Color.White
     val content: @Composable () -> Unit = {
+        // Video may be hosted on a separate native surface. Only sample Compose images.
+        val imageBackdrop = if (!isVideo && LocalDinoChatStyle.current) rememberDinoGlassButtonBackdrop() else null
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -49,7 +53,7 @@ fun ChatMediaViewerDialog(
                 SharedPlatformImage(
                     source = url,
                     contentDescription = "Image",
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().dinoGlassSource(imageBackdrop).background(Color.Black),
                     contentScale = ContentScale.Fit,
                 )
             }
@@ -64,6 +68,7 @@ fun ChatMediaViewerDialog(
                 if (onSave != null) {
                     ChatControl(
                         label = saveDescription,
+                        backdrop = imageBackdrop,
                         onClick = onSave,
                         colors = IconButtonDefaults.iconButtonColors(
                             containerColor = Color.Black.copy(alpha = 0.5f)
@@ -79,6 +84,7 @@ fun ChatMediaViewerDialog(
                 }
                 ChatControl(
                     label = "Close",
+                    backdrop = imageBackdrop,
                     onClick = onDismiss,
                     colors = IconButtonDefaults.iconButtonColors(
                         containerColor = Color.Black.copy(alpha = 0.5f)

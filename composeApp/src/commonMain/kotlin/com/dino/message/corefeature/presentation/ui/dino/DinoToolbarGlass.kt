@@ -3,6 +3,7 @@ package com.dino.message.corefeature.presentation.ui.dino
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -32,14 +33,15 @@ import dev.chrisbanes.haze.glass.GlassStyle
 import dev.chrisbanes.haze.glass.hazeGlass
 
 @Composable
-internal fun Modifier.dinoToolbarControlGlass(
+internal fun dinoToolbarControlGlass(
     haze: HazeState?,
     liquid: Boolean = true,
-): Modifier {
+): DinoGlassSpec {
     val colors = dinoSettings
     val mode = LocalDinoBackdropMode.current
     if (!liquid || haze == null) {
-        return dinoControlGlass(haze, mode, colors, LocalDinoGlassRim.current)
+        return DinoGlassSpec(haze, CircleShape, colors.surface.copy(alpha = .30f), DinoGlassRole.Control,
+            Modifier.dinoControlGlass(haze, mode, colors, LocalDinoGlassRim.current))
     }
 
     val input = remember(haze) {
@@ -53,11 +55,35 @@ internal fun Modifier.dinoToolbarControlGlass(
             fallbackColor(colors.surface.copy(alpha = 0.94f))
         }
     }
-    return hazeGlass(input = input, style = style)
+    return DinoGlassSpec(haze, CircleShape, colors.surface.copy(alpha = .30f), DinoGlassRole.Control,
+        Modifier.hazeGlass(input = input, style = style))
 }
 
 @Composable
-internal fun Modifier.dinoToolbarBackdrop(
+internal fun solidControlGlass(color: Color) =
+    dinoToolbarControlGlass(null).copy(solidBackdrop = color)
+
+@Composable
+internal fun DinoToolbarBackdrop(
+    haze: HazeState?,
+    modifier: Modifier,
+    bottomEdge: Boolean = false,
+) {
+    val colors = dinoSettings
+    val fallback = Modifier.dinoToolbarBackdrop(haze, LocalDinoBackdropMode.current, colors, bottomEdge)
+    DinoGlassSurface(
+        DinoGlassSpec(
+            haze, RoundedCornerShape(0.dp),
+            colors.background.copy(alpha = .72f),
+            if (bottomEdge) DinoGlassRole.BottomEdge else DinoGlassRole.TopEdge,
+            fallback,
+        ),
+        modifier,
+    )
+}
+
+@Composable
+private fun Modifier.dinoToolbarBackdrop(
     haze: HazeState?,
     mode: DinoBackdropMode,
     colors: DinoSettingsTokens,
@@ -111,7 +137,7 @@ private fun Modifier.dinoBackdropFade(bottomEdge: Boolean): Modifier =
     }
 
 @Composable
-internal fun Modifier.dinoControlGlass(
+private fun Modifier.dinoControlGlass(
     haze: HazeState?,
     mode: DinoBackdropMode,
     colors: DinoSettingsTokens,

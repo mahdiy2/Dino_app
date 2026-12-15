@@ -53,6 +53,9 @@ import com.dino.message.corefeature.domain.upload.UploadMediaCategory
 import com.dino.message.corefeature.presentation.ui.dino.DinoBackdropMode
 import com.dino.message.corefeature.presentation.ui.dino.DinoGlassRim
 import com.dino.message.corefeature.presentation.ui.dino.LocalDinoBackdropMode
+import com.dino.message.corefeature.presentation.ui.dino.LocalDinoGlassContext
+import com.dino.message.corefeature.presentation.ui.dino.IosGlassContext
+import com.dino.message.corefeature.presentation.ui.dino.DinoGlassFactory
 import com.dino.message.corefeature.presentation.ui.dino.LocalDinoReduceMotion
 import com.dino.message.corefeature.presentation.ui.dino.LocalDinoGlassRim
 import com.dino.message.corefeature.presentation.ui.theme.appTypography
@@ -114,6 +117,7 @@ import kotlin.native.ref.WeakReference
 
 @OptIn(ExperimentalForeignApi::class, ExperimentalNativeApi::class)
 class IosLauncher(backendUrl: String) {
+    var glassFactory: DinoGlassFactory? = null
     private val baseUrl = backendUrl.trimEnd('/') + "/"
     private val runtime = IosRuntime(baseUrl)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -185,6 +189,7 @@ class IosLauncher(backendUrl: String) {
             }
             CompositionLocalProvider(
                 LocalDinoBackdropMode provides rememberIosDinoBackdropMode(),
+                LocalDinoGlassContext provides remember(glassFactory) { glassFactory?.let(::IosGlassContext) },
                 LocalDinoReduceMotion provides rememberIosAccessibilitySetting(
                     UIAccessibilityReduceMotionStatusDidChangeNotification,
                     ::UIAccessibilityIsReduceMotionEnabled,

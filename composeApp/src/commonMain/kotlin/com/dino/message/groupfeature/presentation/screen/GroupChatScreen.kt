@@ -1,5 +1,6 @@
 package com.dino.message.groupfeature.presentation.screen
 
+import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
 
 import androidx.compose.ui.geometry.Rect
@@ -147,6 +148,8 @@ fun GroupChatScreen(
     var mediaViewerUrl by remember { mutableStateOf<String?>(null) }
     var mediaViewerIsVideo by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
+    // The full-size conversation is recorded independently of popup and dialog windows.
+    val toolbarHaze = rememberDinoGlassButtonBackdrop()
     var selectedMessage by remember { mutableStateOf<GroupMessageEntity?>(null) }
     var selectedMessageAnchor by remember { mutableStateOf<Pair<IntOffset, IntSize>?>(null) }
     var deleteCandidate by remember { mutableStateOf<GroupMessageEntity?>(null) }
@@ -384,6 +387,7 @@ fun GroupChatScreen(
                         .distinct()
                         .take(2)
                     GroupMessageQuickReactionsRow(
+                        backdrop = toolbarHaze,
                         reactions = (topReactions + quickReactions).distinct(),
                         alignEnd = isMine,
                         onReactionClick = { emoji ->
@@ -427,8 +431,9 @@ fun GroupChatScreen(
                     val menuShape = ContinuousRoundedCornerShape(26.dp)
                     Box(
                         modifier = Modifier.widthIn(max = 238.dp)
-                            .clip(menuShape).then(dinoMenuSurface(menuShape, null)),
+                            .clip(menuShape),
                     ) {
+                        DinoMenuMaterial(menuShape, toolbarHaze, Modifier.matchParentSize())
                         Column(
                             modifier = Modifier.padding(vertical = 4.dp),
                             horizontalAlignment = if (isMine) {
@@ -490,6 +495,7 @@ fun GroupChatScreen(
     }
 
     DinoSettingsAlert(
+        backdrop = toolbarHaze,
         title = "Security Alert",
         onDismiss = { showMessageSecurityDialog = false },
         visible = showMessageSecurityDialog,
@@ -516,7 +522,6 @@ fun GroupChatScreen(
         label = "group_scaffold_dim"
     )
 
-    val toolbarHaze = rememberDinoGlassButtonBackdrop()
     var toolbarMenuAnchor by remember { mutableStateOf<Rect?>(null) }
     val chatActionsLabel = stringResource(Res.string.chat_actions)
 
@@ -899,6 +904,7 @@ private fun GroupMessagePopupPreview(
 
 @Composable
 private fun GroupMessageQuickReactionsRow(
+    backdrop: HazeState?,
     reactions: List<String>,
     alignEnd: Boolean,
     onReactionClick: (String) -> Unit,
@@ -908,32 +914,34 @@ private fun GroupMessageQuickReactionsRow(
         contentAlignment = if (alignEnd) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft
     ) {
         val menuShape = ContinuousRoundedCornerShape(26.dp)
-        Surface(
-            modifier = Modifier.wrapContentWidth()
-                .clip(menuShape).then(dinoMenuSurface(menuShape, null)),
-            shape = menuShape,
-            tonalElevation = 8.dp,
-            shadowElevation = 8.dp,
-            color = Color.Transparent
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+        Box(Modifier.wrapContentWidth().clip(menuShape)) {
+            DinoMenuMaterial(menuShape, backdrop, Modifier.matchParentSize())
+            Surface(
+                modifier = Modifier.wrapContentWidth(),
+                shape = menuShape,
+                tonalElevation = 8.dp,
+                shadowElevation = 8.dp,
+                color = Color.Transparent
             ) {
-                reactions.take(min(reactions.size, 6)).forEach { emoji ->
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = dinoSettings.background,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable { onReactionClick(emoji) }
-                    ) {
-                        Text(
-                            text = emoji,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.titleMedium
-                        )
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    reactions.take(min(reactions.size, 6)).forEach { emoji ->
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = dinoSettings.background,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { onReactionClick(emoji) }
+                        ) {
+                            Text(
+                                text = emoji,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
                     }
                 }
             }

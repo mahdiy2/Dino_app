@@ -29,6 +29,7 @@ import com.dino.message.composeapp.generated.resources.retry
 import com.dino.message.corefeature.presentation.navigation.LocalSettingsBackHistory
 import com.dino.message.corefeature.presentation.ui.dino.DinoCollapsingLargeTitle
 import com.dino.message.corefeature.presentation.ui.dino.DinoGlassButton
+import com.dino.message.corefeature.presentation.ui.dino.dinoSettings
 import com.dino.message.corefeature.presentation.ui.dino.DinoGroup
 import com.dino.message.corefeature.presentation.ui.dino.DinoProgress
 import com.dino.message.corefeature.presentation.ui.dino.DinoPullToRefresh
@@ -100,7 +101,7 @@ internal fun MobileActivityNotifications(
                         DinoGroup {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 DinoStatus(error, error = true)
-                                DinoGlassButton(stringResource(Res.string.retry), onRefresh, backdrop = null)
+                                DinoGlassButton(stringResource(Res.string.retry), onRefresh, solidBackdrop = dinoSettings.surface)
                             }
                         }
                     }

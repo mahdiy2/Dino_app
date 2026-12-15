@@ -17,9 +17,9 @@ kotlin {
     android {
         namespace = "com.dino.message.composeapp"
         compileSdk {
-            version = release(37) { minorApiLevel = 0 }
+            version = release(37) { minorApiLevel = 1 }
         }
-        minSdk = 28
+        minSdk = 31
         androidResources.enable = true
         compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
         withHostTest {}
@@ -82,6 +82,15 @@ kotlin {
             dependsOn(nonWebMain)
             dependencies {
                 implementation(libs.androidx.activity.compose)
+                // Supply the icon runtime used by Glasmio without importing its Compose BOM.
+                implementation(libs.androidx.material.icons.extended)
+                implementation(libs.glasmio.glass.get().toString()) {
+                    // Dino uses MaterialExpressiveTheme. Glasmio's stable Material 3 and BOM
+                    // otherwise replace the expressive API on the app runtime classpath.
+                    exclude(group = "androidx.compose.material3")
+                    exclude(group = "androidx.compose", module = "compose-bom")
+                    exclude(group = "androidx.compose.material", module = "material-icons-extended")
+                }
                 implementation(libs.cryptography.provider.jdk)
             }
         }

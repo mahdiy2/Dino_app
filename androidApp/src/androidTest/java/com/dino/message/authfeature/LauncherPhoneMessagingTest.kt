@@ -19,6 +19,33 @@ class LauncherPhoneMessagingTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     @Test
+    fun glassFeedControlsKeepTheirComposeActions() {
+        assumeTrue("Requires a signed-in English feed fixture",
+            InstrumentationRegistry.getArguments().getString("glassFeed") == "true")
+        val context = instrumentation.targetContext
+        val intent = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        // Compose exposes the label on a child and the tab or button state on its parent.
+        fun AccessibilityNodeInfo.label() = (contentDescription ?: text)?.toString()?.takeIf(String::isNotBlank)
+        fun AccessibilityNodeInfo.controlLabel() = label() ?: (0 until childCount).firstNotNullOfOrNull {
+            getChild(it)?.label()
+        }
+        fun control(label: String) = waitFor(label) { it.isClickable && it.controlLabel() == label }
+        val original = checkNotNull(waitFor("selected feed mode") {
+            it.isSelected && it.controlLabel() in listOf("Following", "Mixed", "Music")
+        }.controlLabel())
+        val target = if (original == "Mixed") "Music" else "Mixed"
+        click(control(target))
+        waitFor("new selection") { it.isSelected && it.controlLabel() == target }
+        click(control(original))
+        waitFor("restored selection") { it.isSelected && it.controlLabel() == original }
+        click(control("Create"))
+        waitFor("create options") { it.text?.toString() == "Post Music" }
+        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        control("Messages")
+    }
+
+    @Test
     fun declinesSwitchAndActivatesFromEncryptedChat() {
         val arguments = InstrumentationRegistry.getArguments()
         val account = arguments.getString("phoneSwitchAccount")

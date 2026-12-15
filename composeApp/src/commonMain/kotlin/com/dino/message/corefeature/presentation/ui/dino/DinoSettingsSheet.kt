@@ -30,7 +30,6 @@ import com.composeunstyled.Sheet
 import com.composeunstyled.SheetDetent
 import com.composeunstyled.UnstyledModalBottomSheet
 import com.composeunstyled.rememberModalBottomSheetState
-import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -97,44 +96,43 @@ internal fun DinoSettingsSheet(
                 val haze = if (mode == DinoBackdropMode.Masked || mode == DinoBackdropMode.Progressive) rememberHazeState() else null
                 var headerHeight by remember { mutableIntStateOf(0) }
                 Box(Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxSize().then(if (haze == null) Modifier else Modifier.hazeSource(haze))) {
+                    Box(Modifier.fillMaxSize().dinoGlassSource(haze)) {
                         content(PaddingValues(
                             start = 16.dp, end = 16.dp,
                             top = with(density) { headerHeight.toDp() } + 8.dp,
                             bottom = with(density) { safe.getBottom(this).toDp() } + 16.dp,
                         ))
                     }
-                    val headerBackground = if (haze == null) Modifier.background(colors.background)
-                        else Modifier.dinoToolbarBackdrop(haze, mode, colors)
-                    Column(
-                        Modifier.fillMaxWidth().onSizeChanged { headerHeight = it.height }.then(headerBackground),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(Modifier.fillMaxWidth().height(20.dp), contentAlignment = Alignment.Center) {
-                            DragIndication(Modifier.width(56.dp).height(4.dp).clip(CircleShape)
-                                .background(colors.secondary.copy(alpha = 0.44f)))
-                        }
-                        Box(
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
-                                .heightIn(min = DinoToolbarControlSize),
-                        ) {
-                            BasicText(
-                                text = title,
-                                modifier = Modifier.align(Alignment.Center)
-                                    .padding(horizontal = DinoToolbarControlSize + 8.dp)
-                                    .semantics { heading() },
-                                style = dinoTextStyle(DinoTextStyle.Title).copy(
-                                    color = colors.text, textAlign = TextAlign.Center,
-                                ),
-                            )
-                            DinoGlassIconButton(
-                                label = closeLabel,
-                                onClick = ::close,
-                                glass = Modifier.dinoControlGlass(haze, mode, colors, LocalDinoGlassRim.current),
-                                modifier = Modifier.align(Alignment.CenterEnd),
-                                enabled = !closeRequested,
+                    Box(Modifier.fillMaxWidth().onSizeChanged { headerHeight = it.height }) {
+                        if (haze == null) Box(Modifier.matchParentSize().background(colors.background))
+                        else DinoToolbarBackdrop(haze, Modifier.matchParentSize())
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.fillMaxWidth().height(20.dp), contentAlignment = Alignment.Center) {
+                                DragIndication(Modifier.width(56.dp).height(4.dp).clip(CircleShape)
+                                    .background(colors.secondary.copy(alpha = 0.44f)))
+                            }
+                            Box(
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                                    .heightIn(min = DinoToolbarControlSize),
                             ) {
-                                DinoIcon(AppIcons.Close, tint = colors.text)
+                                BasicText(
+                                    text = title,
+                                    modifier = Modifier.align(Alignment.Center)
+                                        .padding(horizontal = DinoToolbarControlSize + 8.dp)
+                                        .semantics { heading() },
+                                    style = dinoTextStyle(DinoTextStyle.Title).copy(
+                                        color = colors.text, textAlign = TextAlign.Center,
+                                    ),
+                                )
+                                DinoGlassIconButton(
+                                    label = closeLabel,
+                                    onClick = ::close,
+                                    material = dinoToolbarControlGlass(haze, liquid = false),
+                                    modifier = Modifier.align(Alignment.CenterEnd),
+                                    enabled = !closeRequested,
+                                ) {
+                                    DinoIcon(AppIcons.Close, tint = colors.text)
+                                }
                             }
                         }
                     }

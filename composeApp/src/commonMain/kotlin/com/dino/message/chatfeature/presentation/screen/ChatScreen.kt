@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.imePadding
+import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
 
 import androidx.compose.ui.geometry.Rect
@@ -217,6 +218,8 @@ fun ChatScreen(
     var mediaViewerUrl by remember { mutableStateOf<String?>(null) }
     var mediaViewerIsVideo by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
+    // The full-size conversation is recorded independently of popup and dialog windows.
+    val toolbarHaze = rememberDinoGlassButtonBackdrop()
     var selectedMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var selectedMessageAnchor by remember { mutableStateOf<Pair<IntOffset, IntSize>?>(null) }
     var deleteCandidate by remember { mutableStateOf<MessageEntity?>(null) }
@@ -293,6 +296,7 @@ fun ChatScreen(
     }
 
     DinoSettingsAlert(
+        backdrop = toolbarHaze,
         title = stringResource(Res.string.follow_required_title),
         onDismiss = viewModel::dismissFollowRequired,
         visible = showFollowRequired,
@@ -304,6 +308,7 @@ fun ChatScreen(
     ) { DinoText(stringResource(Res.string.follow_required_message)) }
 
     DinoSettingsAlert(
+        backdrop = toolbarHaze,
         title = stringResource(Res.string.chat_unavailable_title),
         onDismiss = viewModel::acknowledgeBlockedDialogAndExit,
         visible = showBlockedDialog,
@@ -523,6 +528,7 @@ fun ChatScreen(
                         .distinct()
                         .take(2)
                     MessageQuickReactionsRow(
+                        backdrop = toolbarHaze,
                         reactions = (topReactions + quickReactions).distinct(),
                         alignEnd = isMine,
                         onReactionClick = { emoji ->
@@ -566,8 +572,9 @@ fun ChatScreen(
                     val menuShape = ContinuousRoundedCornerShape(26.dp)
                     Box(
                         modifier = Modifier.widthIn(max = 238.dp)
-                            .clip(menuShape).then(dinoMenuSurface(menuShape, null)),
+                            .clip(menuShape),
                     ) {
+                        DinoMenuMaterial(menuShape, toolbarHaze, Modifier.matchParentSize())
                         Column(
                             modifier = Modifier.padding(vertical = 4.dp),
                             horizontalAlignment = if (isMine) {
@@ -654,7 +661,6 @@ fun ChatScreen(
         label = "scaffold_dim"
     )
 
-    val toolbarHaze = rememberDinoGlassButtonBackdrop()
     var toolbarMenuAnchor by remember { mutableStateOf<Rect?>(null) }
     val chatActionsLabel = stringResource(Res.string.chat_actions)
 
@@ -806,7 +812,7 @@ fun ChatScreen(
                             DinoGlassButton(
                                 label = stringResource(Res.string.retry),
                                 onClick = viewModel::retryLoadPublicKey,
-                                backdrop = toolbarHaze,
+                                solidBackdrop = dinoSettings.background,
                             )
                         }
                     }
@@ -925,7 +931,7 @@ fun ChatScreen(
                             Row {
                                 DinoGlassIconButton(
                                     label = stringResource(Res.string.copy_all),
-                                    glass = Modifier.dinoControlGlass(toolbarHaze, LocalDinoBackdropMode.current, dinoSettings, LocalDinoGlassRim.current),
+                                    material = dinoToolbarControlGlass(toolbarHaze, liquid = false),
                                     onClick = {
                                     val allLogs = socketDebugEvents.joinToString("\n")
                                     platformUiEffect.copyPlainText(
@@ -941,7 +947,7 @@ fun ChatScreen(
                                 }
                                 DinoGlassIconButton(
                                     label = stringResource(Res.string.close),
-                                    glass = Modifier.dinoControlGlass(toolbarHaze, LocalDinoBackdropMode.current, dinoSettings, LocalDinoGlassRim.current),
+                                    material = dinoToolbarControlGlass(toolbarHaze, liquid = false),
                                     onClick = { showDebugLog = false },
                                 ) {
                                     Icon(
@@ -1143,6 +1149,7 @@ private fun MessagePopupPreview(
 
 @Composable
 private fun MessageQuickReactionsRow(
+    backdrop: HazeState?,
     reactions: List<String>,
     alignEnd: Boolean,
     onReactionClick: (String) -> Unit,
@@ -1152,32 +1159,34 @@ private fun MessageQuickReactionsRow(
         contentAlignment = if (alignEnd) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft
     ) {
         val menuShape = ContinuousRoundedCornerShape(26.dp)
-        Surface(
-            modifier = Modifier.wrapContentWidth()
-                .clip(menuShape).then(dinoMenuSurface(menuShape, null)),
-            shape = menuShape,
-            tonalElevation = 8.dp,
-            shadowElevation = 8.dp,
-            color = Color.Transparent
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+        Box(Modifier.wrapContentWidth().clip(menuShape)) {
+            DinoMenuMaterial(menuShape, backdrop, Modifier.matchParentSize())
+            Surface(
+                modifier = Modifier.wrapContentWidth(),
+                shape = menuShape,
+                tonalElevation = 8.dp,
+                shadowElevation = 8.dp,
+                color = Color.Transparent
             ) {
-                reactions.take(min(reactions.size, 6)).forEach { emoji ->
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = dinoSettings.background,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable { onReactionClick(emoji) }
-                    ) {
-                        Text(
-                            text = emoji,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.titleMedium
-                        )
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    reactions.take(min(reactions.size, 6)).forEach { emoji ->
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = dinoSettings.background,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { onReactionClick(emoji) }
+                        ) {
+                            Text(
+                                text = emoji,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
                     }
                 }
             }

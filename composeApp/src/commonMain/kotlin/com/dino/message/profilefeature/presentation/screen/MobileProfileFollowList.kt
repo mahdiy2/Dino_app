@@ -59,7 +59,7 @@ internal fun MobileProfileFollowList(
                     DinoGroup {
                         Column(Modifier.padding(12.dp)) {
                             DinoStatus(error, error = true)
-                            DinoGlassButton(stringResource(Res.string.retry), viewModel::retryLoad, backdrop = null)
+                            DinoGlassButton(stringResource(Res.string.retry), viewModel::retryLoad, solidBackdrop = dinoSettings.surface)
                         }
                     }
                 }

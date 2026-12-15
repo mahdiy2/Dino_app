@@ -24,7 +24,6 @@ import com.dino.message.corefeature.presentation.platform.SharedPlatformImage
 import com.dino.message.corefeature.presentation.ui.dino.*
 import com.dino.message.profilefeature.domain.model.Profile
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 
 @Composable
 internal fun MobileProfileHeader(
@@ -38,7 +37,7 @@ internal fun MobileProfileHeader(
 ) {
     val backdrop = if (actions != null) rememberDinoGlassButtonBackdrop() else null
     Box(Modifier.fillMaxWidth()) {
-        val background = Modifier.matchParentSize().then(if (backdrop == null) Modifier else Modifier.hazeSource(backdrop))
+        val background = Modifier.matchParentSize().dinoGlassSource(backdrop)
         MobileProfileBackdrop(profile?.profile_image_url, background)
         Column(Modifier.fillMaxWidth()) {
             Column(

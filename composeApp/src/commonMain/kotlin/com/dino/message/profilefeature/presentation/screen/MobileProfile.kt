@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.compositeOver
-import dev.chrisbanes.haze.hazeSource
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -191,7 +190,7 @@ private fun MobileProfilePostsEmpty(canCreate: Boolean, onCreate: () -> Unit) {
         val backdrop = if (canCreate) rememberDinoGlassButtonBackdrop() else null
         Box {
             if (backdrop != null) {
-                Box(Modifier.matchParentSize().hazeSource(backdrop).background(Brush.verticalGradient(
+                Box(Modifier.matchParentSize().dinoGlassSource(backdrop).background(Brush.verticalGradient(
                     listOf(colors.surface, colors.accent.copy(alpha = 0.08f).compositeOver(colors.surface)),
                 )))
             }

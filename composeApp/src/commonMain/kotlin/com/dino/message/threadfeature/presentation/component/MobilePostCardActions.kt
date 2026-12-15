@@ -4,6 +4,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -19,6 +20,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.dino.message.composeapp.generated.resources.*
 import com.dino.message.corefeature.presentation.ui.dino.DinoGlassIconButton
+import com.dino.message.corefeature.presentation.ui.dino.DinoGlassRole
+import com.dino.message.corefeature.presentation.ui.dino.DinoGlassSpec
+import com.dino.message.corefeature.presentation.ui.dino.DinoPressableGlass
+import com.dino.message.corefeature.presentation.ui.dino.dinoGlassSource
 import com.dino.message.corefeature.presentation.ui.dino.DinoBackdropMode
 import com.dino.message.corefeature.presentation.ui.dino.LocalDinoBackdropMode
 import com.dino.message.corefeature.presentation.ui.dino.dinoSettings
@@ -31,7 +36,6 @@ import dev.chrisbanes.haze.glass.GlassStyle
 import dev.chrisbanes.haze.glass.GlassReducedMotionPolicy
 import dev.chrisbanes.haze.glass.OpticalSizeValue
 import dev.chrisbanes.haze.glass.hazeGlass
-import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
@@ -58,7 +62,7 @@ internal fun MobilePostCardActions(
     val colors = dinoSettings
     Box(Modifier.fillMaxWidth()) {
         if (backdrop != null) {
-            Box(Modifier.matchParentSize().hazeSource(backdrop).background(colors.surface))
+            Box(Modifier.matchParentSize().dinoGlassSource(backdrop).background(colors.surface))
         }
         Layout(
             modifier = Modifier.fillMaxWidth().testTag("glass_post_actions"),
@@ -105,6 +109,7 @@ private fun PostActionCapsule(
     val colors = dinoSettings
     val interactions = if (backdrop != null) remember { MutableInteractionSource() } else null
     val reduceMotion = dinoReduceMotion()
+    val glassTint = colors.surface.copy(alpha = if (colors.surface.luminance() < .5f) .24f else .18f)
     val surface = if (backdrop == null) {
         Modifier.background(colors.background, CircleShape).border(1.dp, colors.divider, CircleShape)
     } else {
@@ -116,7 +121,7 @@ private fun PostActionCapsule(
             GlassStyle.regular.then {
                 shape(CircleShape)
                 backgroundColor(colors.surface)
-                tint(colors.surface.copy(alpha = if (dark) 0.24f else 0.18f))
+                tint(glassTint)
                 fallbackColor(colors.background)
                 optics {
                     copy(
@@ -145,7 +150,13 @@ private fun PostActionCapsule(
                 else GlassReducedMotionPolicy.System,
         )
     }
-    Row(Modifier.then(surface).padding(horizontal = 3.dp, vertical = 1.dp)) { content(interactions) }
+    DinoPressableGlass(
+        DinoGlassSpec(backdrop, CircleShape, glassTint, DinoGlassRole.Button, surface,
+            pressed = interactions?.collectIsPressedAsState()?.value == true, solidBackdrop = colors.surface),
+        Modifier, reduceMotion, postAction = true,
+    ) { material ->
+        Row(material.padding(horizontal = 3.dp, vertical = 1.dp)) { content(interactions) }
+    }
 }
 
 @Composable

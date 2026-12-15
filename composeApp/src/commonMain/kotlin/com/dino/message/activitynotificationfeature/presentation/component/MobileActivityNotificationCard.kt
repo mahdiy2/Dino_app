@@ -111,7 +111,7 @@ internal fun MobileActivityNotificationCard(
                     DinoGlassButton(
                         label = stringResource(Res.string.follow_back),
                         onClick = onFollowBack,
-                        backdrop = null,
+                        solidBackdrop = dinoSettings.surface,
                         modifier = Modifier.testTag("activity_follow_back_${row.id}"),
                         busy = row.isFollowBackLoading,
                     )
@@ -120,7 +120,7 @@ internal fun MobileActivityNotificationCard(
                     DinoGlassButton(
                         label = stringResource(if (row.isReplyComposerVisible) Res.string.cancel else Res.string.reply),
                         onClick = onToggleReply,
-                        backdrop = null,
+                        solidBackdrop = dinoSettings.surface,
                         modifier = Modifier.testTag("activity_reply_${row.id}"),
                         enabled = !row.isReplySending,
                     )
@@ -179,7 +179,7 @@ private fun MobileNotificationReply(
         DinoGlassButton(
             label = stringResource(Res.string.send_reply),
             onClick = onSend,
-            backdrop = null,
+            solidBackdrop = dinoSettings.surface,
             modifier = Modifier.align(Alignment.End).testTag("activity_send_reply_${row.id}"),
             enabled = row.replyDraft.isNotBlank(),
             prominent = true,

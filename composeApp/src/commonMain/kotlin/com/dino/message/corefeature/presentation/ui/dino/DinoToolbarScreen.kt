@@ -29,7 +29,6 @@ import com.dino.message.composeapp.generated.resources.settings_back_history
 import com.dino.message.corefeature.presentation.icons.AppIcons
 import com.dino.message.corefeature.presentation.util.sharedBackIconModifier
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import org.jetbrains.compose.resources.stringResource
 
@@ -96,19 +95,18 @@ internal fun DinoToolbarScreen(
         // Keep the entire background in the source while the rows scroll under the status bar.
         Box(
             Modifier.fillMaxSize()
-                .then(if (haze == null) Modifier else Modifier.hazeSource(haze))
+                .dinoGlassSource(haze)
                 .background(colors.background)
                 .windowInsetsPadding(safeDrawing.only(contentInsetSides)),
         ) {
             content(toolbarInset)
         }
-        Box(
-            Modifier.fillMaxWidth()
+        DinoToolbarBackdrop(
+            haze, Modifier.fillMaxWidth()
                 .height(toolbarInset + if (mode == DinoBackdropMode.Opaque) 0.dp else TrayFadeHeight)
                 .then(if (collapsingTitle != null && mode != DinoBackdropMode.Opaque) {
                     Modifier.graphicsLayer { alpha = collapsingTitle.edgeProgress.value }
-                } else Modifier)
-                .dinoToolbarBackdrop(haze, mode, colors),
+                } else Modifier),
         )
         Box(
             Modifier.fillMaxWidth()
@@ -116,7 +114,7 @@ internal fun DinoToolbarScreen(
                 .windowInsetsPadding(topInsets)
                 .padding(horizontal = 12.dp + toolbarSideInset, vertical = 6.dp),
         ) {
-            val glass = Modifier.dinoToolbarControlGlass(haze, liquidControls)
+            val glass = dinoToolbarControlGlass(haze, liquidControls)
             val backLabel = stringResource(Res.string.back)
             val historyLabel = stringResource(Res.string.settings_back_history)
             val history = backHistory?.takeIf { it.items.isNotEmpty() }
@@ -142,7 +140,7 @@ internal fun DinoToolbarScreen(
                     label = backLabel,
                     onClick = onBack,
                     liquidPress = liquidControls,
-                    glass = glass,
+                    material = glass,
                     longClickLabel = historyLabel.takeIf { history != null },
                     onLongClick = if (history != null) ({
                         drag.open()
@@ -156,7 +154,7 @@ internal fun DinoToolbarScreen(
                         title = historyLabel,
                         items = history.items,
                         expanded = historyOpen,
-                        glassBackdrop = haze.takeIf { glassBackHistory },
+                        glassBackdrop = haze?.takeIf { glassBackHistory || platformGlassAvailable(it) },
                         onDismiss = {
                             historyOpen = false
                             drag.cancel()
@@ -173,24 +171,26 @@ internal fun DinoToolbarScreen(
                 Modifier.align(Alignment.Center)
                     .padding(horizontal = DinoToolbarControlSize + 8.dp)
                     .heightIn(min = DinoToolbarControlSize)
-                    .then(if (collapsingTitle == null) glass else Modifier.graphicsLayer {
+                    .then(if (collapsingTitle == null) Modifier else Modifier.graphicsLayer {
                         val progress = collapsingTitle.titleProgress.value.coerceIn(0f, 1f)
                         alpha = progress
                         translationY = 4.dp.toPx() * (1f - progress)
                     })
                     .then(if (collapsingTitle == null || collapsingTitle.collapsed.value) {
                         Modifier.pointerInput(Unit) { detectTapGestures(onTap = {}) }
-                    } else Modifier)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    } else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
+                if (collapsingTitle == null) DinoGlassSurface(glass, Modifier.matchParentSize())
                 BasicText(
                     title,
-                    modifier = if (collapsingTitle == null || collapsingTitle.collapsed.value) {
-                        Modifier.testTag(compactTitleTag).semantics { heading() }
-                    } else {
-                        Modifier.clearAndSetSemantics { hideFromAccessibility() }
-                    },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).then(
+                        if (collapsingTitle == null || collapsingTitle.collapsed.value) {
+                            Modifier.testTag(compactTitleTag).semantics { heading() }
+                        } else {
+                            Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                        },
+                    ),
                     style = dinoTextStyle(DinoTextStyle.Title).copy(color = colors.text, textAlign = TextAlign.Center),
                     maxLines = compactTitleMaxLines,
                     overflow = TextOverflow.Ellipsis,
@@ -205,7 +205,7 @@ internal fun DinoToolbarScreen(
                 DinoGlassIconButton(
                     label = action.label,
                     onClick = action.onClick,
-                    glass = glass,
+                    material = glass,
                     modifier = Modifier.align(Alignment.CenterEnd).then(action.modifier),
                     liquidPress = liquidControls,
                     content = action.icon,

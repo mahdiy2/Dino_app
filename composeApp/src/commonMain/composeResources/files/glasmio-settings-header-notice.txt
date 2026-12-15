@@ -21,3 +21,10 @@ MainActivity.kt and IosMenus.kt at the same revision.
 
 The conversation message bubble shape is adapted from MessageBubbleShape.kt
 at the same revision and retains the Apache License, Version 2.0.
+
+The Android dock and segmented lens adapt the material grouping, optical
+dimensions, and lift spring from GlassBottomBar.kt, BottomNavigationContact.kt,
+GlassControls.kt, and DampedDragAnimation.kt in Glasmio 0.1.6.
+https://github.com/NEORUAA/Glasmio
+Copyright 2026 Glasmio contributors. Licensed under the Apache License, Version 2.0.
+Dino retains its own Compose controls, gestures, foreground, and dynamic palette.

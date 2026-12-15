@@ -7,6 +7,7 @@ kotlin = "2.4.21"
 composeMultiplatform = "1.12.2"
 composeUnstyled = "2.6.0"
 haze = "2.2.0"
+glasmio = "0.1.6"
 coroutines = "1.10.2"
 cryptographyKotlin = "0.4.0"
 coreKtx = "1.13.1"
@@ -38,6 +39,7 @@ composeMaterial3 = "1.8.2"
 haze-core = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
 haze-blur = { module = "dev.chrisbanes.haze:haze-blur", version.ref = "haze" }
 haze-glass = { module = "dev.chrisbanes.haze:haze-glass", version.ref = "haze" }
+glasmio-glass = { module = "io.github.neoruaa.glasmio:glasmio-glass", version.ref = "glasmio" }
 compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "composeMaterial3" }
 compose-unstyled = { module = "com.composables:composeunstyled", version.ref = "composeUnstyled" }
 cryptography-core = { module = "dev.whyoleg.cryptography:cryptography-core", version.ref = "cryptographyKotlin" }
@@ -64,6 +66,7 @@ androidx-activity-compose = { group = "androidx.activity", name = "activity-comp
 androidx-ui = { group = "androidx.compose.ui", name = "ui" }
 androidx-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 androidx-material3 = { group = "androidx.compose.material3", name = "material3", version.ref = "material3" }
+androidx-material-icons-extended = { module = "androidx.compose.material:material-icons-extended-android", version = "1.7.8" }
 androidx-navigation-compose = { group = "org.jetbrains.androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }

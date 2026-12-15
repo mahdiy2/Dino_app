@@ -249,12 +249,18 @@ private fun InputBar(
                     expanded = showAttachMenu,
                     onDismissRequest = onDismissAttachMenu,
                     shape = shape,
-                    containerColor = dinoSettings.surface,
+                    containerColor = Color.Transparent,
+                    tonalElevation = 0.dp,
                 ) {
-                    DinoMenuAction(stringResource(Res.string.photo), AppIcons.Image, onPickImage)
-                    DinoMenuAction(stringResource(Res.string.video), AppIcons.Videocam, onPickVideo)
-                    if (onPickAudio != null) {
-                        DinoMenuAction(stringResource(Res.string.chat_audio_attachment), AppIcons.Mic, onPickAudio)
+                    Box {
+                        DinoMenuMaterial(shape, LocalDinoComposerBackdrop.current, Modifier.matchParentSize())
+                        Column {
+                            DinoMenuAction(stringResource(Res.string.photo), AppIcons.Image, onPickImage)
+                            DinoMenuAction(stringResource(Res.string.video), AppIcons.Videocam, onPickVideo)
+                            if (onPickAudio != null) {
+                                DinoMenuAction(stringResource(Res.string.chat_audio_attachment), AppIcons.Mic, onPickAudio)
+                            }
+                        }
                     }
                 }
             } else {
@@ -296,8 +302,9 @@ private fun InputBar(
                     .weight(1f)
                     .heightIn(min = 42.dp, max = 120.dp)
                     .clip(if (glass) ContinuousRoundedCornerShape(24.dp) else MaterialTheme.shapes.extraLarge)
-                    .background(composerElementColor)
+                    .then(if (glass) Modifier else Modifier.background(composerElementColor))
             ) {
+                if (glass) DinoComposerMaterial(Modifier.matchParentSize())
                 BasicTextField(
                     value = text,
                     onValueChange = onTextChange,
@@ -428,30 +435,29 @@ private fun RecordingBar(
 
         Spacer(Modifier.width(6.dp))
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier
-                .weight(1f)
-                .height(42.dp)
+        Box(
+            Modifier.weight(1f).height(42.dp)
                 .clip(if (glass) ContinuousRoundedCornerShape(24.dp) else MaterialTheme.shapes.extraLarge)
-                .background(composerElementColor)
-                .padding(horizontal = 14.dp)
+                .then(if (glass) Modifier else Modifier.background(composerElementColor)),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .scale(pulseScale)
-                    .background(
-                        color = MaterialTheme.colorScheme.error,
-                        shape = CircleShape
-                    )
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = timeText,
-                style = MaterialTheme.typography.titleMedium
-            )
+            if (glass) DinoComposerMaterial(Modifier.matchParentSize())
+            Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .scale(pulseScale)
+                        .background(
+                            color = MaterialTheme.colorScheme.error,
+                            shape = CircleShape
+                        )
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = timeText,
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
         }
 
         Spacer(Modifier.width(6.dp))

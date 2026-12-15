@@ -385,11 +385,11 @@ fun ThreadScreen(
             SnackbarHost(hostState = snackbarHostState, modifier = Modifier.padding(bottom = dockInset))
         },
     ) { _ ->
-        Box(Modifier.fillMaxSize().nestedScroll(dockScroll)) {
+        DinoGlassHost(feedHaze, Modifier.fillMaxSize().nestedScroll(dockScroll), sampled = {
             DinoPullToRefresh(isRefreshing, { viewModel.refresh() }, nowPlayingTopPadding + reservedNowPlayingHeight) {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().conversationToolbarBackdropSource(feedHaze)
+                    modifier = Modifier.fillMaxSize()
                         .background(dinoSettings.background),
                     contentPadding = PaddingValues(
                         top = topBarHeight + reservedNowPlayingHeight + 8.dp,
@@ -524,7 +524,7 @@ fun ThreadScreen(
                     }
                 }
             }
-
+        }) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)

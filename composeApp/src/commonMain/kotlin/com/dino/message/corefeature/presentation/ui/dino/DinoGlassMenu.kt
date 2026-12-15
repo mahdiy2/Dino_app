@@ -65,7 +65,7 @@ internal fun DinoGlassMenu(
             val right = constraints.maxWidth - insets.getRight(density, direction) - margin
             val bottom = constraints.maxHeight - insets.getBottom(density) - margin
             Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { dismiss() } })
-            Column(
+            Box(
                 modifier.absoluteOffset {
                     val x = (location.center.x - origin.x - menuSize.width / 2f).roundToInt()
                     val below = (location.bottom - origin.y).roundToInt() + margin
@@ -87,10 +87,12 @@ internal fun DinoGlassMenu(
                     .then(if (reduceMotion) Modifier else Modifier.animateEnterExit(
                         enter = scaleIn(tween(190), initialScale = 0.9f, transformOrigin = TransformOrigin(0.5f, 0f)),
                     ))
-                    .clip(shape).then(dinoMenuSurface(shape, haze))
-                    .verticalScroll(rememberScrollState()).padding(8.dp),
-                content = content,
-            )
+                    .clip(shape),
+                propagateMinConstraints = true,
+            ) {
+                DinoMenuMaterial(shape, haze, Modifier.matchParentSize())
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(8.dp), content = content)
+            }
         }
     }
 }

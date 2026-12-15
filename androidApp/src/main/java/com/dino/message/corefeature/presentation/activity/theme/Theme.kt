@@ -26,6 +26,7 @@ import androidx.core.view.WindowCompat
 import com.dino.message.corefeature.domain.model.AppLanguage
 import com.dino.message.corefeature.presentation.ui.dino.DinoBackdropMode
 import com.dino.message.corefeature.presentation.ui.dino.LocalDinoBackdropMode
+import com.dino.message.corefeature.presentation.ui.dino.ProvideAndroidGlass
 import com.dino.message.corefeature.presentation.ui.dino.ProvideDinoSettings
 import com.dino.message.corefeature.presentation.ui.theme.secMessageColorScheme
 
@@ -51,7 +52,9 @@ fun SecMessageTheme(
         appLanguage = appLanguage,
     ) {
         CompositionLocalProvider(LocalDinoBackdropMode provides rememberDinoBackdropMode()) {
-            ProvideDinoSettings(darkTheme, appLanguage, dynamicColors = dynamicColors, content = content)
+            ProvideAndroidGlass {
+                ProvideDinoSettings(darkTheme, appLanguage, dynamicColors = dynamicColors, content = content)
+            }
         }
     }
 

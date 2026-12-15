@@ -116,6 +116,38 @@ final class MobileLauncherTests: XCTestCase {
         XCTAssertTrue(element(app, "post_draft").waitForExistence(timeout: 10))
     }
 
+    func testFixtureThreadGlassRetainsComposeGestures() {
+        let app = XCUIApplication()
+        app.launch()
+        let account = element(app, "feed_account")
+        if !account.waitForExistence(timeout: 5) {
+            openLogin(app)
+            enter("taskios", in: element(app, "login_username"), app: app)
+            enter(password, in: element(app, "login_password"), app: app)
+            element(app, "login_submit").tap()
+            denyNotificationsIfNeeded()
+            approvePhoneIfAsked(app)
+        }
+        XCTAssertTrue(account.waitForExistence(timeout: 20))
+        let following = element(app, "feed_mode_followers")
+        let mixed = element(app, "feed_mode_mixed")
+        let music = element(app, "feed_mode_music")
+        XCTAssertTrue(following.waitForExistence(timeout: 10))
+        following.tap()
+        XCTAssertTrue(following.isSelected)
+        following.press(forDuration: 0.1, thenDragTo: music)
+        XCTAssertTrue(music.isSelected)
+        mixed.tap()
+        XCTAssertTrue(mixed.isSelected)
+        addSettingsScreenshot(app, named: "thread-glass-at-rest")
+        app.swipeUp()
+        addSettingsScreenshot(app, named: "thread-glass-after-scroll")
+        let create = element(app, "feed_create")
+        XCTAssertTrue(create.isHittable)
+        create.tap()
+        XCTAssertTrue(element(app, "post_options_music").waitForExistence(timeout: 10))
+    }
+
     func testFixtureActivityNotificationsUsesGlassToolbarAndFullHeightList() {
         let app = XCUIApplication()
         app.launch()

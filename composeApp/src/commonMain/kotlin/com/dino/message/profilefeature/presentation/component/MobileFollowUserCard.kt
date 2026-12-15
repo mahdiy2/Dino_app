@@ -10,6 +10,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import com.dino.message.corefeature.presentation.component.UserBadgeIcon
 import com.dino.message.corefeature.presentation.ui.dino.DinoGlassButton
+import com.dino.message.corefeature.presentation.ui.dino.dinoSettings
 import com.dino.message.corefeature.presentation.ui.dino.DinoGroup
 import com.dino.message.corefeature.presentation.ui.dino.DinoRow
 import com.dino.message.corefeature.presentation.ui.dino.DinoStatus
@@ -56,7 +57,7 @@ internal fun MobileFollowUserCard(
                     DinoGlassButton(
                         label = actionLabel,
                         onClick = onAction,
-                        backdrop = null,
+                        solidBackdrop = dinoSettings.surface,
                         modifier = modifier.testTag("follow_action_${user.username}"),
                         enabled = actionEnabled,
                         busy = actionBusy,

@@ -89,14 +89,12 @@ fun MainScreen() {
             onClick = { showSecurity = true },
         ) { DinoIcon(AppIcons.Info, tint = colors.accent) },
         overlay = { haze ->
-            val glass = Modifier.dinoControlGlass(
-                haze, LocalDinoBackdropMode.current, colors, LocalDinoGlassRim.current,
-            )
+            val glass = dinoToolbarControlGlass(haze, liquid = false)
             Box(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
                 DinoGlassIconButton(
                     label = stringResource(Res.string.group_create_title),
                     onClick = viewModel::navigateToCreateGroupScreen,
-                    glass = glass,
+                    material = glass,
                     liquidPress = true,
                     modifier = Modifier.align(Alignment.BottomEnd),
                 ) { DinoIcon(AppIcons.Group, tint = colors.accent) }
@@ -276,7 +274,7 @@ private fun AddContactSheet(viewModel: MainScreenViewModel) {
             DinoGlassButton(
                 label = stringResource(Res.string.add),
                 onClick = { viewModel.onAddNewUserBtnClicked(platform) },
-                backdrop = null,
+                solidBackdrop = colors.background,
                 modifier = Modifier.fillMaxWidth(),
                 prominent = true,
             )
