@@ -1,9 +1,10 @@
 pluginManagement {
     repositories {
+        if (System.getProperty("os.name") != "Mac OS X" || providers.gradleProperty("useMyketMirror").orNull == "true") {
+            maven { url = uri("https://maven.myket.ir") }
+        }
         google {
             content {
-                maven { url = uri("https://maven.myket.ir") }
-
                 includeGroupByRegex("com\\.android.*")
                 includeGroupByRegex("com\\.google.*")
                 includeGroupByRegex("androidx.*")
@@ -24,7 +25,9 @@ dependencyResolutionManagement {
                 includeVersionByRegex("org\\.openjfx", ".*", "21\\.0\\.11")
             }
         }
-        maven { url = uri("https://maven.myket.ir") }
+        if (System.getProperty("os.name") != "Mac OS X" || providers.gradleProperty("useMyketMirror").orNull == "true") {
+            maven { url = uri("https://maven.myket.ir") }
+        }
         google()
         mavenCentral()
     }

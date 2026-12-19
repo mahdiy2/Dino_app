@@ -40,3 +40,5 @@ See Apple's [device installation instructions](https://developer.apple.com/docum
 ## Optional simulator checks
 
 On an Apple silicon Mac with an iPhone simulator runtime installed, run `./gradlew :composeApp:iosSimulatorArm64Test` for the Kotlin tests. Run `./scripts/check-ios-launch.sh` to open the login screen on an available iPhone simulator. Use a simulator without a signed-in user for the launch test. The script does not reset simulator data or create an account. Other UI tests require the local fixtures described in the README.
+
+macOS uses Google Maven, Maven Central and the Gradle Plugin Portal by default. If your network requires the Myket mirror, add `useMyketMirror=true` to `~/.gradle/gradle.properties` and retry. Remove that line to switch back.
