@@ -1,0 +1,21 @@
+name: iPhone build
+on:
+  workflow_dispatch:
+  push:
+    branches: [verify-iphone-vps]
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: scripts/check-iphone.sh
+      - run: ./gradlew :composeApp:iosSimulatorArm64Test

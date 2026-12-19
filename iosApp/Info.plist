@@ -27,6 +27,16 @@
 	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
+#if DINO_TEST_IP
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>193.36.73.174</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+		</dict>
+#endif
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>

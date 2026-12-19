@@ -100,6 +100,7 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
 
     @MainActor
     func requestNotifications() {
+        #if !DEBUG
         Task {
             let center = UNUserNotificationCenter.current()
             if await center.notificationSettings().authorizationStatus == .notDetermined {
@@ -107,16 +108,19 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
             }
             registerIfAuthorized()
         }
+        #endif
     }
 
     @MainActor
     func registerIfAuthorized() {
+        #if !DEBUG
         Task {
             let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
             if [.authorized, .provisional, .ephemeral].contains(status) {
                 UIApplication.shared.registerForRemoteNotifications()
             }
         }
+        #endif
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {

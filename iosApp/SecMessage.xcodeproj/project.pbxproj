@@ -91,7 +91,7 @@
             name = "Build Kotlin framework";
             runOnlyForDeploymentPostprocessing = 0;
             shellPath = /bin/sh;
-            shellScript = "set -e\nif [ \"$OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED\" = YES ]; then exit 0; fi\ncd \"$SRCROOT/..\"\n\"${GRADLE_EXECUTABLE:-./gradlew}\" :composeApp:embedAndSignAppleFrameworkForXcode\n";
+            shellScript = "/bin/sh \"$SRCROOT/build-framework.sh\"\n";
         };
         A10000000000000000000009 = {
             isa = PBXSourcesBuildPhase;
@@ -102,10 +102,12 @@
         A1000000000000000000000A = {
             isa = XCBuildConfiguration;
             buildSettings = {
-                APP_BASE_URL = "http://localhost:5057/";
-                APS_ENVIRONMENT = development;
+                APP_BASE_URL = "http://193.36.73.174/";
+                INFOPLIST_PREPROCESS = YES;
+                INFOPLIST_PREPROCESSOR_DEFINITIONS = "DINO_TEST_IP=1";
+                SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG";
                 ALWAYS_SEARCH_USER_PATHS = NO;
-                CODE_SIGN_ENTITLEMENTS = SecMessage.entitlements;
+                CODE_SIGN_STYLE = Automatic;
                 CURRENT_PROJECT_VERSION = 1;
                 ENABLE_USER_SCRIPT_SANDBOXING = NO;
                 FRAMEWORK_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/../composeApp/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)", );
@@ -126,6 +128,7 @@
             isa = XCBuildConfiguration;
             buildSettings = {
                 APS_ENVIRONMENT = production;
+                INFOPLIST_PREPROCESS = YES;
                 ALWAYS_SEARCH_USER_PATHS = NO;
                 CODE_SIGN_ENTITLEMENTS = SecMessage.entitlements;
                 CURRENT_PROJECT_VERSION = 1;
