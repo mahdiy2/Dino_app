@@ -11,7 +11,19 @@ if not phones:
     sys.exit("Install an iPhone simulator runtime in Xcode Settings > Components.")
 print(max(phones)[1])
 ')
-xcodebuild -project iosApp/SecMessage.xcodeproj -scheme SecMessage -configuration Debug \
+build=(xcodebuild -project iosApp/SecMessage.xcodeproj -scheme SecMessage -configuration Debug \
     -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$PWD/build/iphone" \
-    -parallel-testing-enabled NO -only-testing:SecMessageUITests/MobileLauncherTests/testFreshInstallReachesLogin \
-    test
+    -parallel-testing-enabled NO -only-testing:SecMessageUITests/MobileLauncherTests/testFreshInstallReachesLogin)
+"${build[@]}" build-for-testing
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    # Return compiler memory to the simulator on a small hosted runner.
+    ./gradlew --stop
+    (
+        until pid=$(pgrep -x SecMessage | head -1) && [[ -n "$pid" ]]; do sleep 2; done
+        sleep 35
+        sample "$pid" 3 -file "$RUNNER_TEMP/launch-sample.txt" || true
+    ) &
+    monitor=$!
+    trap 'kill "$monitor" 2>/dev/null || true' EXIT
+fi
+"${build[@]}" test-without-building

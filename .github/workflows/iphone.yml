@@ -19,7 +19,22 @@ jobs:
           java-version: '21'
       - run: ./gradlew :composeApp:compileKotlinIosArm64
       - run: scripts/check-iphone.sh
-        id: device
       - run: ./gradlew :composeApp:iosSimulatorArm64Test
+  launch:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
       - run: scripts/check-ios-launch.sh
-        if: ${{ !cancelled() && steps.device.outcome == 'success' }}
+      - name: Show simulator thread sample on timeout
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/launch-sample.txt" ]; then
+            head -120 "$RUNNER_TEMP/launch-sample.txt"
+          fi
