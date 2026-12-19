@@ -8,6 +8,13 @@ final class MobileLauncherTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testFreshInstallReachesLogin() {
+        let app = XCUIApplication()
+        app.launch()
+        openLogin(app)
+        XCTAssertTrue(element(app, "login_submit").waitForExistence(timeout: 10))
+    }
+
     func testSimulatedPushOpensGroupFromBackground() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["SECMESSAGE_SIMULATED_PUSH"] == "1",
                           "Run with an external simctl push sender")

@@ -64,12 +64,14 @@ From this directory:
 
 ## Run iOS in Xcode
 
-Open `iosApp/SecMessage.xcodeproj`, select **SecMessage**, and choose an iOS
-simulator on an Apple silicon Mac. The scheme builds the shared Compose framework
-with Gradle. Use JDK 17 and a configured Android SDK for Gradle project setup. Debug builds
-default to `http://localhost:5057/` for the backend started with `python run.py`.
-For a physical iPhone, set `APP_BASE_URL` in Xcode to a backend URL reachable
-from the device.
+Follow the [MacBook and iPhone installation guide](docs/iphone.md). Debug
+uses the temporary VPS at `http://193.36.73.174/` and skips APNs registration
+for Personal Team signing. Use disposable accounts only. To verify the
+unsigned device build on macOS, run `./scripts/check-iphone.sh` with JDK 21.
+
+For local fixture tests, override the Debug target’s `APP_BASE_URL` with
+`http://localhost:5057/` on an Apple silicon simulator. Keep the fixture
+accounts and test data off the public VPS.
 
 For the simulator launcher tests, create a disposable `taskios` account
 with password `Disposable123!` and a searchable `taskandroid` account on
