@@ -12,6 +12,25 @@ import org.junit.Test
 class AppLifecycleBackgroundTaskSchedulerTest {
 
     @Test
+    fun retriesFailedPersistentEnqueueWithoutBlockingForegroundRecovery() = kotlinx.coroutines.test.runTest {
+        var attempts = 0
+        var foreground = 0
+        val scheduled = CompletableDeferred<Unit>()
+        val scheduler = AppLifecycleBackgroundTaskScheduler({}, {
+            kotlinx.coroutines.yield()
+            if (++attempts < 3) error("scheduler unavailable")
+            scheduled.complete(Unit)
+        }, backgroundScope)
+        scheduler.register(BackgroundTask.SOCKET_OUTBOUND_RETRY) { foreground++ }
+        scheduler.schedule(BackgroundTask.SOCKET_OUTBOUND_RETRY)
+        kotlinx.coroutines.delay(100)
+        assertEquals(1, foreground)
+        assertEquals(1, attempts)
+        withTimeout(4_000) { scheduled.await() }
+        assertEquals(3, attempts)
+    }
+
+    @Test
     fun schedule_delegatesCrashRetryToPersistentScheduler() {
         var enqueued = 0
         val scheduler = AppLifecycleBackgroundTaskScheduler(

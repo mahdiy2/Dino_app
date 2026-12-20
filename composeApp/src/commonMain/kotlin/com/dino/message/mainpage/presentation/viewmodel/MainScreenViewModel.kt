@@ -58,10 +58,17 @@ class MainScreenViewModel constructor(
     companion object {
         private const val TAG = "MainScreenVM"
         private const val PAGE_SIZE = 20
-        private const val SOCKET_OWNER = "MainScreenViewModel"
         private const val FULL_REFRESH_STALE_MS = 90_000L
         private const val DELTA_EVENTS_BEFORE_FULL_REFRESH = 40
     }
+
+    private val socketOwner = "MainScreenViewModel:" +
+        com.dino.message.corefeature.data.remote.util.CommonUuid.randomUuidString()
+    private val liveDuringPage = mutableSetOf<String>()
+    private val openedDuringPage = mutableSetOf<String>()
+    private var pageGeneration = 0L
+    private var groupGeneration = 0L
+    private val groupChanges = mutableMapOf<Int, Boolean>()
 
     private val _isError = mutableStateOf(false)
     val isError: State<Boolean> = _isError
@@ -146,7 +153,11 @@ class MainScreenViewModel constructor(
     }
 
     private fun getDetailedContacts(page: Int, isRefresh: Boolean) = viewModelScope.launch {
+        val generation = ++pageGeneration
+        liveDuringPage.clear()
+        openedDuringPage.clear()
         getDetailedContactsUseCase.execute(page = page, limit = PAGE_SIZE).collect { res ->
+            if (generation != pageGeneration) return@collect
             when (res) {
                 is Resource.Success -> {
                     val paginated = res.data
@@ -165,12 +176,11 @@ class MainScreenViewModel constructor(
                         )
                     }
 
-                    if (isRefresh) {
-                        _contactList.clear()
-                        _contactList.addAll(mapped)
-                    } else {
-                        _contactList.addAll(mapped)
-                    }
+                    val merged = ContactsDeltaReducer.mergePage(
+                        _contactList, mapped, isRefresh, liveDuringPage, openedDuringPage,
+                    )
+                    _contactList.clear()
+                    _contactList.addAll(merged)
 
                     currentPage = paginated.page
                     totalContacts = paginated.total
@@ -205,15 +215,16 @@ class MainScreenViewModel constructor(
     }
 
     private fun loadGroups() = viewModelScope.launch {
+        val generation = ++groupGeneration
+        groupChanges.clear()
         listGroupsUseCase.execute().collect { res ->
+            if (generation != groupGeneration) return@collect
             when (res) {
                 is Resource.Success -> {
-                    val localUnreadByGroupId = _groupList.associate { it.id to it.hasUnread }
                     _groupList.clear()
                     _groupList.addAll(
                         res.data.map { group ->
-                            val localUnread = localUnreadByGroupId[group.id] == true
-                            group.copy(hasUnread = group.hasUnread || localUnread)
+                            group.copy(hasUnread = groupChanges[group.id] ?: group.hasUnread)
                         }
                     )
                 }
@@ -231,7 +242,7 @@ class MainScreenViewModel constructor(
     }
 
     private fun registerSocketListeners() {
-        appSocketManager.registerListener(SOCKET_OWNER, "contacts_updated") { args ->
+        appSocketManager.registerListener(socketOwner, "contacts_updated") { args ->
             viewModelScope.launch {
                 try {
                     val payload = payloadReader.read(args) ?: return@launch
@@ -242,7 +253,7 @@ class MainScreenViewModel constructor(
             }
         }
 
-        appSocketManager.registerListener(SOCKET_OWNER, "new_notification") { args ->
+        appSocketManager.registerListener(socketOwner, "new_notification") { args ->
             viewModelScope.launch {
                 try {
                     val payload = payloadReader.read(args) ?: return@launch
@@ -256,7 +267,7 @@ class MainScreenViewModel constructor(
             }
         }
 
-        appSocketManager.registerListener(SOCKET_OWNER, "pending_group_messages") { args ->
+        appSocketManager.registerListener(socketOwner, "pending_group_messages") { args ->
             viewModelScope.launch {
                 try {
                     val payload = payloadReader.read(args) ?: return@launch
@@ -270,7 +281,7 @@ class MainScreenViewModel constructor(
             }
         }
 
-        appSocketManager.registerListener(SOCKET_OWNER, "user_status") { args ->
+        appSocketManager.registerListener(socketOwner, "user_status") { args ->
             viewModelScope.launch {
                 try {
                     val payload = payloadReader.read(args)
@@ -288,24 +299,25 @@ class MainScreenViewModel constructor(
             }
         }
 
-        appSocketManager.registerListener(SOCKET_OWNER, RealtimeSocketEvents.CONNECT) {
+        appSocketManager.registerListener(socketOwner, RealtimeSocketEvents.CONNECT) {
             appLogger.debug(TAG, "Socket connected")
             viewModelScope.launch {
                 refreshFromServer(force = false)
             }
         }
 
-        appSocketManager.registerListener(SOCKET_OWNER, RealtimeSocketEvents.DISCONNECT) {
+        appSocketManager.registerListener(socketOwner, RealtimeSocketEvents.DISCONNECT) {
             appLogger.debug(TAG, "Socket disconnected")
-            pendingReconnectRefresh = true
+            viewModelScope.launch { pendingReconnectRefresh = true }
         }
     }
 
     private fun disconnectSocket() {
-        appSocketManager.unregisterOwner(SOCKET_OWNER)
+        appSocketManager.unregisterOwner(socketOwner)
     }
 
     private fun updateGroupUnreadIndicator(groupId: Int, hasUnread: Boolean) {
+        groupChanges[groupId] = hasUnread
         val index = _groupList.indexOfFirst { it.id == groupId }
         if (index >= 0) {
             _groupList[index] = _groupList[index].copy(hasUnread = hasUnread)
@@ -316,6 +328,10 @@ class MainScreenViewModel constructor(
         val contactUsername = resolveContactUsername(payload)
         if (contactUsername.isBlank()) return
 
+        if (isGettingContacts || _isLoadingMore.value) {
+            liveDuringPage += contactUsername
+            openedDuringPage -= contactUsername
+        }
         val messageTimestamp = payload.optString("timestamp").trim()
         val messageType = payload.optString("type").trim().ifBlank { null }
         val existingIndex = _contactList.indexOfFirst { it?.username == contactUsername }
@@ -381,8 +397,8 @@ class MainScreenViewModel constructor(
             profileImageShape = detailed.profileImageShape ?: item.profileImageShape,
             profileVideoUrl = detailed.profileVideoUrl ?: item.profileVideoUrl,
             online = detailed.online,
-            newMessage = item.newMessage || detailed.hasMessage,
-            lastMessageType = detailed.lastMessage?.type ?: item.lastMessageType,
+            // The profile lookup may finish after a live read or a newer message.
+            lastMessageType = item.lastMessageType ?: detailed.lastMessage?.type,
             time = item.time.ifBlank { detailed.lastMessage?.timestamp.orEmpty() },
         )
     }
@@ -424,6 +440,7 @@ class MainScreenViewModel constructor(
         val index = _contactList.indexOfFirst { it?.username == username }
         if (index < 0) return
         val item = _contactList[index] ?: return
+        if (isGettingContacts || _isLoadingMore.value) openedDuringPage += username
         _contactList[index] = item.copy(newMessage = false)
     }
 

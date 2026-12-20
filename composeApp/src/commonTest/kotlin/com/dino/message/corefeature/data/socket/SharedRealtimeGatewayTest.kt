@@ -4,6 +4,8 @@ import com.dino.message.corefeature.data.socket.SocketIoPacketCodec.IncomingPack
 import com.dino.message.corefeature.data.socket.SharedRealtimeGateway.SendResult
 import com.dino.message.corefeature.domain.lifecycle.AppLifecycleDispatcher
 import com.dino.message.corefeature.domain.lifecycle.AppLifecycleEvent
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -85,6 +87,28 @@ class SharedRealtimeGatewayTest {
     }
 
     @Test
+    fun rejectWrongOwnerAndIgnoreErrorsFromAnotherConversation() = runTest {
+        val store = MemoryStore()
+        val connection = FakeConnection()
+        val gateway = SharedRealtimeGateway({ "alice" }, { "token" }, store, backgroundScope,
+            { testScheduler.currentTime }) { connection }
+        val foreign = Json.parseToJsonElement("""{"to":"bob","client_message_id":"id","_local_owner":"eve","_local_ciphertext":"sealed"}""")
+        assertEquals(SendResult.DISCONNECTED, gateway.send("send_message", foreign))
+        assertTrue(store.rows.isEmpty())
+        gateway.connect()
+        runCurrent()
+        connection.packets.send(IncomingPacket.Connected)
+        val message = Json.parseToJsonElement("""{"to":"bob","client_message_id":"id"}""")
+        assertEquals(SendResult.QUEUED, gateway.send("send_message", message))
+        runCurrent()
+        val error = Json.parseToJsonElement("""{"to":"eve","client_message_id":"id","code":"blocked"}""")
+        connection.packets.send(IncomingPacket.Event("message_error", listOf(error)))
+        runCurrent()
+        assertEquals(1, gateway.queuedOutboundCount.value)
+        assertEquals(listOf<Pair<String, Any?>>("send_message" to message), connection.sent)
+    }
+
+    @Test
     fun connectedGroupSendsRemainDurableAndCanBeAcknowledgedOutOfOrder() = runTest {
         val store = MemoryStore()
         val connection = FakeConnection()
@@ -96,7 +120,7 @@ class SharedRealtimeGatewayTest {
         runCurrent()
 
         val first = Json.parseToJsonElement("""{"group_id":1,"client_message_id":"first"}""")
-        val second = Json.parseToJsonElement("""{"group_id":1,"client_message_id":"second"}""")
+        val second = Json.parseToJsonElement("""{"group_id":2,"client_message_id":"second"}""")
         assertEquals(SendResult.QUEUED, gateway.send("send_group_message", first))
         assertEquals(SendResult.QUEUED, gateway.send("send_group_message", second))
         assertEquals(2, store.rows.size)
@@ -107,13 +131,61 @@ class SharedRealtimeGatewayTest {
         ), connection.sent)
         assertEquals(2, store.rows.size)
 
-        val ack = Json.parseToJsonElement("""{"group_id":1,"client_message_id":"second","message_id":"saved"}""")
+        val ack = Json.parseToJsonElement("""{"group_id":2,"client_message_id":"second","message_id":"saved"}""")
         connection.packets.send(IncomingPacket.Event("group_message_sent", listOf(ack)))
         runCurrent()
         assertEquals(1, store.rows.size)
         assertEquals(first, SocketOutboundPayloadCodec.decodeValue(
             store.rows.values.single().payloadType, store.rows.values.single().payloadBody,
         ))
+    }
+
+    @Test
+    fun groupDeleteRequiresScopedAckAndRetriesAfterLostConfirmation() = runTest {
+        val store = MemoryStore()
+        val connection = FakeConnection()
+        val gateway = SharedRealtimeGateway({ "alice" }, { "token" }, store, backgroundScope,
+            { testScheduler.currentTime }) { connection }
+        val payload = Json.parseToJsonElement("""{"group_id":4,"message_id":"mid"}""")
+        assertEquals(SendResult.QUEUED, gateway.send("delete_group_message_for_me", payload))
+        runCurrent()
+        connection.packets.send(IncomingPacket.Connected)
+        runCurrent()
+        assertEquals(1, connection.sent.size)
+        connection.packets.send(IncomingPacket.Event("group_message_delete_confirmed", listOf(payload)))
+        advanceTimeBy(7_001)
+        runCurrent()
+        assertEquals(2, connection.sent.size)
+        assertEquals(1, store.rows.size)
+        connection.packets.send(IncomingPacket.Event("group_message_delete_for_me_confirmed", listOf(payload)))
+        runCurrent()
+        assertTrue(store.rows.isEmpty())
+    }
+
+    @Test
+    fun onlyExactDeletionRejectionPausesPendingOperation() = runTest {
+        val store = MemoryStore()
+        val connection = FakeConnection()
+        val gateway = SharedRealtimeGateway({ "alice" }, { "token" }, store, backgroundScope,
+            { testScheduler.currentTime }) { connection }
+        val body = Json.parseToJsonElement("""{"group_id":4,"message_id":"mid"}""")
+        assertEquals(SendResult.QUEUED, gateway.send("delete_group_message", body))
+        runCurrent()
+        connection.packets.send(IncomingPacket.Connected)
+        runCurrent()
+        suspend fun reject(op: String, group: Int, code: String) {
+            val error = Json.parseToJsonElement(
+                """{"operation":"$op","group_id":$group,"message_id":"mid","code":"$code"}""")
+            connection.packets.send(IncomingPacket.Event("message_error", listOf(error)))
+            runCurrent()
+        }
+        reject("delete_group_message_for_me", 4, "delete_forbidden")
+        reject("delete_group_message", 5, "delete_forbidden")
+        reject("delete_group_message", 4, "database_unavailable")
+        assertEquals(1, gateway.queuedOutboundCount.value)
+        reject("delete_group_message", 4, "delete_forbidden")
+        assertEquals(0, gateway.queuedOutboundCount.value)
+        assertEquals(Long.MAX_VALUE, store.rows.values.single().nextAttemptAtMs)
     }
 
     @Test
@@ -127,7 +199,7 @@ class SharedRealtimeGatewayTest {
         assertEquals(SendResult.QUEUED, gateway.send("send_message", "bob payload", "same-id"))
         assertEquals(1, gateway.queuedOutboundCount.value)
         gateway.disconnect(clearListeners = true)
-        assertEquals(listOf("alice"), store.getAll().map { it.ownerUsername })
+        assertEquals(setOf("alice", "bob"), store.getAll().map { it.ownerUsername }.toSet())
     }
 
     @Test
@@ -162,12 +234,68 @@ class SharedRealtimeGatewayTest {
         }
     }
 
+    @Test
+    fun reusedConnectionCannotDispatchRetiredLoginPackets() = runTest {
+        val connection = FakeConnection()
+        var identity = Any()
+        val gateway = SharedRealtimeGateway({ "alice" }, { "same" }, MemoryStore(), backgroundScope,
+            { testScheduler.currentTime }, loginIdentity = { identity }) { connection }
+        var events = 0
+        gateway.registerListener("screen", "event") { events++ }
+        gateway.connect()
+        runCurrent()
+        val stale = connection.callback
+        val packet = IncomingPacket.Event("event", emptyList())
+        identity = Any()
+        stale(packet)
+        gateway.connect()
+        runCurrent()
+        stale(IncomingPacket.Connected)
+        stale(packet)
+        assertEquals(SharedRealtimeGateway.State.CONNECTING, gateway.connectionState.value)
+        assertEquals(0, events)
+        connection.callback(packet)
+        assertEquals(1, events)
+    }
+
+    @Test
+    fun blockedCommitAndWaitingSendCannotCrossRecreatedAccount() = runTest {
+        val rows = MemoryStore()
+        val blocked = CompletableDeferred<Unit>()
+        val store = object : SocketOutboundQueueStore by rows {
+            override suspend fun insert(item: SocketOutboundQueueRecord): Boolean {
+                blocked.await()
+                return rows.insert(item)
+            }
+        }
+        var owner = "acct:old:alice"
+        var login = Any()
+        val gateway = SharedRealtimeGateway({ owner }, { "token" }, store, backgroundScope,
+            { testScheduler.currentTime }, loginIdentity = { login }) { FakeConnection() }
+        val payload = Json.parseToJsonElement("""{"chat_id":"bob","message_id":"one"}""")
+        val first = async { gateway.send("delete_message", payload) }
+        runCurrent()
+        val waiting = async { gateway.send("delete_message", payload) }
+        runCurrent()
+        owner = "acct:new:alice"
+        login = Any()
+        blocked.complete(Unit)
+        assertEquals(SendResult.QUEUED, first.await())
+        assertEquals(SendResult.DISCONNECTED, waiting.await())
+        assertEquals(0, gateway.queuedOutboundCount.value)
+        assertEquals("acct:old:alice", rows.getAll().single().ownerUsername)
+        assertEquals(SendResult.QUEUED, gateway.send("delete_message", payload))
+        assertEquals(2, rows.getAll().size)
+    }
+
     private class FakeConnection : SocketIoConnection {
         val packets = Channel<IncomingPacket>(Channel.UNLIMITED)
+        lateinit var callback: suspend (IncomingPacket) -> Unit
         val tokens = mutableListOf<String>()
         val sent = mutableListOf<Pair<String, Any?>>()
 
         override suspend fun run(token: String, onPacket: suspend (IncomingPacket) -> Unit) {
+            callback = onPacket
             tokens += token
             for (packet in packets) {
                 if (packet == IncomingPacket.EngineClose) return

@@ -9,6 +9,79 @@ import kotlin.test.Test
 class SocketOutboundRetryQueueTest {
 
     @Test
+    fun externalAdmissionPreservesClaimAndCompletionRetiresIt() {
+        val queue = SocketOutboundRetryQueue(1, 1000, 15000, 10, { 0L }, queueIdProvider())
+        queue.enqueue("send_message", null, "one", "private:bob")
+        val claim = assertNotNull(queue.claimReady())
+        val next = claim.copy(queueId = "late", dedupeKey = "two")
+        queue.reconcile(listOf(claim.copy(), next))
+        assertTrue(queue.claimed(claim))
+        assertNull(queue.claimReady())
+        queue.reconcile(listOf(next))
+        assertTrue(!queue.claimed(claim))
+        assertEquals(next, queue.claimReady())
+    }
+
+    @Test
+    fun preparingBeforeCommitDoesNotExposeOrReserveAnUnstoredMessage() {
+        val queue = SocketOutboundRetryQueue(1, 1000, 15000, 1, { 0L }, queueIdProvider())
+        val failed = queue.prepare("send_message", null, "op")
+        assertTrue(failed is SocketOutboundRetryQueue.EnqueueResult.Queued)
+        assertNull(queue.peekReady())
+        assertEquals(0, queue.size)
+        val retry = queue.prepare("send_message", null, "op")
+        assertTrue(retry is SocketOutboundRetryQueue.EnqueueResult.Queued)
+        queue.restoreItem(retry.item)
+        assertEquals(retry.item, queue.peekReady())
+        assertEquals(SocketOutboundRetryQueue.EnqueueResult.AlreadyQueued, queue.prepare("send_message", null, "op"))
+        assertEquals(SocketOutboundRetryQueue.EnqueueResult.QueueFull, queue.prepare("send_message", null, "next"))
+    }
+
+    @Test
+    fun onlyFourIndependentHeadsCanPrepareAndRestoresInvalidateClaims() {
+        val queue = SocketOutboundRetryQueue(1, 1000, 15000, 10, { 0L }, queueIdProvider())
+        for (i in listOf(1, 1, 2, 3, 4, 5)) queue.enqueue("send_message", null, null, "group:$i")
+        val claims = List(4) { assertNotNull(queue.claimReady()) }
+        assertEquals(listOf("group:1", "group:2", "group:3", "group:4"), claims.map { it.conversation })
+        assertNull(queue.claimReady())
+        assertNull(queue.millisUntilNextReady())
+        queue.defer(claims.first().queueId, 1000)
+        queue.release(claims.first())
+        assertEquals("group:5", queue.claimReady()?.conversation)
+        queue.replaceAll(claims.map { it.copy() })
+        assertTrue(claims.none(queue::claimed))
+        assertEquals("group:1", queue.claimReady()?.conversation)
+    }
+
+    @Test
+    fun retriesBlockOnlyTheSameConversation() {
+        val queue = SocketOutboundRetryQueue(1, 1000, 15000, 10, { 0L }, queueIdProvider())
+        val first = queue.enqueue("send_message", null, "one", "private:bob") as SocketOutboundRetryQueue.EnqueueResult.Queued
+        queue.enqueue("send_message", null, "two", "private:bob")
+        queue.enqueue("send_message", null, "three", "private:eve")
+        queue.markFailure(first.item.queueId)
+        val eve = assertNotNull(queue.peekReady())
+        assertEquals("three", eve.dedupeKey)
+        queue.markSuccess(eve.queueId)
+        assertNull(queue.peekReady())
+        assertEquals("one", queue.peekReady(1000)?.dedupeKey)
+        queue.markSuccess(first.item.queueId)
+        assertEquals("two", queue.peekReady()?.dedupeKey)
+    }
+
+    @Test
+    fun submissionsSurviveExtendedOutages() {
+        val queue = SocketOutboundRetryQueue(1, 1000, 15000, 10, { 0L }, queueIdProvider())
+        val item = (queue.enqueue("send_message", "body", "op") as SocketOutboundRetryQueue.EnqueueResult.Queued).item
+        repeat(1000) {
+            val retry = queue.markFailure(item.queueId) as SocketOutboundRetryQueue.FailureResult.RetryScheduled
+            assertTrue(retry.delayMs in 1..15000)
+            assertEquals("op", retry.item.dedupeKey)
+        }
+        assertEquals(1, queue.size)
+    }
+
+    @Test
     fun enqueueWithSameDedupeKey_onlyQueuesOnce() {
         val queue = SocketOutboundRetryQueue(
             maxRetries = 3,
@@ -39,7 +112,7 @@ class SocketOutboundRetryQueueTest {
             queueIdProvider = queueIdProvider(),
         )
 
-        val queued = queue.enqueue("send_message", payload = "hello", dedupeKey = "msg-2")
+        val queued = queue.enqueue("ephemeral", payload = "hello", dedupeKey = "msg-2")
         val queuedItem = (queued as SocketOutboundRetryQueue.EnqueueResult.Queued).item
 
         assertNotNull(queue.peekReady(now))

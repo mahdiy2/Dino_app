@@ -18,8 +18,17 @@ interface RealtimeSocketGateway : RealtimeSocketSubscriptions {
         QUEUED,
         ALREADY_QUEUED,
         QUEUE_FULL,
-        FAILED,
+        FAILED;
+
+        val accepted: Boolean get() = this == EMITTED || this == QUEUED || this == ALREADY_QUEUED
     }
+
+    val inboxProjection: com.dino.message.corefeature.data.socket.InboxProjection? get() = null
+
+    fun submissions(account: String, conversation: String):
+        kotlinx.coroutines.flow.Flow<List<com.dino.message.corefeature.data.socket.PendingSubmission>> =
+        kotlinx.coroutines.flow.flowOf(emptyList())
+    suspend fun resolveSubmission(account: String, id: String, cancel: Boolean) = Unit
 
     val queuedOutboundCount: StateFlow<Int>
 
@@ -33,4 +42,25 @@ interface RealtimeSocketGateway : RealtimeSocketSubscriptions {
         payload: Any? = null,
         dedupeKey: String? = null,
     ): EmitWithRetryResult
+}
+
+/** A retired screen must not send receipts or mutations via a replacement login. */
+internal class ConversationGateway(
+    private val gateway: RealtimeSocketGateway,
+    private val current: () -> Boolean,
+) : RealtimeSocketGateway by gateway {
+    override fun connect(forceReconnect: Boolean) = current() && gateway.connect(forceReconnect)
+    override fun isConnected() = current() && gateway.isConnected()
+    override suspend fun awaitConnected(timeoutMs: Long) = current() && gateway.awaitConnected(timeoutMs) && current()
+    override fun emit(event: String, payload: Any?) = current() && gateway.emit(event, payload)
+    override fun emitNonRetryable(event: String, payload: Any?, reason: String) =
+        current() && gateway.emitNonRetryable(event, payload, reason)
+
+    override suspend fun queueWithRetry(event: String, payload: Any?, dedupeKey: String?) =
+        if (current()) gateway.queueWithRetry(event, payload, dedupeKey)
+        else RealtimeSocketGateway.EmitWithRetryResult.FAILED
+
+    override fun registerListener(owner: String, event: String, listener: (Array<out Any>) -> Unit) {
+        if (current()) gateway.registerListener(owner, event) { args -> if (current()) listener(args) }
+    }
 }

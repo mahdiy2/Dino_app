@@ -30,6 +30,11 @@ class DesktopEncryptedSecureKeyValueStore(
 
     override fun putString(key: String, value: String) = putEncoded(key, STRING_PREFIX + value)
 
+    @Synchronized
+    override fun putStringsDurably(values: Map<String, String>) {
+        writeValues(readValues() + values.mapValues { STRING_PREFIX + it.value })
+    }
+
     override fun getString(key: String, defaultValue: String?): String? =
         getEncoded(key)?.takeIf { it.startsWith(STRING_PREFIX) }?.removePrefix(STRING_PREFIX)
             ?: defaultValue
@@ -50,24 +55,28 @@ class DesktopEncryptedSecureKeyValueStore(
             ?.toLongOrNull()
             ?: defaultValue
 
+    @Synchronized
     override fun remove(key: String): SecureKeyValueStore {
         val values = readValues().toMutableMap()
         if (values.remove(key) != null) writeValues(values)
         return this
     }
 
+    @Synchronized
     override fun clear() {
         Files.deleteIfExists(dataFile)
     }
 
     override fun apply() = Unit
 
+    @Synchronized
     private fun putEncoded(key: String, value: String) {
         val values = readValues().toMutableMap()
         values[key] = value
         writeValues(values)
     }
 
+    @Synchronized
     private fun getEncoded(key: String): String? = readValues()[key]
 
     private fun readValues(): Map<String, String> {

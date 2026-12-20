@@ -25,8 +25,9 @@ internal fun AndroidMediaSubmissionsDialog(onDismiss: () -> Unit) {
                 row.id, row.destination, row.state,
                 row.failure?.let { failure ->
                     runCatching { Json.decodeFromString<StringResourceContent>(failure).resolveWith(resolver) }
-                        .getOrDefault(failure)
+                        .getOrNull()
                 },
+                uploaded = row.result != null && row.destination.endsWith("chat"),
             )
         }
     }

@@ -7,9 +7,9 @@ import androidx.room.PrimaryKey
 @Entity(
     tableName = "messages",
     indices = [
-        Index(name = "index_messages_messageId", value = ["messageId"], unique = true),
+        Index(name = "index_messages_messageId", value = ["account", "messageId"], unique = true),
         Index(name = "index_messages_chatId", value = ["chatId"]),
-        Index(name = "index_messages_chatId_timestamp_id", value = ["chatId", "timestamp", "id"]),
+        Index(name = "index_messages_chatId_timestamp_id", value = ["account", "chatId", "timestamp", "id"]),
     ]
 )
 data class MessageLocalEntity(
@@ -30,4 +30,5 @@ data class MessageLocalEntity(
     val replyToSender: String? = null,
     val replyPreview: String? = null,
     val reactionsJson: String? = null,
+    @androidx.room.ColumnInfo(defaultValue = "''") val account: String = "",
 )

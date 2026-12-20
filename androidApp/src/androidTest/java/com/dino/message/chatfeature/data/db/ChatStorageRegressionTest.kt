@@ -9,6 +9,12 @@ import com.dino.message.corefeature.data.db.MessageDatabase
 import com.dino.message.groupfeature.data.db.GroupMessageDao
 import com.dino.message.groupfeature.data.local.GroupMessageLocalEntity
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
+import com.dino.message.corefeature.data.socket.RoomSocketOutboundQueueStore
+import com.dino.message.corefeature.data.socket.SealedStoryReply
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -39,6 +45,41 @@ class ChatStorageRegressionTest {
     @After
     fun tearDown() {
         database.close()
+    }
+
+    @Test
+    fun fileBackedInstancesObserveIndependentStoryAdmissions() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "invalidation-${UUID.randomUUID()}.db"
+        fun open() = MessageDatabase.configure(
+            Room.databaseBuilder(context, MessageDatabase::class.java, name).enableMultiInstanceInvalidation())
+        val reader = open()
+        try {
+            val writer = open()
+            try {
+                val account = "login:fixture:alice"
+                val observed = RoomSocketOutboundQueueStore(reader.socketOutboundQueueDao())
+                val external = RoomSocketOutboundQueueStore(writer.socketOutboundQueueDao())
+                assertTrue(observed.savedReplies(account).first().isEmpty())
+                withTimeout(10_000) {
+                    val notification = async { observed.savedReplies(account).first { it.isNotEmpty() } }
+                    // Binding the invalidation service is asynchronous on cold start.
+                    var sequence = 0L
+                    while (!notification.isCompleted) {
+                        delay(100)
+                        sequence++
+                        external.remember(account, sequence, "fixture",
+                            SealedStoryReply("probe-$sequence", "sealed", "wrapped"))
+                    }
+                    assertTrue(notification.await().all { it.operationId.startsWith("probe-") })
+                }
+            } finally {
+                writer.close()
+            }
+        } finally {
+            reader.close()
+            context.deleteDatabase(name)
+        }
     }
 
     @Test

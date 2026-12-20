@@ -11,6 +11,12 @@ internal class SharedSocketGatewayAdapter(
     private val gateway: SharedRealtimeGateway,
     private val scope: CoroutineScope,
 ) : RealtimeSocketGateway {
+    override val inboxProjection get() = gateway.inboxProjection
+
+    override fun submissions(account: String, conversation: String) = gateway.submissions(account, conversation)
+    override suspend fun resolveSubmission(account: String, id: String, cancel: Boolean) =
+        gateway.resolveSubmission(account, id, cancel)
+
     override val queuedOutboundCount = gateway.queuedOutboundCount
 
     override fun connect(forceReconnect: Boolean): Boolean {
@@ -42,16 +48,16 @@ internal class SharedSocketGatewayAdapter(
     }
 
     override fun emit(event: String, payload: Any?): Boolean {
-        if (!isConnected()) return false
+        if (SocketRetryPolicy.requiresRetry(event)) return false
+        if (!isConnected() && event !in MessageInbox.receiptEvents) return false
         scope.launch {
-            if (SocketRetryPolicy.requiresRetry(event)) gateway.send(event, payload)
-            else gateway.sendWithoutRetry(event, payload)
+            gateway.sendWithoutRetry(event, payload)
         }
         return true
     }
 
     override fun emitNonRetryable(event: String, payload: Any?, reason: String): Boolean {
-        if (!isConnected()) return false
+        if (SocketRetryPolicy.requiresRetry(event) || !isConnected()) return false
         scope.launch { gateway.sendWithoutRetry(event, payload) }
         return true
     }

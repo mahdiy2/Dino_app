@@ -21,6 +21,7 @@ import com.dino.message.groupfeature.domain.usecase.SaveGroupMessageUseCase
 import com.dino.message.groupfeature.domain.usecase.UploadGroupAttachmentUseCase
 import com.dino.message.groupfeature.presentation.viewmodel.GroupChatViewModel
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -66,6 +67,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -159,19 +162,28 @@ internal class SignedInFeatures(
     groupMessageStore: GroupMessageStore? = null,
     private val strings: StringResolver = FeatureStrings,
     private val conversationServices: MobileConversationServices? = null,
+    private val previousDraftKey: (suspend (String, String) -> String?)? = null,
     private val accountKey: () -> AccountKeyRecord? = { null },
     private val canSendEncrypted: () -> Boolean = { true },
     private val onAccountKeyChanged: (() -> Unit)? = null,
 ) : StateHolderFactory {
     private val groupMessageStore = conversationServices?.groupMessages ?: groupMessageStore
+    private val login = session.featureLogin()
+    private val partition = checkNotNull(session.messagingAccount(username))
+    private fun currentLogin() = session.featureLogin() === login && session.messagingAccount(username) == partition &&
+        session.ownsFeatureSession(username)
     private val sessionValues = SPrefManager(FeatureMemoryStore()).apply { setUsername(username) }
     private val auth = object : AuthSessionStore by sessionValues {
-        override fun getToken() = session.featureAccessToken()
+        override fun loginIdentity(): Any = login ?: sessionValues
+        override fun messagingAccount() = partition.takeIf { currentLogin() }
+        override fun getUsername() = username.takeIf { currentLogin() }
+        override fun getToken() = session.featureAccessToken(username).takeIf { currentLogin() }.orEmpty()
         override fun setToken(token: String) = Unit
-        override fun getPrivateKey() = accountKey()?.privateKey ?: sessionValues.getPrivateKey()
-        override fun canSendEncryptedMessages() = canSendEncrypted()
+        override fun acceptRefreshedToken(token: String) = currentLogin() && token == getToken()
+        override fun getPrivateKey() = if (currentLogin()) accountKey()?.privateKey ?: sessionValues.getPrivateKey() else null
+        override fun canSendEncryptedMessages() = currentLogin() && canSendEncrypted()
         override fun allowsLegacyEncryptedQueue() = accountKey()?.replacedOnPhone != true
-        override fun getPublicKey() = accountKey()?.publicKey ?: sessionValues.getPublicKey()
+        override fun getPublicKey() = if (currentLogin()) accountKey()?.publicKey ?: sessionValues.getPublicKey() else null
     }
     private val logger = FeatureLogger
     private val clock = object : AppClock {
@@ -189,36 +201,50 @@ internal class SignedInFeatures(
     }
     private val api = HttpAPIUtil(auth, CommonNetworkExceptionClassifier, logger, events, appConfig = config,
         renewFeatureSession = { previous ->
-            session.renewFeatureAccessToken(previous).also { if (it.isBlank()) expireSession() }
+            if (!currentLogin()) throw ShellSessionExpiredException()
+            session.renewFeatureAccessToken(previous, username).also {
+                if (it.isBlank()) expireSession()
+                if (!currentLogin()) throw ShellSessionExpiredException()
+            }
         })
     val safetyControls = SafetyControls(SafetyApi(http, auth, api) { username }, baseUrl)
     private val codec = KmpBase64Codec()
     private val threadApi = ThreadApiServiceImpl(
         http, auth, api, NoOpNetworkIssueReporter, strings,
+        storyReplies = (outboundQueue as? com.dino.message.corefeature.data.socket.StoryReplyStore)?.let {
+            com.dino.message.corefeature.data.socket.StoryReplyJournal(it, createPlatformMessageCrypto(), previousDraftKey)
+        },
         appClock = clock, appLogger = logger, base64Codec = codec,
     )
     private val thread = ThreadRepositoryImpl(threadApi)
     private fun createMediaReplay(id: String) = MediaReplayRequest(
-        id, session::featureAccessToken,
-        { token -> token.isNotBlank() || session.usesBrowserCookie },
+        id, { auth.getToken() },
+        { token -> currentLogin() && (token.isNotBlank() || session.usesBrowserCookie) },
         expectedAccount = username,
+        attachmentTransport = session.attachmentTransport,
     )
 
-    val pendingMedia = attachmentStage?.let { PendingFeatureMedia(it, username) }
+    val pendingMedia = attachmentStage?.let { PendingFeatureMedia(it, partition) }
 
     private fun foregroundReplay(slot: PendingFeatureMedia.Slot) =
-        ForegroundMediaReplay(http, pendingMedia, slot, ::createMediaReplay)
+        ForegroundMediaReplay({ http.mediaReplayCapability() }, pendingMedia, slot, ::createMediaReplay)
 
     private fun mobileMediaOutbox(slot: PendingFeatureMedia.Slot) =
         ForegroundMediaSubmissionOutbox(foregroundReplay(slot), mediaExecutor, ::finishMediaSubmission)
 
     private suspend fun finishMediaSubmission(command: MediaSubmissionCommand, id: String, result: String): Boolean {
+        if (!currentLogin()) return false
         val (event, prepared) = when (command) {
             is MediaSubmissionCommand.PrivateAttachment -> "send_message" to command.preparedMessage
             is MediaSubmissionCommand.GroupAttachment -> "send_group_message" to command.preparedMessage
             else -> return true
         }
-        val message = Json.parseToJsonElement(prepared).jsonObject
+        val original = Json.parseToJsonElement(prepared).jsonObject
+        val message = if (com.dino.message.corefeature.data.socket.TextSubmission.DRAFT in original) {
+            com.dino.message.corefeature.data.socket.TextSubmission.renewAttachment(
+                original, auth, createPlatformMessageCrypto(), previousDraftKey) ?: return false
+        } else original
+        if (!currentLogin()) return false
         if (onAccountKeyChanged != null && SocketRetryPolicy.requiresMessagingKey(event, message) &&
             (!canSendEncrypted() || !SocketRetryPolicy.canReplayWithKey(
                 message, auth.getPublicKey(), auth.allowsLegacyEncryptedQueue(),
@@ -245,22 +271,40 @@ internal class SignedInFeatures(
     }
 
     suspend fun waitForPendingMedia(): Boolean {
-        val recovery = startPendingMediaRecovery() ?: return false
-        try {
-            return recovery.await()
-        } catch (cancelled: CancellationException) {
-            recovery.cancel()
-            throw cancelled
+        if (!currentLogin() || networkStatus?.isConnected() != true) return false
+        val recovery = startPendingMediaRecovery()
+        return kotlinx.coroutines.coroutineScope {
+            val replies = async {
+                try {
+                    currentLogin() && threadApi.recoverSavedReplies()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            val gateway = realtime
+            gateway?.connect()
+            // The foreground may be awaiting this same application-owned job.
+            // Closing the feature scope still cancels it on a login change.
+            val uploaded = recovery?.await() ?: (pendingMedia == null)
+            val flushed = gateway == null || withTimeoutOrNull(10_000) {
+                gateway.queuedOutboundCount.first { it == 0 }
+            } != null
+            replies.await() && uploaded && flushed && currentLogin()
         }
     }
 
     private fun startPendingMediaRecovery(): Deferred<Boolean>? {
         mediaRecovery?.takeIf { it.isActive }?.let { return it }
-        if (networkStatus?.isConnected() != true) return null
+        if (!currentLogin() || networkStatus?.isConnected() != true) return null
         val storage = pendingMedia ?: return null
         return messagingScope.async {
             var completed = true
-            for (slot in PendingFeatureMedia.Slot.entries) {
+            val slots = PendingFeatureMedia.Slot.entries.sortedBy {
+                it != PendingFeatureMedia.Slot.PrivateAttachment && it != PendingFeatureMedia.Slot.GroupAttachment
+            }
+            for (slot in slots) {
                 val ids = try {
                     storage.listIds(slot)
                 } catch (cancelled: CancellationException) {
@@ -301,6 +345,17 @@ internal class SignedInFeatures(
     }
 
     suspend fun resumeMedia(entry: PendingFeatureMedia.Entry): String? {
+        if (!currentLogin()) return "Sign in to the original account to resume uploading."
+        val slot = when (entry.submission.command) {
+            is MediaSubmissionCommand.PrivateAttachment -> PendingFeatureMedia.Slot.PrivateAttachment
+            is MediaSubmissionCommand.GroupAttachment -> PendingFeatureMedia.Slot.GroupAttachment
+            else -> null
+        }
+        val cached = slot?.let { pendingMedia?.uploaded(it, entry.id) }
+        if (cached != null) {
+            return if (finishMediaSubmission(entry.submission.command, entry.id, cached)) null
+            else "Could not queue the uploaded attachment."
+        }
         when (http.mediaReplayCapability()) {
             false -> return "This server does not support recovering the upload."
             null -> return "Could not check upload support. Check your connection and retry."
@@ -312,6 +367,7 @@ internal class SignedInFeatures(
         }
         return when (result) {
             is Resource.Success -> {
+                if (slot != null) pendingMedia?.checkpoint(slot, entry.id, result.data)
                 if (!finishMediaSubmission(entry.submission.command, entry.id, result.data)) {
                     return "Could not queue the uploaded attachment."
                 }
@@ -331,6 +387,7 @@ internal class SignedInFeatures(
         createSharedRealtimeGateway(
             baseUrl, auth, it, messagingScope, currentTimeMillis, session.usesBrowserCookie,
             manageMessagingKey = onAccountKeyChanged != null,
+            preparer = com.dino.message.corefeature.data.socket.TextPreparer(auth, createPlatformMessageCrypto(), chats, groups, previousDraftKey),
         )
     }
 
@@ -348,12 +405,26 @@ internal class SignedInFeatures(
             onAccountKeyChanged?.let { refresh ->
                 gateway.registerListener("phone-key", "account_public_key_updated") { refresh() }
             }
+            var storyRecovery: kotlinx.coroutines.Job? = null
+            gateway.registerListener("story-recovery", "connected") { args ->
+                val data = args.firstOrNull() as? JsonObject ?: return@registerListener
+                if (currentLogin() && data["username"] == JsonPrimitive(username)) {
+                    storyRecovery?.cancel()
+                    storyRecovery = messagingScope.launch {
+                        threadApi.onStoryReplyCapability(partition, data["story_reply_v2"] == JsonPrimitive(true)) {
+                            currentLogin() && gateway.connectionState.value == SharedRealtimeGateway.State.CONNECTED
+                        }
+                    }
+                }
+            }
             gateway.connect()
             gateway.connectionState.collect { state ->
                 if (state == SharedRealtimeGateway.State.CONNECTED) onAccountKeyChanged?.invoke()
+                else storyRecovery?.cancel()
                 if (state == SharedRealtimeGateway.State.AUTH_REJECTED) {
-                    val previous = session.featureAccessToken()
-                    val refreshed = session.renewFeatureAccessToken(previous)
+                    if (!currentLogin()) return@collect
+                    val previous = session.featureAccessToken(username)
+                    val refreshed = session.renewFeatureAccessToken(previous, username)
                     if (refreshed.isBlank()) expireSession()
                     else if (refreshed != previous) gateway.connect()
                 }
@@ -472,6 +543,7 @@ internal class SignedInFeatures(
                 val keyApi = session as AccountKeyApi
                 SharePostBottomSheetViewModel(
                     strings, events, GetDetailedContactsUseCase(contacts), ListGroupsUseCase(groups),
+                    useDurableDrafts = onAccountKeyChanged != null,
                     loadRecipientKey = chats::getReceiverPublicKey,
                     getGroupDetailUseCase = GetGroupDetailUseCase(groups),
                     saveGroupMessage = store::saveGroupMessage,
@@ -569,12 +641,7 @@ internal class SignedInFeatures(
                     clearMessagingSession()
                     try {
                         conversationServices?.clear?.invoke()
-                        val storage = pendingMedia
-                        if (storage != null) storage.exclusive {
-                            for (slot in PendingFeatureMedia.Slot.entries) {
-                                for (id in storage.listIds(slot)) storage.remove(slot, id)
-                            }
-                        }
+                        // Retain account-scoped staged files until committed handoff or explicit cancellation.
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
@@ -626,7 +693,7 @@ internal class SignedInFeatures(
                                 video = edit.video?.let { ProfileUpdateImage(prepared.files.last().file) },
                             )
                             emitAll(submission.submitWith(update).flowOn(prepared.context).onEach {
-                                if (it is Resource.Success) replay.completed()
+                                if (it is Resource.Success) replay.completed(prepared)
                             })
                         }
                     }
@@ -669,9 +736,9 @@ internal class SignedInFeatures(
             },
             crypto = createPlatformMessageCrypto(),
             events = events,
-            readCache = if (historyCache == null) null else ({ historyCache.read(username, conversation) }),
-            writeCache = if (historyCache == null) null else ({ page -> historyCache.write(username, conversation, page) }),
-            attachmentStage = attachmentStage?.let { EncryptedConversationAttachmentStage(it, username, conversation) },
+            readCache = if (historyCache == null) null else ({ historyCache.read(partition, conversation) }),
+            writeCache = if (historyCache == null) null else ({ page -> historyCache.write(partition, conversation, page) }),
+            attachmentStage = attachmentStage?.let { EncryptedConversationAttachmentStage(it, partition, conversation) },
             receipts = realtime?.let { ConversationReceipts(route, username, it) },
             gateway = realtime,
             sendMessage = realtime?.let { gateway ->

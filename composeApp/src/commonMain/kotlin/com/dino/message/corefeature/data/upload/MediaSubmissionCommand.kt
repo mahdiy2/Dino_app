@@ -10,6 +10,7 @@ data class StagedMedia(
     val durationMs: Long?,
     val trackTitle: String? = null,
     val trackArtist: String? = null,
+    val wrappedMediaKeyV1: String? = null,
 )
 
 @Serializable

@@ -83,7 +83,9 @@ data class StoryLikeResult(
 data class StoryReplyResult(
     val story_id: Long,
     val recipient: String,
-    val message: String
+    val message: String,
+    val client_message_id: String? = null,
+    val message_id: String? = null
 )
 
 @Serializable

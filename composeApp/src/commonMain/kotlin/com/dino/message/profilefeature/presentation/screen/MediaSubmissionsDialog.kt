@@ -6,6 +6,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
@@ -19,6 +26,7 @@ data class MediaSubmissionEntry(
     val destination: String,
     val state: String,
     val failure: String? = null,
+    val uploaded: Boolean = false,
 )
 
 @Composable
@@ -29,6 +37,23 @@ fun MediaSubmissionsDialog(
     onRemove: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var discard by remember { mutableStateOf<MediaSubmissionEntry?>(null) }
+    entries.firstOrNull { it == discard }?.let { target ->
+        AlertDialog(
+            onDismissRequest = { discard = null },
+            title = { Text(stringResource(Res.string.media_submission_confirm_title)) },
+            text = { Text(stringResource(Res.string.media_submission_confirm_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    discard = null
+                    onRemove(target.id)
+                }) { Text(stringResource(Res.string.media_submission_discard)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { discard = null }) { Text(stringResource(Res.string.cancel)) }
+            },
+        )
+    }
     DinoSettingsSheet(
         title = stringResource(Res.string.media_submission_title),
         closeLabel = stringResource(Res.string.media_submission_close),
@@ -46,7 +71,9 @@ fun MediaSubmissionsDialog(
                             hasProgress = entry.state == "pending" && entry.id in progress,
                             progress = progress[entry.id],
                             onRetry = { onRetry(entry.id) },
-                            onRemove = { onRemove(entry.id) },
+                            onRemove = {
+                                if (entry.state == "complete") onRemove(entry.id) else discard = entry
+                            },
                         )
                     }
                 }
@@ -73,10 +100,12 @@ private fun MediaSubmissionRow(
         else -> Res.string.media_submission_post
     }
     val status = when (entry.state) {
-        "pending" -> Res.string.media_submission_pending
+        "pending" -> if (entry.uploaded) Res.string.media_submission_waiting_send
+            else Res.string.media_submission_pending
         "complete" -> if (entry.destination.endsWith("chat")) Res.string.media_submission_handed_off
             else Res.string.media_submission_complete
-        else -> Res.string.media_submission_failed
+        else -> if (entry.uploaded) Res.string.media_submission_waiting_send
+            else Res.string.media_submission_failed
     }
     Column(
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -103,7 +132,7 @@ private fun MediaSubmissionRow(
                 DinoButton(stringResource(Res.string.media_submission_retry), onRetry)
             }
             DinoButton(
-                stringResource(if (entry.state == "pending") Res.string.cancel else Res.string.media_submission_dismiss),
+                stringResource(if (entry.state == "complete") Res.string.media_submission_dismiss else Res.string.media_submission_discard),
                 onRemove,
             )
         }

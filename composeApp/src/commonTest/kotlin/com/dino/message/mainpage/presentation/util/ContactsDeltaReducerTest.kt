@@ -9,6 +9,30 @@ import kotlin.test.Test
 class ContactsDeltaReducerTest {
 
     @Test
+    fun overlappingOffsetPageCannotDuplicateOrRewindLiveContacts() {
+        val live = MessageList("alice", "Alice", time = "new", newMessage = true)
+        val next = MessageList("bob", "Bob", time = "older")
+        val merged = ContactsDeltaReducer.mergePage(
+            listOf(live), listOf(live.copy(time = "old", newMessage = false), next, next),
+            false, emptySet(), emptySet(),
+        )
+        assertEquals(listOf(live, next), merged)
+    }
+
+    @Test
+    fun refreshKeepsNewArrivalAndReadDuringFetchButDropsUnrelatedOldRows() {
+        val live = MessageList("alice", "alice", time = "new", newMessage = true, lastMessageType = "image")
+        val opened = MessageList("bob", "Bob", time = "earlier")
+        val page = listOf(opened.copy(newMessage = true), MessageList("alice", "Alice", time = "old"))
+        val merged = ContactsDeltaReducer.mergePage(
+            listOf(live, opened, MessageList("gone", "Gone", time = "")), page,
+            true, setOf("alice"), setOf("bob"),
+        )
+        assertEquals(listOf(live.copy(displayName = "Alice"), opened), merged)
+        assertEquals(page, ContactsDeltaReducer.mergePage(merged, page, true, emptySet(), emptySet()))
+    }
+
+    @Test
     fun apply_updatesExistingContact_movesItToTop_andUsesDeltaValues() {
         val contacts = listOf(
             MessageList(

@@ -130,6 +130,7 @@ import org.koin.dsl.module
 val viewModelModule = module {
     factory {
         ClearLocalSessionUseCase(
+            session = get(),
             localSessionCleaner = get(),
             localMessageStoreCleaner = get(),
             activeConversationStateCleaner = get(),

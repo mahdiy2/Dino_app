@@ -25,7 +25,7 @@ public object SocketRetryPolicy {
 
     fun requiresMessagingKey(event: String, payload: JsonObject): Boolean =
         event == PRIVATE_SEND_EVENT ||
-            (event == GROUP_SEND_EVENT && listOf("encrypted_keys", "recipient_key_records", "group_key_ref").any(payload::containsKey))
+            (event == GROUP_SEND_EVENT && listOf(TextSubmission.DRAFT, "encrypted_keys", "recipient_key_records", "group_key_ref").any(payload::containsKey))
 
     fun senderMessagingKey(payload: JsonObject): String? =
         payload.string("sender_public_key", "").takeIf { it.isNotBlank() }
@@ -39,6 +39,67 @@ public object SocketRetryPolicy {
     fun bindMessagingKey(payload: JsonObject, publicKey: String): JsonObject =
         JsonObject(payload + ("sender_public_key" to JsonPrimitive(publicKey)))
 
+    fun matchesOwner(payload: JsonObject, account: String): Boolean =
+        if (TextSubmission.DRAFT in payload || "_local_owner" in payload)
+            payload.string("_local_owner", "") == account && account.isNotBlank()
+        else true
+
+    fun conversation(event: String, payload: JsonObject?): String? = when (event) {
+        PRIVATE_SEND_EVENT -> payload?.string("to", "")?.takeIf { it.isNotBlank() }?.let { "private:$it" }
+        PRIVATE_DELETE_EVENT, PRIVATE_DELETE_FOR_ME_EVENT -> payload?.string("chat_id", "")?.takeIf { it.isNotBlank() }?.let { "private:$it" }
+        GROUP_SEND_EVENT, GROUP_DELETE_EVENT, GROUP_DELETE_FOR_ME_EVENT -> payload?.string("group_id", "")?.toIntOrNull()?.let { "group:$it" }
+        else -> null
+    }
+
+    fun rejectionScope(payload: JsonObject): String? = when {
+        "operation" in payload -> deletionKey(payload)
+        "group_id" in payload -> autoDedupeKey(GROUP_SEND_EVENT, payload)
+        "to" in payload -> autoDedupeKey(PRIVATE_SEND_EVENT, payload)
+        else -> null
+    }
+
+    private fun deletionKey(payload: JsonObject): String? {
+        val event = payload.string("operation", "")
+        if (!requiresRetry(event) || isSubmission(event) || conversation(event, payload) == null) return null
+        return autoDedupeKey(event, payload)
+    }
+
+    fun rejection(payload: JsonObject): Pair<String, String>? {
+        if ("operation" in payload) {
+            val code = payload.string("code", "")
+            if (code !in setOf("delete_not_found", "delete_forbidden", "not_group_member") ||
+                deletionKey(payload) == null) return null
+            return payload.string("message_id", "") to code
+        }
+        val id = payload.string("client_message_id", "").takeIf { it.isNotBlank() } ?: return null
+        val code = payload.string("code", "")
+        return when (code) {
+            "blocked", "stale_sender_key", "stale_recipient_key", "invalid_content", "invalid_message_type",
+            "missing_group_id", "not_group_member", "missing_message_or_attachment",
+            "invalid_attachment_payload", "missing_group_key_material" -> id to code
+            else -> null
+        }
+    }
+
+    fun isSubmission(event: String) = event == PRIVATE_SEND_EVENT || event == GROUP_SEND_EVENT
+
+    private val confirmations = mapOf(
+        "message_sent" to PRIVATE_SEND_EVENT,
+        "group_message_sent" to GROUP_SEND_EVENT,
+        "message_delete_confirmed" to PRIVATE_DELETE_EVENT,
+        "message_delete_for_me_confirmed" to PRIVATE_DELETE_FOR_ME_EVENT,
+        "group_message_delete_confirmed" to GROUP_DELETE_EVENT,
+        "group_message_delete_for_me_confirmed" to GROUP_DELETE_FOR_ME_EVENT,
+    )
+    val confirmationEvents get() = confirmations.keys
+
+    fun acceptanceKey(event: String, payload: JsonObject?): String? {
+        val request = confirmations[event] ?: return null
+        if (payload == null || payload.string("message_id", "").isBlank() ||
+            conversation(request, payload) == null) return null
+        return autoDedupeKey(request, payload)
+    }
+
     fun requiresRetry(event: String): Boolean {
         return retryRequiredEvents.contains(event)
     }
@@ -47,7 +108,8 @@ public object SocketRetryPolicy {
         if (!requiresRetry(event)) return null
         val jsonPayload = payload ?: return null
         val clientMessageId = jsonPayload.string("client_message_id", "").trim()
-        if (clientMessageId.isBlank()) return null
+        if (isSubmission(event) && clientMessageId.isBlank()) return null
+        if (!isSubmission(event) && jsonPayload.string("message_id", "").isBlank()) return null
 
         return when (event) {
             PRIVATE_SEND_EVENT -> {

@@ -9,7 +9,7 @@ fun createMessageDatabaseBuilder(context: Context): RoomDatabase.Builder<Message
         context.applicationContext,
         MESSAGE_DATABASE_NAME,
         MessageDatabaseConstructor::initialize,
-    )
+    ).enableMultiInstanceInvalidation()
 
 fun buildMessageDatabase(context: Context): MessageDatabase =
     MessageDatabase.configure(createMessageDatabaseBuilder(context))

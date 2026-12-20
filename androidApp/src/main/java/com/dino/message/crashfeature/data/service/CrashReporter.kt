@@ -28,6 +28,13 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+interface SocketDiagnostics {
+    fun addBreadcrumb(message: String, category: String = DEFAULT_BREADCRUMB_CATEGORY)
+    fun reportSocketOutboundQueueIssue(
+        issueType: String, event: String, reason: String, attempts: Int, dedupeKey: String?,
+    )
+}
+
 class CrashReporter constructor(
     private val crashLogDao: CrashLogDao,
     private val crashLogApiService: CrashLogApiService,
@@ -38,7 +45,7 @@ class CrashReporter constructor(
     private val appProcessController: AppProcessController,
     private val crashLogBuilder: CrashLogBuilder,
     private val crashUiLauncher: CrashUiLauncher,
-) : NetworkIssueReporter {
+) : NetworkIssueReporter, SocketDiagnostics {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val isHandlerInstalled = AtomicBoolean(false)
     private val isFlushing = AtomicBoolean(false)
@@ -57,9 +64,9 @@ class CrashReporter constructor(
         backgroundTaskScheduler.schedule(BackgroundTask.CRASH_LOG_RETRY)
     }
 
-    fun addBreadcrumb(
+    override fun addBreadcrumb(
         message: String,
-        category: String = DEFAULT_BREADCRUMB_CATEGORY,
+        category: String,
     ) {
         val normalizedMessage = message.trim().trimTo(MAX_BREADCRUMB_MESSAGE_LENGTH)
         if (normalizedMessage.isBlank()) return
@@ -83,7 +90,7 @@ class CrashReporter constructor(
         }
     }
 
-    fun reportSocketOutboundQueueIssue(
+    override fun reportSocketOutboundQueueIssue(
         issueType: String,
         event: String,
         reason: String,
@@ -94,7 +101,6 @@ class CrashReporter constructor(
         val normalizedIssueType = issueType.trim().ifBlank { "SocketOutboundQueueIssue" }
         val normalizedEvent = event.trim().ifBlank { "unknown_event" }
         val normalizedReason = reason.trim().ifBlank { "unspecified" }
-        val normalizedDedupeKey = dedupeKey?.trim()?.takeIf { it.isNotBlank() }
         addBreadcrumb(
             category = "socket_queue",
             message = "$normalizedIssueType event=$normalizedEvent reason=$normalizedReason attempts=$attempts"
@@ -107,10 +113,6 @@ class CrashReporter constructor(
             append(normalizedReason)
             append(" attempts=")
             append(attempts)
-            if (normalizedDedupeKey != null) {
-                append(" dedupe_key=")
-                append(normalizedDedupeKey)
-            }
         }.trimTo(MAX_EXCEPTION_MESSAGE_LENGTH)
 
         val stackTrace = buildString {
@@ -125,11 +127,6 @@ class CrashReporter constructor(
             append('\n')
             append("attempts=")
             append(attempts)
-            if (normalizedDedupeKey != null) {
-                append('\n')
-                append("dedupe_key=")
-                append(normalizedDedupeKey)
-            }
         }.trimTo(MAX_STACK_TRACE_LENGTH)
 
         val crashLog = crashLogBuilder.buildCrashLog(
@@ -138,7 +135,7 @@ class CrashReporter constructor(
             exceptionType = normalizedIssueType.trimTo(MAX_EXCEPTION_TYPE_LENGTH),
             exceptionMessage = detailMessage,
             stackTrace = stackTrace,
-            username = sPrefManager.getUsername(),
+            username = null,
             occurredAtEpochMillis = now,
             createdAtEpochMillis = now,
         )

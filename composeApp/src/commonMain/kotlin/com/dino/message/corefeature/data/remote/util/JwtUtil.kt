@@ -39,6 +39,8 @@ suspend fun ensureFreshAccessTokenIfNearExpiry(
     thresholdSeconds: Long = 90L,
     base64Codec: Base64Codec,
 ) {
+    val login = sPrefManager.loginIdentity()
+    val previous = sPrefManager.getToken()
     val submission = currentMediaReplayRequest()
     val accessToken = (submission?.requireCurrentAccount() ?: sPrefManager.getToken())
         .trim()
@@ -60,7 +62,8 @@ suspend fun ensureFreshAccessTokenIfNearExpiry(
             .trim()
         if (refreshedToken.isNotBlank()) {
             submission?.requireCurrentAccount()
-            sPrefManager.setToken(refreshedToken)
+            if (login === sPrefManager.loginIdentity() && previous == sPrefManager.getToken())
+                sPrefManager.acceptRefreshedToken(refreshedToken)
         }
     } catch (changed: MediaReplayAccountChanged) {
         throw changed

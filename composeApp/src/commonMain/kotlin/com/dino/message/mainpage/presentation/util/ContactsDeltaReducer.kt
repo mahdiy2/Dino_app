@@ -9,6 +9,31 @@ data class ContactsDeltaApplyResult(
 
 object ContactsDeltaReducer {
 
+    /** Offset pages can overlap after a live insertion. Only changes received
+     * during this refresh have precedence over its server snapshot. */
+    fun mergePage(
+        current: List<MessageList?>,
+        page: List<MessageList>,
+        refresh: Boolean,
+        live: Set<String>,
+        opened: Set<String>,
+    ): List<MessageList> {
+        val retained = current.filterNotNull().filter { !refresh || it.username in live }
+        val result = retained.associateByTo(linkedMapOf()) { it.username }
+        for (incoming in page) {
+            val name = incoming.username
+            val existing = result[name]
+            if (existing != null && !refresh) continue
+            val item = if (existing == null) incoming else incoming.copy(
+                time = existing.time,
+                lastMessageType = existing.lastMessageType,
+                newMessage = existing.newMessage,
+            )
+            result[name] = if (name in opened) item.copy(newMessage = false) else item
+        }
+        return result.values.toList()
+    }
+
     fun apply(
         currentContacts: List<MessageList?>,
         contactUsername: String,

@@ -15,6 +15,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSFileProtectionKey
+import platform.Foundation.NSFileProtectionCompleteUntilFirstUserAuthentication
 import platform.Foundation.NSUUID
 import platform.Foundation.create
 import platform.posix.memcpy
@@ -36,7 +38,10 @@ internal class IosAttachmentStageStorage(private val directory: String) : Listab
                 val data = NSData.create(bytes = pinned.addressOf(0), length = bytes.size.toULong())
                 val temporary = "$directory/${NSUUID().UUIDString}.pending"
                 try {
-                    check(manager.createFileAtPath(temporary, data, null)) { "Unable to stage media" }
+                    val protection = mapOf<Any?, Any?>(
+                        NSFileProtectionKey to NSFileProtectionCompleteUntilFirstUserAuthentication,
+                    )
+                    check(manager.createFileAtPath(temporary, data, protection)) { "Unable to stage media" }
                     check(manager.moveItemAtPath(temporary, path, null)) { "Unable to commit staged media" }
                 } finally {
                     if (manager.fileExistsAtPath(temporary)) manager.removeItemAtPath(temporary, null)

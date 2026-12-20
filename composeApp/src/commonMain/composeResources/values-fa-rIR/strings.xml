@@ -377,6 +377,10 @@
     <string name="media_submission_music">پست موسیقی</string>
     <string name="media_submission_story">داستان</string>
     <string name="media_submission_post">پست</string>
+    <string name="media_submission_confirm_title">بارگذاری ذخیره‌شده حذف شود؟</string>
+    <string name="media_submission_confirm_body">فایل‌های ذخیره‌شده حذف می‌شوند و تلاش‌های بعدی متوقف خواهند شد. بارگذاری یا پیامی که قبلاً ارسال شده قابل بازگردانی نیست.</string>
+    <string name="media_submission_discard">حذف</string>
+    <string name="media_submission_waiting_send">بارگذاری شد. در انتظار قرار گرفتن پیام در صف ارسال.</string>
     <string name="media_submission_pending">در انتظار بارگذاری</string>
     <string name="media_submission_handed_off">بارگذاری شد و در صف ارسال است</string>
     <string name="media_submission_complete">انجام شد</string>

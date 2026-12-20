@@ -47,7 +47,7 @@ class HaveRefreshTokenAPIImpl constructor(
                 throw RefreshTokenExpiredException("Refresh token is missing")
             }
 
-            submission?.requireAccountToken(refreshToken)
+            submission?.requireRefreshToken(refreshToken)
             val response = httpClient.post(CoreRoute.GetToken.url) {
                 headers {
                     remove(HttpHeaders.Authorization)
@@ -55,7 +55,7 @@ class HaveRefreshTokenAPIImpl constructor(
                 }
             }
 
-            submission?.requireCurrentAccount()
+            submission?.requireRefreshToken(refreshToken)
             if (
                 response.status == HttpStatusCode.Unauthorized ||
                 response.status == HttpStatusCode.UnprocessableEntity
@@ -80,7 +80,7 @@ class HaveRefreshTokenAPIImpl constructor(
                 appLogger?.error("HaveRefreshTokenAPI", "getToken: received malformed access token")
                 ""
             } else {
-                submission?.requireAccountToken(newAccessToken)
+                submission?.requireReplacementToken(newAccessToken)
                 newAccessToken
             }
         } catch (e: MediaReplayAccountChanged) {

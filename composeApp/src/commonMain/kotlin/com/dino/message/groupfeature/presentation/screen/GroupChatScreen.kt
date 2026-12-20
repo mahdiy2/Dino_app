@@ -148,6 +148,7 @@ fun GroupChatScreen(
     var mediaViewerUrl by remember { mutableStateOf<String?>(null) }
     var mediaViewerIsVideo by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
+    var savingDraft by remember { mutableStateOf(false) }
     // The full-size conversation is recorded independently of popup and dialog windows.
     val toolbarHaze = rememberDinoGlassButtonBackdrop()
     var selectedMessage by remember { mutableStateOf<GroupMessageEntity?>(null) }
@@ -599,36 +600,44 @@ fun GroupChatScreen(
         },
         bottomBar = {
             DinoConversationComposerBackdrop(toolbarHaze) {
-                if (!isPublicRoom && !encryptedMessagingReady) {
-                    PhoneMessagingUnavailableBar(viewModel::openPrivateKeyResetDialog, glass = true)
-                } else ChatScreenBottomAppBar(
-                    draftText = draft,
-                    textDirection = { rememberSharedLayoutDirection(it) },
-                    onSendClicked = {
-                        viewModel.sendTextMessage(it)
-                        draft = ""
-                    },
-                    onInputTextChanged = {
-                        draft = it
-                        viewModel.onComposerTextChanged(it)
-                    },
-                    onPickImage = { chooseAttachment(UploadMediaCategory.Image) },
-                    onPickVideo = { chooseAttachment(UploadMediaCategory.Video) },
-                    onVoiceRecordStart = {
-                        microphone.request { granted ->
-                            if (granted) viewModel.startRecording()
-                            else platformUiEffect.showToast(microphoneError)
-                        }
-                    },
-                    onVoiceRecordStop = { viewModel.stopRecordingAndSend() },
-                    onVoiceRecordCancel = { viewModel.cancelRecording() },
-                    isRecording = isRecording,
-                    recordingDurationMs = recordingDurationMs,
-                    enabled = !isUploading,
-                    replySenderName = replyingTo?.sender,
-                    replyPreviewText = replyingTo?.content,
-                    onDismissReply = { viewModel.clearReply() }
-                )
+                Column {
+                    com.dino.message.chatfeature.presentation.component.SubmissionControls(viewModel.submissions, viewModel::resolveSubmission)
+                    if (!isPublicRoom && !encryptedMessagingReady) {
+                        PhoneMessagingUnavailableBar(viewModel::openPrivateKeyResetDialog, glass = true)
+                    } else ChatScreenBottomAppBar(
+                        draftText = draft,
+                        textDirection = { rememberSharedLayoutDirection(it) },
+                        onSendClicked = { message ->
+                            if (!savingDraft && message.isNotBlank()) {
+                                savingDraft = true
+                                viewModel.sendTextMessage(message) { saved ->
+                                    if (saved && draft == message) draft = ""
+                                    savingDraft = false
+                                }
+                            }
+                        },
+                        onInputTextChanged = {
+                            draft = it
+                            viewModel.onComposerTextChanged(it)
+                        },
+                        onPickImage = { chooseAttachment(UploadMediaCategory.Image) },
+                        onPickVideo = { chooseAttachment(UploadMediaCategory.Video) },
+                        onVoiceRecordStart = {
+                            microphone.request { granted ->
+                                if (granted) viewModel.startRecording()
+                                else platformUiEffect.showToast(microphoneError)
+                            }
+                        },
+                        onVoiceRecordStop = { viewModel.stopRecordingAndSend() },
+                        onVoiceRecordCancel = { viewModel.cancelRecording() },
+                        isRecording = isRecording,
+                        recordingDurationMs = recordingDurationMs,
+                        enabled = !isUploading,
+                        replySenderName = replyingTo?.sender,
+                        replyPreviewText = replyingTo?.content,
+                        onDismissReply = { viewModel.clearReply() }
+                    )
+                }
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
@@ -692,6 +701,7 @@ fun GroupChatScreen(
                                         onPostShareClick = { postId ->
                                             viewModel.openSharedPost(postId)
                                         },
+                                        onViewed = viewModel::sendGroupRead,
                                         onLoadOlder = viewModel::loadOlderHistoryIfNeeded
                                     )
                                 }
@@ -730,6 +740,7 @@ fun GroupChatScreen(
                             onPostShareClick = { postId ->
                                 viewModel.openSharedPost(postId)
                             },
+                            onViewed = viewModel::sendGroupRead,
                             onLoadOlder = viewModel::loadOlderHistoryIfNeeded
                         )
                     }

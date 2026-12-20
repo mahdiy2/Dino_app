@@ -2,6 +2,10 @@
 
 package com.dino.message.chatfeature.presentation.viewmodel
 
+import com.dino.message.chatfeature.data.remote.dto.PrivateHistoryMessageDto
+import com.dino.message.chatfeature.data.remote.dto.toDomain
+import com.dino.message.corefeature.data.socket.projectInbox
+
 import com.dino.message.chatfeature.domain.model.MessageAttachment
 import com.dino.message.corefeature.data.upload.MediaSubmissionOutbox
 import com.dino.message.corefeature.data.upload.MediaSubmissionCommand
@@ -86,7 +90,7 @@ class ChatViewModel constructor(
     private val followUserUseCase: FollowUserUseCase,
     private val chatRepository: ChatRepository,
     private val isTrackInPlaylistUseCase: IsTrackInPlaylistUseCase,
-    private val appSocketManager: RealtimeSocketGateway,
+    appSocketManager: RealtimeSocketGateway,
     private val appNotificationController: AppNotificationController,
     private val stringResolver: StringResolver,
     private val appLogger: AppLogger,
@@ -108,11 +112,6 @@ class ChatViewModel constructor(
         private const val SENT_MESSAGE_PLACEHOLDER = "Sent message"
     }
 
-    private data class SenderEncryptedPayload(
-        val encryptedMessage: String,
-        val encryptedKey: String,
-    )
-
     private data class PendingSentResolution(
         val clientMessageId: String,
         val message: MessageEntity,
@@ -120,6 +119,24 @@ class ChatViewModel constructor(
 
     private val receiverPublicKey = mutableStateOf<String?>(null)
     private var receiverEncryptionPublicKey: RsaPublicKey? = null
+
+    private val login = spref.loginIdentity()
+    private val partition = spref.messagingAccount().orEmpty()
+    private fun currentPartition() = spref.messagingAccount()?.takeIf { login === spref.loginIdentity() }
+    private val appSocketManager = com.dino.message.corefeature.domain.socket.ConversationGateway(appSocketManager) {
+        currentPartition() == partition
+    }
+    val submissions by lazy { appSocketManager.submissions(partition, "private:$chatId") }
+
+    fun resolveSubmission(item: com.dino.message.corefeature.data.socket.PendingSubmission, cancel: Boolean) {
+        viewModelScope.launch {
+            if (currentPartition() == partition) appSocketManager.resolveSubmission(partition, item.queueId, cancel)
+            if (cancel) {
+                consumePendingSentMessage(item.clientId)
+                removePendingVisibleMessage(item.clientId)
+            }
+        }
+    }
 
     private val _messages = MutableStateFlow<List<MessageEntity>>(emptyList())
     val messages: StateFlow<List<MessageEntity>> = _messages.asStateFlow()
@@ -189,7 +206,7 @@ class ChatViewModel constructor(
 
     private var getPublicKey = false
     private var isSocketConnecting = false
-    private val socketOwner = "ChatViewModel-$chatId"
+    private val socketOwner = "ChatViewModel-$chatId-${com.dino.message.corefeature.data.remote.util.CommonUuid.randomUuidString()}"
     private val currentUsername: String = spref.getUsername().orEmpty().ifBlank { "self" }
     private val pendingSentMessagesByClientId = linkedMapOf<String, MessageEntity>()
     private val pendingSentMessageOrder = ArrayDeque<String>()
@@ -206,7 +223,34 @@ class ChatViewModel constructor(
     private var loadedLocalMessageCount = 0
     private var totalLocalMessageCount = 0
 
+    private fun observeInbox() = viewModelScope.launch {
+        val projection = appSocketManager.inboxProjection ?: return@launch
+        projection.projectInbox(partition, "private:$chatId", ::currentPartition, { loadMessages() }) { row, json ->
+            if (row.ciphertext.isEmpty()) {
+                chatRepository.deleteMessageByMessageId(row.id)
+                clearMessageStatus(row.id)
+            } else {
+                val history = json.decodeFromString<PrivateHistoryMessageDto>(row.ciphertext).toDomain()
+                check(history.messageId == row.id)
+                val entity = withContext(Dispatchers.Default) { mapHistoryMessageToEntity(history) } ?: return@projectInbox false
+                if (currentPartition() != partition || entity.content == PRIVATE_DECRYPTION_FALLBACK || entity.content == SENT_MESSAGE_PLACEHOLDER) return@projectInbox false
+                chatRepository.upsertMessagesByMessageId(listOf(entity))
+                resolvePendingMessagesFromHistory(listOf(history))
+                if (entity.senderOrReceiver == currentUsername) {
+                    val status = json.parseToJsonElement(row.ciphertext) as JsonObject
+                    when {
+                        status["read"] == JsonPrimitive(true) -> markMessageAsSeen(row.id)
+                        status["delivered"] == JsonPrimitive(true) -> markMessageAsDelivered(row.id)
+                        else -> markMessageAsSent(row.id)
+                    }
+                }
+            }
+            true
+        }
+    }
+
     init {
+        observeInbox()
         loadMessages(resetPaging = true)
         viewModelScope.launch {
             syncHistoryOnOpen()
@@ -223,7 +267,7 @@ class ChatViewModel constructor(
     }
 
     private fun prepareEncryptionSession() = viewModelScope.launch {
-        pushSocketDebugLog("HTTP get public key for $chatId")
+        pushSocketDebugLog("HTTP get public key")
         val publicKeyLoaded = getReceiverPublicKey()
         if (publicKeyLoaded) {
             connectSocketIfNeeded()
@@ -238,7 +282,7 @@ class ChatViewModel constructor(
                 is Resource.Success -> {
                     val publicKey = res.data.public_key
                     if (publicKey.isNullOrBlank()) {
-                        appLogger.error(TAG, "getReceiverPublicKey: empty public key for chatId=$chatId")
+                        appLogger.error(TAG, "getReceiverPublicKey: empty public key")
                         _publicKeyError.value = "Received empty public key"
                         _isPublicKeyLoading.value = false
                         getPublicKey = false
@@ -266,8 +310,8 @@ class ChatViewModel constructor(
                     _isPublicKeyReady.value = true
                     _publicKeyError.value = null
                     _isPublicKeyLoading.value = false
-                    pushSocketDebugLog("HTTP public key loaded for $chatId")
-                    appLogger.debug(TAG, "getReceiverPublicKey: public key loaded for chatId=$chatId")
+                    pushSocketDebugLog("HTTP public key loaded")
+                    appLogger.debug(TAG, "getReceiverPublicKey: public key loaded")
                     getPublicKey = false
                     showRefreshing()
                     isPublicKeyLoaded = true
@@ -290,8 +334,8 @@ class ChatViewModel constructor(
                         _publicKeyError.value = errorMessage
                         _isPublicKeyLoading.value = false
                     }
-                    pushSocketDebugLog("HTTP public key failed for $chatId")
-                    appLogger.error(TAG, "getReceiverPublicKey: failed for chatId=$chatId")
+                    pushSocketDebugLog("HTTP public key failed")
+                    appLogger.error(TAG, "getReceiverPublicKey: failed")
                     getPublicKey = false
                     showRefreshing()
                 }
@@ -327,7 +371,7 @@ class ChatViewModel constructor(
     }
 
     private suspend fun saveMessageToDb(message: MessageEntity) {
-        appLogger.debug(TAG, "saveMessageToDb: senderOrReceiver=${message.senderOrReceiver}, timestamp=${message.timestamp}")
+        appLogger.debug(TAG, "Saving message")
         saveMessageInDbUseCase.execute(message).collect { }
     }
 
@@ -405,9 +449,7 @@ class ChatViewModel constructor(
                 val mappedMessages = page.messages.mapNotNull { historyMessage ->
                     mapHistoryMessageToEntity(historyMessage)
                 }
-                mappedMessages.forEach { message ->
-                    message.messageId?.let { deduplicator.isDuplicate(it) }
-                }
+                if (currentPartition() != partition) return
                 if (mappedMessages.isNotEmpty()) {
                     chatRepository.upsertMessagesByMessageId(mappedMessages)
                 }
@@ -415,7 +457,7 @@ class ChatViewModel constructor(
                 loadMessages()
             }
             is Resource.Error -> {
-                pushSocketDebugLog("History fetch failed: ${result.message.resolveWith(stringResolver)}")
+                pushSocketDebugLog("History fetch failed")
             }
             is Resource.Loading -> Unit
         }
@@ -538,7 +580,7 @@ class ChatViewModel constructor(
             replyToMessageId = historyMessage.replyToMessageId,
             replyToSender = historyMessage.replyToSender,
             replyPreview = replyPreview,
-            reactionsJson = encodeMessageReactions(historyMessage.reactions),
+            reactionsJson = encodeMessageReactions(historyMessage.reactions) ?: "[]",
         )
     }
 
@@ -902,47 +944,51 @@ class ChatViewModel constructor(
     }
 
     fun deleteMessageOnlyForMe(message: MessageEntity) = viewModelScope.launch {
-        deleteMessageLocally(message)
+        if (currentPartition() != partition) return@launch
 
         val messageId = message.messageId
-        if (messageId.isNullOrBlank()) return@launch
+        if (messageId.isNullOrBlank()) return@launch deleteMessageLocally(message)
 
-        val emitted = appSocketManager.emit(
+        val emitted = appSocketManager.queueWithRetry(
             "delete_message_for_me",
             buildJsonObject {
                 put("chat_id", chatId)
                 put("message_id", messageId)
             }
-        )
-        if (!emitted) {
+        ).accepted
+        if (emitted) {
+            deleteMessageLocally(message)
+        } else {
             _socketError.value = "Unable to sync message deletion while offline."
         }
     }
 
     fun deleteMessageForEveryone(message: MessageEntity) = viewModelScope.launch {
-        deleteMessageLocally(message)
+        if (currentPartition() != partition) return@launch
 
         val messageId = message.messageId
         if (messageId.isNullOrBlank()) {
-            return@launch
+            return@launch deleteMessageLocally(message)
         }
 
-        val emitted = appSocketManager.emit(
+        val emitted = appSocketManager.queueWithRetry(
             event = "delete_message",
             payload = buildJsonObject {
                 put("chat_id", chatId)
                 put("message_id", messageId)
             },
-        )
+        ).accepted
         if (emitted) {
-            pushSocketDebugLog("Requested delete_message for $messageId")
+            deleteMessageLocally(message)
+            pushSocketDebugLog("Deletion queued")
         } else {
             _socketError.value = "Unable to delete for everyone right now."
-            pushSocketDebugLog("delete_message emit failed for $messageId")
+            pushSocketDebugLog("Deletion could not be queued")
         }
     }
 
     fun reactToMessage(message: MessageEntity, emoji: String) = viewModelScope.launch {
+        if (currentPartition() != partition) return@launch
         val messageId = message.messageId?.trim().orEmpty()
         if (messageId.isBlank()) return@launch
         val emitted = appSocketManager.emit(
@@ -980,28 +1026,26 @@ class ChatViewModel constructor(
         _showBlockedDialog.value = true
     }
 
-    fun sendMessage(message: String) {
-        if (!spref.canSendEncryptedMessages()) return
+    fun sendMessage(message: String, onSaved: (Boolean) -> Unit = {}) {
+        if (currentPartition() != partition || !spref.canSendEncryptedMessages()) return onSaved(false)
         val trimmedMessage = message.trim()
         if (trimmedMessage.isEmpty()) {
             pushSocketDebugLog("Ignoring empty message")
-            return
+            return onSaved(false)
         }
-        viewModelScope.launch {
-            val clientMessageId = generateClientMessageId()
-            val replyTo = _replyingTo.value
-
-            val publicKey = receiverPublicKey.value
-            if (publicKey.isNullOrBlank() || resolveReceiverEncryptionPublicKey() == null) {
-                pushSocketDebugLog("Cannot send: missing receiver public key")
-                return@launch
+        val clientMessageId = generateClientMessageId()
+        val replyTo = _replyingTo.value
+        viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            withContext(kotlinx.coroutines.NonCancellable) {
+                var saved = false
+                try {
+                    saved = emitEncryptedMessage(trimmedMessage, replyTo, clientMessageId)
+                } catch (_: Exception) {
+                    _socketError.value = "Could not safely save the message. Please retry."
+                } finally {
+                    onSaved(saved)
+                }
             }
-
-            emitEncryptedMessage(
-                message = trimmedMessage,
-                replyTo = replyTo,
-                clientMessageId = clientMessageId,
-            )
         }
     }
 
@@ -1011,24 +1055,25 @@ class ChatViewModel constructor(
 
     private suspend fun uploadAttachment(resolveFile: () -> ReadableMediaFile, caption: String? = null) {
         if (!spref.canSendEncryptedMessages()) return
+        if (currentPartition() != partition) return
         val uploadFile = resolveFile()
         try {
-            val publicKey = receiverPublicKey.value
-            if (publicKey.isNullOrBlank() || resolveReceiverEncryptionPublicKey() == null) {
-                pushSocketDebugLog("Cannot send attachment: missing receiver public key")
-                return
-            }
             _isUploading.value = true
             _uploadError.value = null
             pushSocketDebugLog("Uploading attachment...")
 
             val clientMessageId = generateClientMessageId()
             val replyTo = _replyingTo.value
-            val prepared = prepareAttachmentMessage(caption, replyTo) ?: return
-            val stagedMessage = JsonObject(prepared + ("client_message_id" to JsonPrimitive(clientMessageId)))
+            val prepared = withContext(Dispatchers.Default) {
+                com.dino.message.corefeature.data.socket.TextSubmission.stage(
+                    messageCrypto, spref, currentUsername, clientMessageId, chatId, null, caption.orEmpty(),
+                    replyTo?.messageId, replyTo?.senderOrReceiver, replyTo?.content, attachment = true,
+                )
+            }
             var queued = false
+            if (currentPartition() != partition) return
             mediaOutbox.submit(
-                command = MediaSubmissionCommand.PrivateAttachment(chatId, stagedMessage.toString()),
+                command = MediaSubmissionCommand.PrivateAttachment(chatId, prepared.toString()),
                 media = listOf(CreatePostMedia(uploadFile)),
                 serializer = MessageAttachment.serializer(),
                 operationId = clientMessageId,
@@ -1046,7 +1091,7 @@ class ChatViewModel constructor(
                     is Resource.Success -> {
                         _isUploading.value = false
                         val attachment = result.data
-                        pushSocketDebugLog("Upload success: ${attachment.type} (${attachment.fileName})")
+                        pushSocketDebugLog("Attachment uploaded")
 
                         if (queued) {
                             schedulePendingHistoryReconcile(clientMessageId)
@@ -1059,73 +1104,17 @@ class ChatViewModel constructor(
                         _isUploading.value = false
                         val errorMsg = result.message.resolveWith(stringResolver)
                         _uploadError.value = errorMsg
-                        pushSocketDebugLog("Upload failed: $errorMsg")
+                        pushSocketDebugLog("Upload failed")
                     }
                 }
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            _uploadError.value = "Could not safely prepare the attachment. Please retry."
         } finally {
             _isUploading.value = false
             uploadFile.release()
-        }
-    }
-
-    private suspend fun prepareAttachmentMessage(caption: String?, replyTo: MessageEntity?): JsonObject? {
-        val receiverKey = resolveReceiverEncryptionPublicKey() ?: return null
-        try {
-            val encryptedCaption: String?
-            val encryptedKey: String
-            val senderEncryptedCaption: SenderEncryptedPayload?
-
-            if (!caption.isNullOrBlank()) {
-                val encryptedPayload = messageCrypto.encryptMessage(
-                    message = caption,
-                    receiverPublicKey = receiverKey
-                )
-                encryptedKey = encryptedPayload.encryptedKey
-                encryptedCaption = encryptedPayload.encryptedMessage
-                senderEncryptedCaption = encryptForCurrentUser(caption)
-            } else {
-                val encryptedPayload = messageCrypto.encryptMessage(
-                    message = "",
-                    receiverPublicKey = receiverKey
-                )
-                encryptedKey = encryptedPayload.encryptedKey
-                encryptedCaption = null
-                senderEncryptedCaption = null
-            }
-
-            return buildJsonObject {
-                put("to", chatId)
-                put("encrypted_key", encryptedKey)
-                spref.getPublicKey()?.takeIf { it.isNotBlank() }?.let { put("sender_public_key", it) }
-                if (encryptedCaption != null) {
-                    put("message", encryptedCaption)
-                }
-                if (senderEncryptedCaption != null) {
-                    put("sender_encrypted_message", senderEncryptedCaption.encryptedMessage)
-                    put("sender_encrypted_key", senderEncryptedCaption.encryptedKey)
-                }
-                if (replyTo != null) {
-                    put("reply_to_message_id", replyTo.messageId ?: "")
-                    put("reply_to_sender", replyTo.senderOrReceiver)
-                   val preview = replyTo.content.take(100)
-                   if (preview.isNotBlank()) {
-                        val encryptedReplyPayload = messageCrypto.encryptMessage(
-                           message = preview,
-                           receiverPublicKey = receiverKey
-                       )
-                      put("encrypted_reply_preview", encryptedReplyPayload.encryptedMessage)
-                       put("encrypted_reply_key", encryptedReplyPayload.encryptedKey)
-                   }
-                }
-            }
-
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            appLogger.error(TAG, "Attachment encryption failed", error)
-            _uploadError.value = "Could not encrypt this attachment"
-            return null
         }
     }
 
@@ -1144,7 +1133,7 @@ class ChatViewModel constructor(
                 put("client_message_id", clientMessageId)
             }
 
-            pushSocketDebugLog("Socket emit send_message (${attachment.type}) to $chatId")
+            pushSocketDebugLog("Queueing attachment")
             trackPendingSentMessage(
                 clientMessageId = clientMessageId,
                 pendingMessage = MessageEntity(
@@ -1189,7 +1178,7 @@ class ChatViewModel constructor(
             )
             _replyingTo.value = null
         } catch (e: Exception) {
-            pushSocketDebugLog("Attachment send failed: ${e.message ?: "unknown error"}")
+            pushSocketDebugLog("Attachment send failed")
             appLogger.error(TAG, "emitAttachmentMessage: failed", e)
         }
     }
@@ -1198,43 +1187,14 @@ class ChatViewModel constructor(
         message: String,
         replyTo: MessageEntity? = _replyingTo.value,
         clientMessageId: String = generateClientMessageId(),
-    ) {
-        val receiverKey = resolveReceiverEncryptionPublicKey() ?: return
-
+    ): Boolean {
         try {
-            val encryptedPayload = messageCrypto.encryptMessage(
-                message = message,
-                receiverPublicKey = receiverKey
-            )
-            val senderEncryptedMessage = encryptForCurrentUser(message)
-
-            val payload = buildJsonObject {
-                put("to", chatId)
-                put("message", encryptedPayload.encryptedMessage)
-                put("encrypted_key", encryptedPayload.encryptedKey)
-                spref.getPublicKey()?.takeIf { it.isNotBlank() }?.let { put("sender_public_key", it) }
-                if (senderEncryptedMessage != null) {
-                    put("sender_encrypted_message", senderEncryptedMessage.encryptedMessage)
-                    put("sender_encrypted_key", senderEncryptedMessage.encryptedKey)
-                }
-                put("type", "text")
-                put("client_message_id", clientMessageId)
-                if (replyTo != null) {
-                    put("reply_to_message_id", replyTo.messageId ?: "")
-                    put("reply_to_sender", replyTo.senderOrReceiver)
-                    val preview = replyTo.content.take(100)
-                    if (preview.isNotBlank()) {
-                        val encryptedReplyPayload = messageCrypto.encryptMessage(
-                            message = preview,
-                            receiverPublicKey = receiverKey
-                        )
-                       put("encrypted_reply_preview", encryptedReplyPayload.encryptedMessage)
-                        put("encrypted_reply_key", encryptedReplyPayload.encryptedKey)
-                   }
-                }
+            val payload = withContext(Dispatchers.Default) {
+                com.dino.message.corefeature.data.socket.TextSubmission.stage(
+                    messageCrypto, spref, currentUsername, clientMessageId, chatId, null, message,
+                    replyTo?.messageId, replyTo?.senderOrReceiver, replyTo?.content,
+                )
             }
-
-            pushSocketDebugLog("Socket emit send_message to $chatId")
             trackPendingSentMessage(
                 clientMessageId = clientMessageId,
                 pendingMessage = MessageEntity(
@@ -1262,24 +1222,25 @@ class ChatViewModel constructor(
                     replyPreview = replyTo?.content?.take(100)
                 )
             )
+            if (!emitPrivateMessageWithRetry(payload, clientMessageId)) {
+                removePendingVisibleMessage(clientMessageId)
+                return false
+            }
+            if (_replyingTo.value == replyTo) _replyingTo.value = null
             schedulePendingHistoryReconcile(clientMessageId)
-            emitPrivateMessageWithRetry(
-                payload = payload,
-                clientMessageId = clientMessageId,
-            )
-            appLogger.debug(TAG, "sendMessage: queued/emitted send_message to=$chatId")
-
-            _replyingTo.value = null
-        } catch (e: Exception) {
-            pushSocketDebugLog("Encryption/send failed: ${e.message ?: "unknown error"}")
-            appLogger.error(TAG, "sendMessage: failed", e)
+            return true
+        } catch (_: Exception) {
+            markPendingMessageFailed(clientMessageId)
+            removePendingVisibleMessage(clientMessageId)
+            _socketError.value = "Could not safely save the message. Please retry."
+            return false
         }
     }
 
     private suspend fun emitPrivateMessageWithRetry(
         payload: JsonObject,
         clientMessageId: String,
-    ) {
+    ): Boolean {
         when (
             appSocketManager.queueWithRetry(
                 event = "send_message",
@@ -1297,12 +1258,15 @@ class ChatViewModel constructor(
             RealtimeSocketGateway.EmitWithRetryResult.QUEUE_FULL -> {
                 _socketError.value = "Send queue is full. Please retry in a moment."
                 markPendingMessageFailed(clientMessageId)
+                return false
             }
             RealtimeSocketGateway.EmitWithRetryResult.FAILED -> {
                 _socketError.value = "Could not queue the message. Please retry."
                 markPendingMessageFailed(clientMessageId)
+                return false
             }
         }
+        return true
     }
 
     private fun connectSocketIfNeeded(forceReconnect: Boolean = false) {
@@ -1326,7 +1290,6 @@ class ChatViewModel constructor(
             requestDeliveredStatuses()
             requestSeenStatuses()
             requestDeletedStatuses()
-            syncPrivateChatReadState()
             return
         }
 
@@ -1349,7 +1312,7 @@ class ChatViewModel constructor(
     private fun sendAck(messageIds: List<String>) {
         if (messageIds.isEmpty()) return
         if (!activeChatState.isChattingWith(chatId)) {
-            pushSocketDebugLog("Skipping ack for inactive chat $chatId")
+            pushSocketDebugLog("Skipping ack for inactive chat")
             return
         }
         val payload = buildJsonObject {
@@ -1360,10 +1323,10 @@ class ChatViewModel constructor(
         pushSocketDebugLog("Sent ack for ${messageIds.size} message(s)")
     }
 
-    private fun sendRead(messageIds: List<String>) {
+    fun sendRead(messageIds: List<String>) {
         if (messageIds.isEmpty()) return
         if (!activeChatState.isChattingWith(chatId)) {
-            pushSocketDebugLog("Skipping read for inactive chat $chatId")
+            pushSocketDebugLog("Skipping read for inactive chat")
             return
         }
         val payload = buildJsonObject {
@@ -1372,17 +1335,6 @@ class ChatViewModel constructor(
         }
         appSocketManager.emit("mark_read_messages", payload)
         pushSocketDebugLog("Sent read for ${messageIds.size} message(s)")
-    }
-
-    private fun syncPrivateChatReadState() {
-        if (!appSocketManager.isConnected()) return
-        appSocketManager.emit(
-            "sync_private_chat_read_state",
-            buildJsonObject {
-                put("chat_id", chatId)
-            }
-        )
-        pushSocketDebugLog("Requested private chat read sync for $chatId")
     }
 
     private fun registerSocketListeners() {
@@ -1396,7 +1348,6 @@ class ChatViewModel constructor(
                 requestDeliveredStatuses()
                 requestSeenStatuses()
                 requestDeletedStatuses()
-                syncPrivateChatReadState()
             }
         }
 
@@ -1404,8 +1355,7 @@ class ChatViewModel constructor(
             viewModelScope.launch {
                 isSocketConnecting = false
                 showRefreshing()
-                val details = args.joinToString(separator = " | ") { it.toString() }
-                pushSocketDebugLog("Socket connect_error: ${details.ifBlank { "unknown" }}")
+                pushSocketDebugLog("Socket connection failed")
                 _socketError.value = "Connection error. Please check your network."
             }
         }
@@ -1415,15 +1365,14 @@ class ChatViewModel constructor(
                 isSocketConnecting = false
                 showRefreshing()
                 _isPeerOnline.value = false
-                pushSocketDebugLog("Socket disconnected: ${args.firstOrNull()?.toString() ?: "unknown"}")
+                pushSocketDebugLog("Socket disconnected")
                 _socketError.value = "Disconnected from chat server."
             }
         }
 
         appSocketManager.registerListener(socketOwner, "connected") { args ->
             viewModelScope.launch {
-                val raw = payloadReader.decode(args)
-                pushSocketDebugLog("Socket auth ok: ${raw?.toString() ?: "no payload"}")
+                pushSocketDebugLog("Socket authenticated")
             }
         }
 
@@ -1461,14 +1410,7 @@ class ChatViewModel constructor(
                             chatId = chatId,
                             currentlyActiveChatId = activeChatState.activeChatId.value,
                         )
-                        if (msgId.isNotBlank() && deduplicator.isDuplicate(msgId)) {
-                            pushSocketDebugLog("Skipping duplicate pending message $msgId")
-                            if (ackableMessageId != null) {
-                                processedIds.add(ackableMessageId)
-                            }
-                            return@repeat
-                        }
-                        handleIncomingMessage(item)
+                        if (msgId.isBlank() || !handleIncomingMessage(item)) return@repeat
                         if (ackableMessageId != null) {
                             processedIds.add(ackableMessageId)
                         }
@@ -1478,7 +1420,6 @@ class ChatViewModel constructor(
                 loadMessages()
                 if (ackedIds.isNotEmpty()) {
                     sendAck(ackedIds)
-                    sendRead(ackedIds)
                 }
             }
         }
@@ -1498,18 +1439,7 @@ class ChatViewModel constructor(
                     chatId = chatId,
                     currentlyActiveChatId = activeChatState.activeChatId.value,
                 )
-                if (msgId.isNotBlank() && deduplicator.isDuplicate(msgId)) {
-                    pushSocketDebugLog("Skipping duplicate new_message $msgId")
-                    if (ackableMessageId != null) {
-                        sendAck(listOf(ackableMessageId))
-                        sendRead(listOf(ackableMessageId))
-                    }
-                    return@launch
-                }
-                pushSocketDebugLog("Received live message from ${payload.optString("from")}")
-                withContext(Dispatchers.Default) {
-                    handleIncomingMessage(payload)
-                }
+                if (msgId.isBlank() || !withContext(Dispatchers.Default) { handleIncomingMessage(payload) }) return@launch
                 loadMessages()
                 val messageFrom = payload.optString("from", "")
                 if (messageFrom != currentUsername && activeChatState.isChattingWith(chatId)) {
@@ -1517,7 +1447,6 @@ class ChatViewModel constructor(
                 }
                 if (ackableMessageId != null) {
                     sendAck(listOf(ackableMessageId))
-                    sendRead(listOf(ackableMessageId))
                 }
             }
         }
@@ -1525,9 +1454,6 @@ class ChatViewModel constructor(
         appSocketManager.registerListener(socketOwner, "message_sent") { args ->
             viewModelScope.launch {
                 val payload = payloadReader.read(args) ?: return@launch
-                val detail = payload.toString()
-                pushSocketDebugLog("✅ message_sent: $detail")
-                appLogger.debug(TAG, "message_sent ack received: $detail")
                 val to = payload.optString("to", "")
                 val serverTimestamp = payload.optString("timestamp", "")
                 val serverMessageId = payload.optString("message_id", "")
@@ -1582,7 +1508,7 @@ class ChatViewModel constructor(
                 if (targetChat != chatId || messageId.isBlank()) return@launch
 
                 markMessageAsSeen(messageId)
-                pushSocketDebugLog("👀 message_seen: $messageId by ${payload.optString("seen_by", "peer")}")
+                pushSocketDebugLog("Message viewed")
             }
         }
 
@@ -1594,7 +1520,7 @@ class ChatViewModel constructor(
                 if (targetChat != chatId || messageId.isBlank()) return@launch
 
                 markMessageAsDelivered(messageId)
-                pushSocketDebugLog("📬 message_delivered: $messageId")
+                pushSocketDebugLog("Message delivered")
             }
         }
 
@@ -1628,15 +1554,16 @@ class ChatViewModel constructor(
 
         appSocketManager.registerListener(socketOwner, "message_error") { args ->
             viewModelScope.launch {
-                val raw = args.firstOrNull { it != "message_error" }
                 val payload = payloadReader.read(args)
-                val detail = payload?.toString() ?: raw?.toString() ?: "unknown"
-                pushSocketDebugLog("❌ message_error: $detail")
-                appLogger.error(TAG, "message_error from server: $detail")
-
+                if (payload?.optInt("group_id", -1)?.let { it > 0 } == true) return@launch
+                val destination = payload?.optString("to", "").orEmpty()
+                    .ifBlank { payload?.optString("chat_id", "").orEmpty() }
+                if (destination.isNotBlank() && destination != chatId) return@launch
+                pushSocketDebugLog("Message error received")
                 val errorText = payload?.optString("error", "").orEmpty()
                 val errorCode = payload?.optString("code", "").orEmpty()
                 val clientMessageId = payload?.optString("client_message_id", "").orEmpty().ifBlank { null }
+                if (errorCode in setOf("database_unavailable", "stale_recipient_key")) return@launch
                 val isBlocked = errorCode.equals("blocked", ignoreCase = true) ||
                     errorText.contains("blocked", ignoreCase = true)
 
@@ -1678,7 +1605,7 @@ class ChatViewModel constructor(
                 chatRepository.deleteMessageByMessageId(messageId)
                 clearMessageStatus(messageId)
                 loadMessages()
-                pushSocketDebugLog("🗑️ message_deleted: $messageId")
+                pushSocketDebugLog("Message deleted")
             }
         }
 
@@ -1690,7 +1617,7 @@ class ChatViewModel constructor(
                 chatRepository.deleteMessageByMessageId(messageId)
                 clearMessageStatus(messageId)
                 loadMessages()
-                pushSocketDebugLog("🗑️ message_deleted_for_me: $messageId")
+                pushSocketDebugLog("Message deleted locally")
             }
         }
 
@@ -1731,7 +1658,7 @@ class ChatViewModel constructor(
                 if (username == chatId) {
                     val online = payload.optBoolean("online", false)
                     _isPeerOnline.value = online
-                    pushSocketDebugLog("Peer status: $chatId is ${if (online) "online" else "offline"}")
+                    pushSocketDebugLog("Peer status updated")
                 }
             }
         }
@@ -1748,10 +1675,11 @@ class ChatViewModel constructor(
         }
     }
 
-    private suspend fun handleIncomingMessage(payload: JsonObject) {
+    private suspend fun handleIncomingMessage(payload: JsonObject): Boolean {
         val sender = payload.optString("from")
         val messageId = payload.optString("message_id", "").ifBlank { null }
 
+        if (sender.isBlank() || messageId == null) return false
         val encryptedMessage = payload.optString("message")
         val encryptedKey = payload.optString("encrypted_key")
         val timestamp = payload.optString("timestamp", "")
@@ -1817,7 +1745,7 @@ class ChatViewModel constructor(
                         privateKey = messageCrypto.decodePrivateKey(privateKey),
                     )
                 } catch (e: Exception) {
-                    if (isPlaintextStoryMessage) encryptedMessage else ""
+                    if (isPlaintextStoryMessage) encryptedMessage else return false
                 }
             } else if (isPlaintextStoryMessage) {
                 encryptedMessage
@@ -1847,9 +1775,9 @@ class ChatViewModel constructor(
         } else {
             if (encryptedMessage.isBlank() || encryptedKey.isBlank()) {
                 pushSocketDebugLog("Incoming message payload missing fields")
-                return
+                return false
             }
-            decryptAndSaveMessage(
+            return decryptAndSaveMessage(
                 messageId = messageId,
                 sender = sender,
                 encryptedMessage = encryptedMessage,
@@ -1863,6 +1791,7 @@ class ChatViewModel constructor(
                 reactionsJson = reactionsJson,
             )
         }
+        return true
     }
 
     private fun requestPeerStatus() {
@@ -1872,27 +1801,10 @@ class ChatViewModel constructor(
                 put("username", chatId)
             }
         )
-        pushSocketDebugLog("Requested status for $chatId")
+        pushSocketDebugLog("Requested status")
     }
 
     private fun generateClientMessageId(): String = Uuid.random().toString()
-
-    private suspend fun encryptForCurrentUser(plainText: String): SenderEncryptedPayload? {
-        if (plainText.isBlank()) return null
-        val selfPublicKey = spref.getPublicKey().orEmpty()
-        if (selfPublicKey.isBlank()) return null
-
-        return runCatching {
-            val encryptedPayload = messageCrypto.encryptMessage(
-                message = plainText,
-                receiverPublicKey = messageCrypto.decodePublicKey(selfPublicKey)
-            )
-            SenderEncryptedPayload(
-                encryptedMessage = encryptedPayload.encryptedMessage,
-                encryptedKey = encryptedPayload.encryptedKey,
-            )
-        }.getOrNull()
-    }
 
     private fun trackPendingSentMessage(clientMessageId: String, pendingMessage: MessageEntity) {
         if (!pendingSentMessagesByClientId.containsKey(clientMessageId)) {
@@ -2096,15 +2008,15 @@ class ChatViewModel constructor(
         replyToSender: String? = null,
         replyPreview: String? = null,
         reactionsJson: String? = null,
-    ) {
+    ): Boolean {
         try {
-            val privateKey = spref.getPrivateKey() ?: return
+            val privateKey = spref.getPrivateKey() ?: return false
             val decryptedMsg = messageCrypto.decryptMessage(
                 encryptedMessage = encryptedMessage,
                 encryptedAesKey = encryptedKey,
                 privateKey = messageCrypto.decodePrivateKey(privateKey)
             )
-            appLogger.debug(TAG, "decryptAndSaveMessage: decrypt success for sender=$sender timestamp=$timestamp")
+            appLogger.debug(TAG, "Message decrypted")
 
             saveMessageToDb(
                 MessageEntity(
@@ -2120,23 +2032,13 @@ class ChatViewModel constructor(
                     reactionsJson = reactionsJson,
                 )
             )
+            return true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            pushSocketDebugLog("Decrypt failed for $sender: ${e.message ?: "unknown error"}")
-            appLogger.error(TAG, "decryptAndSaveMessage: decrypt failed for sender=$sender", e)
+            appLogger.warning(TAG, "Incoming message could not be decrypted or persisted")
             _decryptionError.value = PRIVATE_DECRYPTION_FALLBACK
-            saveMessageToDb(
-                MessageEntity(
-                    messageId = messageId,
-                    senderOrReceiver = sender,
-                    chatId = targetChatId,
-                    content = PRIVATE_DECRYPTION_FALLBACK,
-                    timestamp = timestamp,
-                    replyToMessageId = replyToMessageId,
-                    replyToSender = replyToSender,
-                    replyPreview = replyPreview,
-                    reactionsJson = reactionsJson,
-                )
-            )
+            return false
         }
     }
 

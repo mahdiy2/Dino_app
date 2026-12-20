@@ -8,11 +8,15 @@ import kotlinx.serialization.Serializable
 data class StoryReplyResponse(
     val story_id: Long,
     val recipient: String,
-    val message: String
+    val message: String,
+    val client_message_id: String? = null,
+    val message_id: String? = null
 ) : ResponseToResultMapper<StoryReplyResult> {
     override fun mapResponseToResult(): StoryReplyResult = StoryReplyResult(
         story_id = story_id,
         recipient = recipient,
-        message = message
+        message = message,
+        client_message_id = client_message_id,
+        message_id = message_id
     )
 }

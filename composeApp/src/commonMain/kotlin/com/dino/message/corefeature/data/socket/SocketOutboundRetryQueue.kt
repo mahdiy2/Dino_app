@@ -1,5 +1,6 @@
 package com.dino.message.corefeature.data.socket
 
+import kotlinx.serialization.json.JsonObject
 import kotlin.math.max
 import kotlin.math.min
 
@@ -26,6 +27,7 @@ class SocketOutboundRetryQueue(
         val dedupeKey: String?,
         val attempts: Int,
         val nextAttemptAtMs: Long,
+        val conversation: String? = SocketRetryPolicy.conversation(event, payload as? JsonObject),
     )
 
     sealed class EnqueueResult {
@@ -48,22 +50,48 @@ class SocketOutboundRetryQueue(
     private val items = mutableListOf<QueueItem>()
     private val dedupeKeys = mutableSetOf<String>()
 
+    // Claim only conversation heads. A slow key lookup must not stall unrelated sends.
+    private val claims = mutableMapOf<String, QueueItem>()
+
+    fun claimReady(): QueueItem? {
+        if (claims.size >= 4) return null
+        return peekReady()?.also { claims[it.queueId] = it }
+    }
+
+    fun containsItem(item: QueueItem) = items.any { it === item }
+    fun claimed(item: QueueItem) = claims[item.queueId] === item && containsItem(item)
+
+    fun release(item: QueueItem) {
+        if (claims[item.queueId] === item) claims.remove(item.queueId)
+    }
+
     val size: Int
         get() = items.size
 
     fun clear() {
+        claims.clear()
         items.clear()
         dedupeKeys.clear()
     }
 
+    fun matchesIds(ids: List<String>) = items.size == ids.size && items.indices.all { items[it].queueId == ids[it] }
+
+    /** Preserve active claims, prepared payloads and in-memory ACK deadlines for unchanged rows. */
+    fun reconcile(restoredItems: List<QueueItem>) {
+        val existing = items.associateBy { it.queueId }
+        val pending = claims.toMap()
+        replaceAll(restoredItems.map { existing[it.queueId] ?: it })
+        items.forEach { if (pending[it.queueId] === it) claims[it.queueId] = it }
+    }
+
     fun replaceAll(restoredItems: List<QueueItem>) {
+        claims.clear()
         items.clear()
         dedupeKeys.clear()
         if (restoredItems.isEmpty()) {
             return
         }
         items.addAll(restoredItems)
-        sortByRetryAt()
         restoredItems.forEach { item ->
             item.dedupeKey?.let { dedupeKeys.add(it) }
         }
@@ -73,6 +101,19 @@ class SocketOutboundRetryQueue(
         event: String,
         payload: Any?,
         dedupeKey: String?,
+        conversation: String? = SocketRetryPolicy.conversation(event, payload as? JsonObject),
+    ): EnqueueResult {
+        val result = prepare(event, payload, dedupeKey, conversation)
+        if (result is EnqueueResult.Queued) restoreItem(result.item)
+        return result
+    }
+
+    /** Serialize callers until publish. Uncommitted items must not be visible to a sender. */
+    fun prepare(
+        event: String,
+        payload: Any?,
+        dedupeKey: String?,
+        conversation: String? = SocketRetryPolicy.conversation(event, payload as? JsonObject),
     ): EnqueueResult {
         val normalizedKey = dedupeKey?.trim()?.takeIf { it.isNotBlank() }
         if (normalizedKey != null && dedupeKeys.contains(normalizedKey)) {
@@ -89,20 +130,15 @@ class SocketOutboundRetryQueue(
             dedupeKey = normalizedKey,
             attempts = 0,
             nextAttemptAtMs = timeProvider(),
+            conversation = conversation,
         )
-        items.add(queued)
-        sortByRetryAt()
-        if (normalizedKey != null) {
-            dedupeKeys.add(normalizedKey)
-        }
         return EnqueueResult.Queued(queued)
     }
 
-    internal fun restoreItem(item: QueueItem) {
-        markSuccess(item.queueId)
-        items.add(item)
+    fun restoreItem(item: QueueItem) {
+        val index = items.indexOfFirst { it.queueId == item.queueId }
+        if (index >= 0) items[index] = item else items.add(item)
         item.dedupeKey?.let { dedupeKeys.add(it) }
-        sortByRetryAt()
     }
 
     fun defer(queueId: String, delayMs: Long) {
@@ -111,12 +147,12 @@ class SocketOutboundRetryQueue(
     }
 
     fun peekReady(nowMs: Long = timeProvider()): QueueItem? {
-        val head = items.firstOrNull() ?: return null
+        val head = nextEligible() ?: return null
         return if (head.nextAttemptAtMs <= nowMs) head else null
     }
 
     fun millisUntilNextReady(nowMs: Long = timeProvider()): Long? {
-        val head = items.firstOrNull() ?: return null
+        val head = nextEligible() ?: return null
         return max(0L, head.nextAttemptAtMs - nowMs)
     }
 
@@ -131,18 +167,19 @@ class SocketOutboundRetryQueue(
         if (index < 0) return null
 
         val current = removeAt(index)
-        val nextAttempt = current.attempts + 1
-        if (nextAttempt > maxRetries) {
+        val nextAttempt = current.attempts.coerceIn(0, Int.MAX_VALUE - 1) + 1
+        if (nextAttempt > maxRetries && !SocketRetryPolicy.requiresRetry(current.event)) {
             return FailureResult.Dropped(current.copy(attempts = nextAttempt))
         }
 
-        val delayMs = computeBackoffDelay(nextAttempt)
+        val cap = computeBackoffDelay(nextAttempt)
+        val delayMs = if (SocketRetryPolicy.requiresRetry(current.event))
+            kotlin.random.Random.nextLong(cap / 2, cap) + 1 else cap
         val retryItem = current.copy(
             attempts = nextAttempt,
             nextAttemptAtMs = timeProvider() + delayMs,
         )
-        items.add(retryItem)
-        sortByRetryAt()
+        items.add(index, retryItem)
         retryItem.dedupeKey?.let { dedupeKeys.add(it) }
         return FailureResult.RetryScheduled(retryItem, delayMs)
     }
@@ -153,14 +190,22 @@ class SocketOutboundRetryQueue(
         return removed
     }
 
-    private fun sortByRetryAt() {
-        items.sortBy { it.nextAttemptAtMs }
+    // Keep insertion order even while an earlier message waits for keys, retry or ACK.
+    // Other conversations and independent control events can still make progress.
+    private fun nextEligible(): QueueItem? {
+        val seen = mutableSetOf<String>()
+        if (claims.size >= 4) return null
+        return items.asSequence()
+            .filter { it.conversation == null || seen.add(it.conversation) }
+            .filter { it.queueId !in claims }
+            .minByOrNull { it.nextAttemptAtMs }
     }
 
     private fun computeBackoffDelay(attempt: Int): Long {
         var delay = initialBackoffMs
-        repeat(attempt - 1) {
-            delay = min(maxBackoffMs, delay * 2)
+        repeat(min(attempt - 1, 63)) {
+            if (delay > maxBackoffMs / 2) return maxBackoffMs
+            delay *= 2
         }
         return delay
     }

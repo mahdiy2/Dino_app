@@ -152,7 +152,8 @@ class GroupApiServiceImpl constructor(
                     appendTokenToHeader(sPrefManager.getToken())
                     parameter("limit", limit)
                     if (!before.isNullOrBlank()) {
-                        parameter("before", before)
+                        if (before.startsWith("v2:")) parameter("cursor", before.removePrefix("v2:"))
+                        else parameter("before", before)
                     }
                 }
             },
@@ -198,7 +199,6 @@ class GroupApiServiceImpl constructor(
         val mediaReplay = currentMediaReplayRequest()
         val uploadProgress = currentMediaUploadProgress()
         val mimeType = AttachmentUploadPolicy.normalizeMimeType(file.handle.mimeType)
-        val fileName = file.handle.displayName
         val fileSize = file.handle.sizeBytes
         val validationError = AttachmentUploadPolicy.validate(
             mimeType = mimeType,
@@ -213,7 +213,7 @@ class GroupApiServiceImpl constructor(
         val startedAt = appClock.currentTimeMillis()
         appLogger.debug(
             TAG,
-            "upload_start scope=group groupId=$groupId mime=$mimeType sizeBytes=${fileSize ?: -1} name=$fileName"
+            "upload_start scope=group mime=$mimeType sizeBytes=${fileSize ?: -1}"
         )
         ensureFreshAccessTokenIfNearExpiry(
             sPrefManager = sPrefManager,
@@ -224,6 +224,7 @@ class GroupApiServiceImpl constructor(
             base64Codec = base64Codec,
         )
 
+        mediaReplay?.transfer(GroupRoute.GroupAttachments(groupId).url, file, mimeType)?.let { return it }
         val result = httpAPIUtil.callAPIWithErrorHandling<MessageAttachment, GroupUploadAttachmentResponse>(
             callAPI = {
                 httpClient.post(GroupRoute.GroupAttachments(groupId).url) {
@@ -254,7 +255,7 @@ class GroupApiServiceImpl constructor(
             is Resource.Success -> {
                 appLogger.debug(
                     TAG,
-                    "upload_success scope=group groupId=$groupId mime=$mimeType sizeBytes=${fileSize ?: -1} durationMs=$elapsedMs"
+                    "upload_success scope=group mime=$mimeType sizeBytes=${fileSize ?: -1} durationMs=$elapsedMs"
                 )
                 result
             }
@@ -263,7 +264,7 @@ class GroupApiServiceImpl constructor(
                 val timeoutLike = isLikelyWeakNetworkError(errorMessage)
                 appLogger.warning(
                     TAG,
-                    "upload_failed scope=group groupId=$groupId mime=$mimeType sizeBytes=${fileSize ?: -1} durationMs=$elapsedMs timeoutLike=$timeoutLike reason=$errorMessage"
+                    "upload_failed scope=group mime=$mimeType sizeBytes=${fileSize ?: -1} durationMs=$elapsedMs timeoutLike=$timeoutLike"
                 )
                 if (timeoutLike) {
                     Resource.Error(

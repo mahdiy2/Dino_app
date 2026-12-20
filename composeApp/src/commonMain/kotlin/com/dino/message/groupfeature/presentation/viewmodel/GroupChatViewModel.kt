@@ -2,6 +2,10 @@
 
 package com.dino.message.groupfeature.presentation.viewmodel
 
+import com.dino.message.groupfeature.data.remote.dto.GroupHistoryMessageDto
+import com.dino.message.groupfeature.data.remote.dto.toDomain
+import com.dino.message.corefeature.data.socket.projectInbox
+
 import com.dino.message.chatfeature.domain.model.MessageAttachment
 import com.dino.message.corefeature.data.upload.MediaSubmissionOutbox
 import com.dino.message.corefeature.data.upload.MediaSubmissionCommand
@@ -61,7 +65,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.time.Duration.Companion.minutes
@@ -81,7 +84,7 @@ class GroupChatViewModel constructor(
     private val getGroupMessagesFromDbUseCase: GetGroupMessagesFromDbUseCase,
     private val isTrackInPlaylistUseCase: IsTrackInPlaylistUseCase,
     private val groupRepository: GroupRepository,
-    private val appSocketManager: RealtimeSocketGateway,
+    appSocketManager: RealtimeSocketGateway,
     private val appNotificationController: AppNotificationController,
     private val stringResolver: StringResolver,
     private val appConfig: AppConfig,
@@ -105,14 +108,6 @@ class GroupChatViewModel constructor(
         private const val GROUP_DECRYPTION_FALLBACK = "This message can’t be opened on this device."
     }
 
-    private data class GroupKeySession(
-        val keyRef: String,
-        val memberFingerprint: String,
-        val rawAesKey: ByteArray,
-        val encryptedKeys: Map<String, String>,
-        var includeKeyRecordsOnNextSend: Boolean = true,
-    )
-
     private data class MemberKeySnapshot(
         val decodedKeys: Map<String, RsaPublicKey>,
         val profileImages: Map<String, String?>,
@@ -124,6 +119,20 @@ class GroupChatViewModel constructor(
     val groupName: String = groupName ?: "Group"
 
     private val currentUsername: String = spref.getUsername() ?: ""
+
+    private val login = spref.loginIdentity()
+    private val partition = spref.messagingAccount().orEmpty()
+    private fun currentPartition() = spref.messagingAccount()?.takeIf { login === spref.loginIdentity() }
+    private val appSocketManager = com.dino.message.corefeature.domain.socket.ConversationGateway(appSocketManager) {
+        currentPartition() == partition
+    }
+    val submissions by lazy { appSocketManager.submissions(partition, "group:$groupId") }
+
+    fun resolveSubmission(item: com.dino.message.corefeature.data.socket.PendingSubmission, cancel: Boolean) {
+        viewModelScope.launch {
+            if (currentPartition() == partition) appSocketManager.resolveSubmission(partition, item.queueId, cancel)
+        }
+    }
 
     private val _messages = MutableStateFlow<List<GroupMessageEntity>>(emptyList())
     val messages: StateFlow<List<GroupMessageEntity>> = _messages.asStateFlow()
@@ -189,9 +198,7 @@ class GroupChatViewModel constructor(
     private var lastMainThreadHeartbeatMs: Long = 0L
     private var mainThreadStallReported = false
 
-    private val socketOwner = "GroupChatViewModel-$groupId"
-    private val seenMessageIds = mutableSetOf<String>()
-    private val seenMessageLock = Mutex()
+    private val socketOwner = "GroupChatViewModel-$groupId-${com.dino.message.corefeature.data.remote.util.CommonUuid.randomUuidString()}"
     private val messagesMutex = Mutex()
     private val historyMutex = Mutex()
     private var groupHistoryCursorInitialized = false
@@ -202,8 +209,6 @@ class GroupChatViewModel constructor(
 
     private var memberPublicKeys: Map<String, RsaPublicKey> = emptyMap()
     private var memberIdsByUsername: Map<String, Int> = emptyMap()
-    private var memberKeysReady = false
-    private var groupKeySession: GroupKeySession? = null
     private var hasLoggedMissingEncryptedGroupKey = false
     private var hasLoggedMissingPrivateKey = false
     private var lastGroupDecryptFailureSignature: String? = null
@@ -211,7 +216,33 @@ class GroupChatViewModel constructor(
     private val typingUsersByUsername = mutableMapOf<String, GroupOnlineUser>()
     private val typingExpiryJobsByUsername = mutableMapOf<String, kotlinx.coroutines.Job>()
 
+    private fun observeInbox() = viewModelScope.launch {
+        val projection = appSocketManager.inboxProjection ?: return@launch
+        projection.projectInbox(partition, "group:$groupId", ::currentPartition, { loadMessagesFromDb() }) { row, json ->
+            if (row.ciphertext.isEmpty()) {
+                groupRepository.deleteGroupMessageByMessageId(row.id)
+                clearMessageStatus(row.id)
+            } else {
+                val history = json.decodeFromString<GroupHistoryMessageDto>(row.ciphertext).toDomain()
+                check(history.messageId == row.id)
+                val entity = withContext(Dispatchers.Default) { mapHistoryMessageToEntity(history) } ?: return@projectInbox false
+                if (currentPartition() != partition || entity.content == GROUP_DECRYPTION_FALLBACK) return@projectInbox false
+                groupRepository.upsertGroupMessagesByMessageId(listOf(entity))
+                if (entity.sender == currentUsername) {
+                    val status = json.parseToJsonElement(row.ciphertext) as JsonObject
+                    when {
+                        status["read"] == JsonPrimitive(true) -> markMessageAsSeen(row.id)
+                        status["delivered"] == JsonPrimitive(true) -> markMessageAsDelivered(row.id)
+                        else -> markMessageAsSent(row.id)
+                    }
+                }
+            }
+            true
+        }
+    }
+
     init {
+        if (!isPublicRoom) observeInbox()
         activeGroupState.setActiveGroup(groupId)
         appNotificationController.clearGroupChat(groupId)
         startMainThreadWatchdogIfDebug()
@@ -289,7 +320,7 @@ class GroupChatViewModel constructor(
                         mapHistoryMessageToEntity(historyMessage)
                     }
                 }
-                seenMessageLock.withLock { seenMessageIds.addAll(mappedMessages.map { it.messageId }) }
+                if (currentPartition() != partition) return
                 if (mappedMessages.isNotEmpty()) {
                     groupRepository.upsertGroupMessagesByMessageId(mappedMessages)
                 }
@@ -298,7 +329,7 @@ class GroupChatViewModel constructor(
             }
             is Resource.Error -> {
                 val errorText = result.message.resolveWith(stringResolver)
-                appLogger.warning(TAG, "History fetch failed for group $groupId: $errorText")
+                appLogger.warning(TAG, "History fetch failed")
             }
             is Resource.Loading -> Unit
         }
@@ -376,7 +407,6 @@ class GroupChatViewModel constructor(
     }
 
     private suspend fun onGroupMessagesLoaded(dbMessages: List<GroupMessageEntity>) {
-        seenMessageLock.withLock { seenMessageIds.addAll(dbMessages.map { it.messageId }) }
         syncOutgoingStatuses(dbMessages)
         requestDeliveredStatuses(dbMessages)
         requestSeenStatuses(dbMessages)
@@ -432,7 +462,7 @@ class GroupChatViewModel constructor(
             replyToMessageId = historyMessage.replyToMessageId,
             replyToSender = historyMessage.replyToSender,
             replyPreview = decryptedReplyPreview,
-            reactionsJson = encodeMessageReactions(historyMessage.reactions),
+            reactionsJson = encodeMessageReactions(historyMessage.reactions) ?: "[]",
         )
     }
 
@@ -545,11 +575,7 @@ class GroupChatViewModel constructor(
     }
 
     private suspend fun saveMessageToDb(entity: GroupMessageEntity) {
-        try {
-            saveGroupMessageUseCase.execute(entity).collect { }
-        } catch (e: Exception) {
-            appLogger.error(TAG, "Failed to save message to DB", e)
-        }
+        saveGroupMessageUseCase.execute(entity).collect { }
     }
 
     private fun loadGroupDetailAndConnect() = viewModelScope.launch {
@@ -592,7 +618,7 @@ class GroupChatViewModel constructor(
                     } else {
                         appLogger.warning(
                             TAG,
-                            "Skipping unsupported public key format for ${member.username}"
+                            "Skipping unsupported public key format"
                         )
                     }
                 }
@@ -607,18 +633,12 @@ class GroupChatViewModel constructor(
             )
         }
 
-        val previousFingerprint = memberKeyFingerprint(memberPublicKeys)
-        val newFingerprint = memberKeyFingerprint(snapshot.decodedKeys)
         _memberProfileImageUrls.value = snapshot.profileImages
         _memberProfileImageShapes.value = snapshot.profileImageShapes
         _memberBadges.value = snapshot.memberBadges
         memberIdsByUsername = snapshot.memberIds
         memberPublicKeys = if (isPublicRoom) emptyMap() else snapshot.decodedKeys
-        memberKeysReady = isPublicRoom || snapshot.decodedKeys.isNotEmpty()
         reconcileOnlineUsersWithKnownMembers(snapshot.profileImages, snapshot.memberIds)
-        if (previousFingerprint != newFingerprint) {
-            invalidateGroupKeySession()
-        }
         appLogger.debug(TAG, "Loaded ${snapshot.decodedKeys.size} member public keys for group $groupId")
     }
 
@@ -653,48 +673,6 @@ class GroupChatViewModel constructor(
         _onlineGroupUsers.value = normalized
     }
 
-    private fun memberKeyFingerprint(keys: Map<String, RsaPublicKey>): String {
-        if (keys.isEmpty()) return ""
-        return keys.entries
-            .sortedBy { it.key }
-            .joinToString(separator = "|") { entry ->
-                "${entry.key}:${entry.value.encoded.contentHashCode()}"
-            }
-    }
-
-    private fun invalidateGroupKeySession() {
-        groupKeySession = null
-    }
-
-    private suspend fun getOrCreateGroupKeySession(): GroupKeySession? {
-        if (!memberKeysReady || memberPublicKeys.isEmpty()) {
-            appLogger.error(TAG, "Cannot encrypt: member keys not ready")
-            _socketError.value = "Encryption keys not loaded yet"
-            return null
-        }
-
-        val fingerprint = memberKeyFingerprint(memberPublicKeys)
-        val existing = groupKeySession
-        if (existing != null && existing.memberFingerprint == fingerprint) {
-            return existing
-        }
-
-        return try {
-            val seeded = messageCrypto.encryptGroupMessage("", memberPublicKeys)
-            GroupKeySession(
-                keyRef = Uuid.random().toString(),
-                memberFingerprint = fingerprint,
-                rawAesKey = seeded.rawAesKey.copyOf(),
-                encryptedKeys = seeded.encryptedKeys.toMap(),
-                includeKeyRecordsOnNextSend = true,
-            ).also { groupKeySession = it }
-        } catch (e: Exception) {
-            appLogger.error(TAG, "Group key session bootstrap failed", e)
-            _socketError.value = "Encryption failed: ${e.message}"
-            null
-        }
-    }
-
     private fun refreshMemberPublicKeysSilently() = viewModelScope.launch {
         getGroupDetailUseCase.execute(groupId).collect { res ->
             when (res) {
@@ -702,7 +680,7 @@ class GroupChatViewModel constructor(
                     applyMemberPublicKeys(res.data)
                 }
                 is Resource.Error -> {
-                    appLogger.warning(TAG, "Failed to refresh member keys: ${res.message.resolveWith(stringResolver)}")
+                    appLogger.warning(TAG, "Failed to refresh member keys")
                 }
                 is Resource.Loading -> Unit
             }
@@ -720,7 +698,7 @@ class GroupChatViewModel constructor(
         val myEncryptedKey = encryptedKeys[currentUsername].orEmpty()
         if (myEncryptedKey.isBlank()) {
             if (!hasLoggedMissingEncryptedGroupKey) {
-                appLogger.warning(TAG, "No encrypted key found for $currentUsername")
+                appLogger.warning(TAG, "No encrypted key found")
                 hasLoggedMissingEncryptedGroupKey = true
             }
             _decryptionError.value =
@@ -731,7 +709,7 @@ class GroupChatViewModel constructor(
         return try {
             val privateKeyStr = spref.getPrivateKey() ?: run {
                 if (!hasLoggedMissingPrivateKey) {
-                    appLogger.warning(TAG, "Private key missing on device for user $currentUsername")
+                    appLogger.warning(TAG, "Private key missing on device")
                     hasLoggedMissingPrivateKey = true
                 }
                 _decryptionError.value =
@@ -774,26 +752,6 @@ class GroupChatViewModel constructor(
             encryptedKeys = payload.optJsonObject("encrypted_keys").toEncryptedKeysMap(),
             encryptedKey = payload.optString("encrypted_key", "").ifBlank { null },
         )
-    }
-
-    private suspend fun encryptForGroup(plaintext: String): Pair<GroupKeySession, String>? {
-        val session = getOrCreateGroupKeySession() ?: return null
-        return try {
-            session to messageCrypto.encryptWithAesKey(plaintext, session.rawAesKey)
-        } catch (e: Exception) {
-            appLogger.error(TAG, "Group encryption failed", e)
-            _socketError.value = "Encryption failed: ${e.message}"
-            null
-        }
-    }
-
-    private fun buildRecipientKeyRecordsJson(keys: Map<String, String>): JsonArray = buildJsonArray {
-        for ((username, key) in keys.entries.sortedBy { it.key }) {
-            add(buildJsonObject {
-                put("recipient", username)
-                put("encrypted_key", key)
-            })
-        }
     }
 
     private fun connectSocket() {
@@ -877,11 +835,7 @@ class GroupChatViewModel constructor(
                         repeat(messagesArr.size) { index ->
                             val item = messagesArr.optJsonObject(index) ?: return@repeat
                             val messageId = item.optString("message_id", "")
-                            if (messageId.isBlank() || !seenMessageLock.withLock { seenMessageIds.add(messageId) }) {
-                                if (messageId.isNotBlank()) processedIds.add(messageId)
-                                return@repeat
-                            }
-
+                            if (messageId.isBlank()) return@repeat
                             val sender = item.optString("from", "")
                             val encryptedMessage = item.optString("message", "")
                             val type = item.optString("type", "text")
@@ -922,6 +876,7 @@ class GroupChatViewModel constructor(
                                 replyPreview = decryptedReplyPreview,
                                 reactionsJson = encodeMessageReactions(parseMessageReactionsFromPayload(item)),
                             )
+                            if (!isPublicRoom && decryptedContent == GROUP_DECRYPTION_FALLBACK) return@repeat
                             saveMessageToDb(entity)
                             if (messageId.isNotBlank()) processedIds.add(messageId)
                         }
@@ -930,7 +885,6 @@ class GroupChatViewModel constructor(
                     loadMessagesFromDb()
                     if (ackedIds.isNotEmpty()) {
                         sendGroupAck(ackedIds)
-                        sendGroupRead(ackedIds)
                     }
                 } catch (e: Exception) {
                     appLogger.error(TAG, "Error handling pending_group_messages", e)
@@ -944,11 +898,11 @@ class GroupChatViewModel constructor(
                 try {
                     val payload = parseSocketPayload(args) ?: return@launch
                     val messageId = payload.optString("message_id", "")
-                    if (messageId.isBlank() || !seenMessageLock.withLock { seenMessageIds.add(messageId) }) return@launch
+                    if (messageId.isBlank() || payload.optInt("group_id", -1) != groupId) return@launch
 
                     val sender = payload.optString("from", "")
 
-                    withContext(Dispatchers.Default) {
+                    val stored = withContext(Dispatchers.Default) {
                         val encryptedMessage = payload.optString("message", "")
                         val type = payload.optString("type", "text")
                         val timestamp = payload.optString("timestamp", "")
@@ -991,15 +945,17 @@ class GroupChatViewModel constructor(
                             replyPreview = decryptedReplyPreview,
                             reactionsJson = encodeMessageReactions(parseMessageReactionsFromPayload(payload)),
                         )
+                        if (!isPublicRoom && decryptedContent == GROUP_DECRYPTION_FALLBACK) return@withContext false
                         saveMessageToDb(entity)
+                        true
                     }
+                    if (!stored) return@launch
                     loadMessagesFromDb()
                     if (sender != currentUsername && activeGroupState.isViewingGroup(groupId)) {
                         messageSoundPlayer.playReceived()
                     }
                     if (sender != currentUsername && messageId.isNotBlank()) {
                         sendGroupAck(listOf(messageId))
-                        sendGroupRead(listOf(messageId))
                     }
                 } catch (e: Exception) {
                     appLogger.error(TAG, "Error handling new_group_message", e)
@@ -1022,7 +978,7 @@ class GroupChatViewModel constructor(
                 }
                 appLogger.debug(
                     TAG,
-                    "group_message_sent ack received: messageId=$messageId clientMessageId=${payload.optString("client_message_id", "")}"
+                    "Group submission confirmed"
                 )
 
                 if (_messages.value.none { it.messageId == messageId }) {
@@ -1151,8 +1107,13 @@ class GroupChatViewModel constructor(
         appSocketManager.registerListener(socketOwner, "message_error") { args ->
             viewModelScope.launch {
                 val payload = parseSocketPayload(args)
+                if (!payload?.optString("to", "").isNullOrBlank() ||
+                    !payload?.optString("chat_id", "").isNullOrBlank()) return@launch
+                val destination = payload?.optInt("group_id", -1) ?: -1
+                if (destination > 0 && destination != groupId) return@launch
                 val errorMsg = payload?.optString("error", "Unknown error") ?: "Unknown error"
                 val errorCode = payload?.optString("code", "").orEmpty()
+                if (errorCode in setOf("database_unavailable", "group_keys_changed")) return@launch
                 val uiError = mapGroupMessageErrorToUiMessage(errorCode, errorMsg)
 
                 if (
@@ -1165,7 +1126,7 @@ class GroupChatViewModel constructor(
                 }
                 appLogger.error(
                     TAG,
-                    "message_error: code=$errorCode client_message_id=${payload?.optString("client_message_id", "")} error=$errorMsg"
+                    "Group submission error"
                 )
             }
         }
@@ -1194,7 +1155,7 @@ class GroupChatViewModel constructor(
                 payloadGroupIdsContainsCurrentGroup(payload)
             if (!shouldRefresh) return@registerListener
 
-            appLogger.debug(TAG, "Detected updated public key for $updatedUsername, refreshing group keys")
+            appLogger.debug(TAG, "Detected updated public key for a member, refreshing group keys")
             refreshMemberPublicKeysSilently()
         }
 
@@ -1216,66 +1177,59 @@ class GroupChatViewModel constructor(
         }
     }
 
-    fun sendTextMessage(text: String) {
-        if (!isPublicRoom && !spref.canSendEncryptedMessages()) return
+    fun sendTextMessage(text: String, onSaved: (Boolean) -> Unit = {}) {
+        if (currentPartition() != partition || (!isPublicRoom && !spref.canSendEncryptedMessages())) return onSaved(false)
         val trimmed = text.trim()
-        if (trimmed.isBlank()) return
+        if (trimmed.isBlank()) return onSaved(false)
 
-        viewModelScope.launch {
-            val clientMessageId = Uuid.random().toString()
-            val replyTo = _replyingTo.value
-
-            val json = if (isPublicRoom) {
-                buildJsonObject {
-                    put("group_id", groupId)
-                    put("message", trimmed)
-                    put("type", "text")
-                    put("client_message_id", clientMessageId)
-                    if (replyTo != null) {
-                        put("reply_to_message_id", replyTo.messageId)
-                        put("reply_to_sender", replyTo.sender)
-                        val preview = replyTo.content.take(100)
-                        if (preview.isNotBlank()) {
-                            put("encrypted_reply_preview", preview)
+        val clientMessageId = Uuid.random().toString()
+        val replyTo = _replyingTo.value
+        viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            withContext(kotlinx.coroutines.NonCancellable) {
+                var saved = false
+                try {
+                    val json = if (isPublicRoom && !spref.canSendEncryptedMessages()) {
+                        buildJsonObject {
+                            put("group_id", groupId)
+                            put("message", trimmed)
+                            put("type", "text")
+                            put("client_message_id", clientMessageId)
+                            if (replyTo != null) {
+                                put("reply_to_message_id", replyTo.messageId)
+                                put("reply_to_sender", replyTo.sender)
+                                val preview = replyTo.content.take(100)
+                                if (preview.isNotBlank()) {
+                                    put("encrypted_reply_preview", preview)
+                                }
+                            }
+                        }
+                    } else {
+                        try {
+                            withContext(Dispatchers.Default) {
+                                com.dino.message.corefeature.data.socket.TextSubmission.stage(
+                                    messageCrypto, spref, currentUsername, clientMessageId, null, groupId, trimmed,
+                                    replyTo?.messageId, replyTo?.sender, replyTo?.content, publicRoom = isPublicRoom,
+                                )
+                            }
+                        } catch (_: Exception) {
+                            _socketError.value = "Could not safely save the message. Please retry."
+                            return@withContext
                         }
                     }
-                }
-            } else {
-                val (keySession, encryptedMessage) = encryptForGroup(trimmed) ?: return@launch
-                buildJsonObject {
-                    put("group_id", groupId)
-                    put("message", encryptedMessage)
-                    spref.getPublicKey()?.takeIf { it.isNotBlank() }?.let { put("sender_public_key", it) }
-                    put("group_key_ref", keySession.keyRef)
-                    put("type", "text")
-                    put("client_message_id", clientMessageId)
-                    if (keySession.includeKeyRecordsOnNextSend) {
-                        put(
-                            "recipient_key_records",
-                            buildRecipientKeyRecordsJson(keySession.encryptedKeys),
-                        )
+                    saved = emitGroupMessageWithRetry(
+                        payload = json,
+                        clientMessageId = clientMessageId,
+                    )
+                    if (saved && _replyingTo.value == replyTo) {
+                        stopTypingNow()
+                        clearReply()
                     }
-                    if (replyTo != null) {
-                        put("reply_to_message_id", replyTo.messageId)
-                        put("reply_to_sender", replyTo.sender)
-                        val preview = replyTo.content.take(100)
-                        if (preview.isNotBlank()) {
-                            put(
-                                "encrypted_reply_preview",
-                                messageCrypto.encryptWithAesKey(preview, keySession.rawAesKey),
-                            )
-                        }
-                    }
-                }.also {
-                    keySession.includeKeyRecordsOnNextSend = false
+                } catch (_: Exception) {
+                    _socketError.value = "Could not safely save the message. Please retry."
+                } finally {
+                    onSaved(saved)
                 }
             }
-            emitGroupMessageWithRetry(
-                payload = json,
-                clientMessageId = clientMessageId,
-            )
-            stopTypingNow()
-            clearReply()
         }
     }
 
@@ -1305,14 +1259,33 @@ class GroupChatViewModel constructor(
 
     private suspend fun uploadAttachment(resolveFile: () -> ReadableMediaFile, mediaType: String) {
         if (!isPublicRoom && !spref.canSendEncryptedMessages()) return
+        if (currentPartition() != partition) return
         val uploadFile = resolveFile()
         try {
             stopTypingNow()
             val clientMessageId = Uuid.random().toString()
             val replyTo = _replyingTo.value
-            val prepared = prepareGroupAttachmentMessage(mediaType, replyTo) ?: return
+            val prepared = if (isPublicRoom && !spref.canSendEncryptedMessages()) {
+                buildJsonObject {
+                    put("group_id", groupId)
+                    put("type", mediaType)
+                    put("message", "")
+                    replyTo?.let {
+                        put("reply_to_message_id", it.messageId)
+                        put("reply_to_sender", it.sender)
+                        put("encrypted_reply_preview", it.content.take(100))
+                    }
+                }
+            } else withContext(Dispatchers.Default) {
+                val draft = com.dino.message.corefeature.data.socket.TextSubmission.stage(
+                    messageCrypto, spref, currentUsername, clientMessageId, null, groupId, "",
+                    replyTo?.messageId, replyTo?.sender, replyTo?.content, attachment = true, publicRoom = isPublicRoom,
+                )
+                JsonObject(draft + ("type" to JsonPrimitive(mediaType)))
+            }
             val stagedMessage = JsonObject(prepared + ("client_message_id" to JsonPrimitive(clientMessageId)))
             var queued = false
+            if (currentPartition() != partition) return
             mediaOutbox.submit(
                 command = MediaSubmissionCommand.GroupAttachment(groupId, stagedMessage.toString()),
                 media = listOf(CreatePostMedia(uploadFile)),
@@ -1343,42 +1316,20 @@ class GroupChatViewModel constructor(
                     }
                 }
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            _uploadError.value = "Could not safely prepare the attachment. Please retry."
         } finally {
             _isUploading.value = false
             uploadFile.release()
         }
     }
 
-    private suspend fun prepareGroupAttachmentMessage(mediaType: String, replyTo: GroupMessageEntity?): JsonObject? {
-        val preview = replyTo?.content?.take(100)?.takeIf { it.isNotBlank() }
-        val encryption = if (isPublicRoom) null else encryptForGroup("") ?: return null
-        return buildJsonObject {
-            put("group_id", groupId)
-            put("type", mediaType)
-            if (replyTo != null) {
-                put("reply_to_message_id", replyTo.messageId)
-                put("reply_to_sender", replyTo.sender)
-            }
-            if (encryption == null) {
-                put("message", "")
-                preview?.let { put("encrypted_reply_preview", it) }
-            } else {
-                val (keySession, encryptedMessage) = encryption
-                put("message", encryptedMessage)
-                spref.getPublicKey()?.takeIf { it.isNotBlank() }?.let { put("sender_public_key", it) }
-                put("group_key_ref", keySession.keyRef)
-                put("recipient_key_records", buildRecipientKeyRecordsJson(keySession.encryptedKeys))
-                preview?.let {
-                    put("encrypted_reply_preview", messageCrypto.encryptWithAesKey(it, keySession.rawAesKey))
-                }
-            }
-        }
-    }
-
     private suspend fun emitGroupMessageWithRetry(
         payload: JsonObject,
         clientMessageId: String,
-    ) {
+    ): Boolean {
         when (
             appSocketManager.queueWithRetry(
                 event = "send_group_message",
@@ -1395,11 +1346,14 @@ class GroupChatViewModel constructor(
             }
             RealtimeSocketGateway.EmitWithRetryResult.QUEUE_FULL -> {
                 _socketError.value = "Send queue is full. Please retry in a moment."
+                return false
             }
             RealtimeSocketGateway.EmitWithRetryResult.FAILED -> {
                 _socketError.value = "Could not queue the message. Please retry."
+                return false
             }
         }
+        return true
     }
 
 
@@ -1471,35 +1425,40 @@ class GroupChatViewModel constructor(
     }
 
     fun deleteMessageOnlyForMe(message: GroupMessageEntity) = viewModelScope.launch {
-        deleteGroupMessageLocally(message)
+        if (currentPartition() != partition) return@launch
 
-        val emitted = appSocketManager.emit(
+        val emitted = appSocketManager.queueWithRetry(
             "delete_group_message_for_me",
             buildJsonObject {
                 put("group_id", groupId)
                 put("message_id", message.messageId)
             }
-        )
-        if (!emitted) {
+        ).accepted
+        if (emitted) {
+            deleteGroupMessageLocally(message)
+        } else {
             _socketError.value = "Unable to sync message deletion while offline."
         }
     }
 
     fun deleteMessageForEveryone(message: GroupMessageEntity) = viewModelScope.launch {
-        deleteGroupMessageLocally(message)
-        val emitted = appSocketManager.emit(
+        if (currentPartition() != partition) return@launch
+        val emitted = appSocketManager.queueWithRetry(
             event = "delete_group_message",
             payload = buildJsonObject {
                 put("group_id", groupId)
                 put("message_id", message.messageId)
             },
-        )
-        if (!emitted) {
+        ).accepted
+        if (emitted) {
+            deleteGroupMessageLocally(message)
+        } else {
             _socketError.value = "Unable to delete for everyone right now."
         }
     }
 
     fun reactToMessage(message: GroupMessageEntity, emoji: String) = viewModelScope.launch {
+        if (currentPartition() != partition) return@launch
         val messageId = message.messageId.trim()
         if (messageId.isBlank()) return@launch
         val emitted = appSocketManager.emit(
@@ -1607,7 +1566,7 @@ class GroupChatViewModel constructor(
         appLogger.debug(TAG, "Sent group ack for ${messageIds.size} message(s)")
     }
 
-    private fun sendGroupRead(messageIds: List<String>) {
+    fun sendGroupRead(messageIds: List<String>) {
         if (messageIds.isEmpty()) return
         if (!activeGroupState.isViewingGroup(groupId)) {
             appLogger.debug(TAG, "Skipping group read for inactive group $groupId")
@@ -1629,7 +1588,7 @@ class GroupChatViewModel constructor(
             is Resource.Error -> {
                 appLogger.warning(
                     TAG,
-                    "Failed to fetch online group users from API: ${result.message.resolveWith(stringResolver)}"
+                    "Failed to fetch online group users from API"
                 )
             }
             is Resource.Loading -> Unit

@@ -1,5 +1,5 @@
 package com.dino.message.corefeature.domain.session
 
 interface LocalMessageStoreCleaner {
-    fun clearAllTables()
+    suspend fun clearConversationCache(account: String)
 }

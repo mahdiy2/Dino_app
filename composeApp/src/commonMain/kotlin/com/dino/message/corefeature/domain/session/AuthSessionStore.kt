@@ -1,7 +1,13 @@
 package com.dino.message.corefeature.domain.session
 
 interface AuthSessionStore {
+    fun messagingAccount(): String? = getUsername()
+    fun loginIdentity(): Any = this
     fun setToken(token: String)
+    fun acceptRefreshedToken(token: String): Boolean {
+        setToken(token)
+        return true
+    }
     fun getToken(): String
 
     fun setRefreshToken(token: String)

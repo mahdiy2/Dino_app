@@ -79,7 +79,12 @@ internal class StoriesStateHolder(
         val text = reply.trim()
         if (text.isEmpty()) return
         runRequest {
-            accept(repository.replyToStory(story.story_id, text)) { reply = "" }
+            var transferred = false
+            fun clearDraft() {
+                if (!transferred && bundle?.story?.story_id == story.story_id && reply.trim() == text) reply = ""
+                transferred = true
+            }
+            accept(repository.replyToStory(story.story_id, text, ::clearDraft)) { clearDraft() }
         }
     }
 
@@ -154,7 +159,7 @@ internal class StoriesStateHolder(
                     repository.uploadStory(prepared.files.single(), usernames)
                 }
                 accept(result) {
-                    replay.completed()
+                    replay.completed(prepared)
                     original.file.release()
                     imageEdits?.clear()
                     imageEdits = null

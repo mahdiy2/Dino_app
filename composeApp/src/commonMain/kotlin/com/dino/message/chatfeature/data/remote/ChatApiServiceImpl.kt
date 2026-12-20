@@ -83,7 +83,8 @@ class ChatApiServiceImpl constructor(
                     appendTokenToHeader(sPrefManager.getToken())
                     parameter("limit", limit)
                     if (!before.isNullOrBlank()) {
-                        parameter("before", before)
+                        if (before.startsWith("v2:")) parameter("cursor", before.removePrefix("v2:"))
+                        else parameter("before", before)
                     }
                 }
             },
@@ -127,7 +128,6 @@ class ChatApiServiceImpl constructor(
         val mediaReplay = currentMediaReplayRequest()
         val uploadProgress = currentMediaUploadProgress()
         val mimeType = AttachmentUploadPolicy.normalizeMimeType(file.handle.mimeType)
-        val fileName = file.handle.displayName
         val fileSize = file.handle.sizeBytes
         val validationError = AttachmentUploadPolicy.validate(
             mimeType = mimeType,
@@ -142,7 +142,7 @@ class ChatApiServiceImpl constructor(
         val startedAt = appClock.currentTimeMillis()
         appLogger.debug(
             TAG,
-            "upload_start scope=private mime=$mimeType sizeBytes=${fileSize ?: -1} name=$fileName"
+            "upload_start scope=private mime=$mimeType sizeBytes=${fileSize ?: -1}"
         )
         ensureFreshAccessTokenIfNearExpiry(
             sPrefManager = sPrefManager,
@@ -153,6 +153,7 @@ class ChatApiServiceImpl constructor(
             base64Codec = base64Codec,
         )
 
+        mediaReplay?.transfer(ChatRoute.UploadAttachment.url, file, mimeType)?.let { return it }
         val result = httpAPIUtil.callAPIWithErrorHandling<MessageAttachment, UploadAttachmentResponse>(
             callAPI = {
                 httpClient.post(ChatRoute.UploadAttachment.url) {
@@ -192,7 +193,7 @@ class ChatApiServiceImpl constructor(
                 val timeoutLike = isLikelyWeakNetworkError(errorMessage)
                 appLogger.warning(
                     TAG,
-                    "upload_failed scope=private mime=$mimeType sizeBytes=${fileSize ?: -1} durationMs=$elapsedMs timeoutLike=$timeoutLike reason=$errorMessage"
+                    "upload_failed scope=private mime=$mimeType sizeBytes=${fileSize ?: -1} durationMs=$elapsedMs timeoutLike=$timeoutLike"
                 )
                 if (timeoutLike) {
                     Resource.Error(

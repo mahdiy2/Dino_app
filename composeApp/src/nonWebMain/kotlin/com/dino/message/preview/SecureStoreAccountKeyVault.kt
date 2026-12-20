@@ -3,6 +3,7 @@ package com.dino.message.preview
 import com.dino.message.authfeature.domain.model.AccountKeyRecord
 import com.dino.message.authfeature.domain.model.AccountKeyVault
 import com.dino.message.corefeature.data.spref.SecureKeyValueStore
+import com.dino.message.corefeature.presentation.navigation.preserveDraftKey
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,6 +32,7 @@ internal class SecureStoreAccountKeyVault(
 
     override suspend fun write(account: String, passphrase: String, record: AccountKeyRecord) {
         withContext(storageDispatcher) {
+            store.preserveDraftKey(account, record)
             store.putStringsDurably(mapOf(
                 replacementKey(account) to record.replacedOnPhone.toString(),
                 "account_key:$account" to Json.encodeToString(record.copy(replacedOnPhone = false)),

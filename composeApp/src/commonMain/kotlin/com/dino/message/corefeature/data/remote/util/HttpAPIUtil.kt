@@ -51,6 +51,7 @@ class HttpAPIUtil constructor(
         useServerMessageForUnauthorized: Boolean = false,
         maxAttempts: Int = 3,
     ): Resource<ResultType> {
+        val requestLogin = sPrefManager.loginIdentity()
         var firstRetryException: Exception? = null
         var lastRetryException: Exception? = null
 
@@ -69,8 +70,13 @@ class HttpAPIUtil constructor(
             try {
                 val mediaReplay = currentMediaReplayRequest()
                 mediaReplay?.recordStatus(null)
+                if (requestLogin !== sPrefManager.loginIdentity()) throw CancellationException("Session changed")
                 val response = callAPI()
                 val status = response.status
+                val checkpoint = status.isSuccess() && mediaReplay != null &&
+                    response.headers["X-Dino-Media-Replay"] == "1" &&
+                    mediaReplay.canCheckpoint(response.call.request.headers["Idempotency-Key"])
+                if (!checkpoint && requestLogin !== sPrefManager.loginIdentity()) throw CancellationException("Session changed")
                 mediaReplay?.recordStatus(status.value)
                 val rawErrorBody = if (status.isSuccess()) null else readResponseBodySafely(response)
 
@@ -82,10 +88,17 @@ class HttpAPIUtil constructor(
 
                     status.isSuccess() -> {
                         val body = response.body<ResponseType>()
-                        Resource.Success(body.mapResponseToResult())
+                        val mapped = body.mapResponseToResult()
+                        if (checkpoint && mapped is com.dino.message.chatfeature.data.remote.dto.MessageAttachment) {
+                            mediaReplay?.checkpoint(mapped)
+                            if (requestLogin !== sPrefManager.loginIdentity()) throw MediaReplayAccountChanged()
+                        }
+                        if (requestLogin !== sPrefManager.loginIdentity()) throw CancellationException("Session changed")
+                        Resource.Success(mapped)
                     }
 
                     status == HttpStatusCode.BadRequest -> Resource.Error(
+                        httpStatus = status.value,
                         message = (
                             extractServerErrorMessage(rawErrorBody)
                                 ?.asStringResourceContent()
@@ -129,6 +142,7 @@ class HttpAPIUtil constructor(
                     status == HttpStatusCode.Forbidden -> {
                         val serverError = extractServerErrorMessage(rawErrorBody)
                         Resource.Error(
+                            httpStatus = status.value,
                             message = serverError?.asStringResourceContent() ?: errorMessageProvider.forbidden()
                         )
                     }
@@ -242,18 +256,23 @@ class HttpAPIUtil constructor(
         val submission = currentMediaReplayRequest()
         if (needToUpdateToken) {
             submission?.requireCurrentAccount()
+            val login = sPrefManager.loginIdentity()
+            val previous = sPrefManager.getToken()
+            fun current() = login === sPrefManager.loginIdentity() && previous == sPrefManager.getToken()
             val newToken = try {
-                (renewFeatureSession?.invoke(sPrefManager.getToken()) ?: callRefreshTokenAPI()).trim()
+                (renewFeatureSession?.invoke(previous) ?: callRefreshTokenAPI()).trim()
             } catch (e: RefreshTokenExpiredException) {
                 submission?.requireCurrentAccount()
-                clearAuthSessionAndRedirectToLogin()
+                if (current()) clearAuthSessionAndRedirectToLogin()
                 return Resource.Error(
                     message = errorMessageProvider.unauthorized()
                 )
             }
+            if (login !== sPrefManager.loginIdentity()) return Resource.Error(errorMessageProvider.unauthorized())
             if (newToken.isNotBlank()) {
                 submission?.requireCurrentAccount()
-                sPrefManager.setToken(newToken)
+                if (current() && !sPrefManager.acceptRefreshedToken(newToken))
+                    return Resource.Error(errorMessageProvider.unauthorized())
                 throw RetryableException("Token refreshed, retrying request.")
             }
         }
@@ -314,7 +333,7 @@ class HttpAPIUtil constructor(
             try {
                 return block()
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
+                if (e is CancellationException || e is MediaReplayAccountChanged) throw e
                 onFailure?.invoke(e)
 //                Log.e("Retry", "Attempt failed, retrying in $currentDelay ms", e)
             }
@@ -324,7 +343,7 @@ class HttpAPIUtil constructor(
         return try {
             block()
         } catch (e: Exception) {
-            if (e is CancellationException) throw e
+            if (e is CancellationException || e is MediaReplayAccountChanged) throw e
             onFailure?.invoke(e)
             null
         }

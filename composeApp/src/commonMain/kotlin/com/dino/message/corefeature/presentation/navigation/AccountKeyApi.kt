@@ -20,6 +20,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
 internal interface AccountKeyApi {
+    fun keyOwner(username: String): String = username
+    fun keyLogin(): Any = this
     suspend fun currentKey(): AccountPublicKey
     suspend fun rotate(password: String, publicKey: String)
     suspend fun replace(expected: String?, password: String, publicKey: String) {

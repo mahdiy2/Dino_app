@@ -10,6 +10,7 @@ import com.dino.message.corefeature.domain.system.AppClock
 import org.json.JSONObject
 
 class InAppNotificationManager constructor(
+    private val session: com.dino.message.corefeature.domain.session.AuthSessionStore,
     private val appSocketManager: AppSocketManager,
     private val notificationHelper: NotificationHelper,
     private val dedupeSnapshotStore: NotificationDedupeSnapshotStore,
@@ -24,7 +25,7 @@ class InAppNotificationManager constructor(
         private const val PRIVATE_DEDUPE_MAX_ENTRIES = 4_000
     }
 
-    private val privateMessageDeduper = MessageNotificationDeduper(
+    private val messageDeduper = MessageNotificationDeduper(
         ttlMs = PRIVATE_DEDUPE_TTL_MS,
         maxEntries = PRIVATE_DEDUPE_MAX_ENTRIES,
         snapshotLoader = dedupeSnapshotStore::loadPrivateMessageSnapshot,
@@ -37,7 +38,8 @@ class InAppNotificationManager constructor(
             appLogger.warning(TAG, "Token is blank, cannot connect")
             return
         }
-        registerListeners()
+        val partition = session.messagingAccount() ?: return
+        registerListeners(partition)
         appSocketManager.connect()
     }
 
@@ -45,11 +47,17 @@ class InAppNotificationManager constructor(
         appSocketManager.disconnect(clearListeners = false)
     }
 
-    fun clearPrivateMessageNotificationDedupe() {
-        privateMessageDeduper.clear()
+    fun endSession() {
+        appSocketManager.disconnect(clearListeners = true)
     }
 
-    private fun registerListeners() {
+    fun clearPrivateMessageNotificationDedupe() {
+        messageDeduper.clear()
+    }
+
+    private fun registerListeners(partition: String) {
+        val login = session.loginIdentity()
+        fun current() = session.loginIdentity() === login && session.messagingAccount() == partition
         appSocketManager.registerListener(LISTENER_OWNER, RealtimeSocketEvents.CONNECT) {
             appLogger.debug(TAG, "Socket connected for notifications")
         }
@@ -58,36 +66,36 @@ class InAppNotificationManager constructor(
             appLogger.debug(TAG, "Socket disconnected")
         }
 
-        appSocketManager.registerListener(LISTENER_OWNER, RealtimeSocketEvents.CONNECT_ERROR) { args ->
-            appLogger.warning(TAG, "Socket connect error: ${args.firstOrNull()}")
+        appSocketManager.registerListener(LISTENER_OWNER, RealtimeSocketEvents.CONNECT_ERROR) {
+            appLogger.warning(TAG, "Socket connect error")
         }
 
         appSocketManager.registerListener(LISTENER_OWNER, "pending_messages") { args ->
-            handlePendingMessages(args)
+            if (current()) handlePendingMessages(args, partition)
         }
 
         appSocketManager.registerListener(LISTENER_OWNER, "new_notification") { args ->
-            handleNewNotification(args)
+            if (current()) handleNewNotification(args, partition)
         }
 
         appSocketManager.registerListener(LISTENER_OWNER, "new_message") { args ->
-            handleNewMessage(args)
+            if (current()) handleNewMessage(args, partition)
         }
 
         appSocketManager.registerListener(LISTENER_OWNER, "pending_group_messages") { args ->
-            handlePendingGroupMessages(args)
+            if (current()) handlePendingGroupMessages(args, partition)
         }
 
         appSocketManager.registerListener(LISTENER_OWNER, "activity_notification") { args ->
-            handleActivityNotification(args)
+            if (current()) handleActivityNotification(args)
         }
 
         appSocketManager.registerListener(LISTENER_OWNER, "pending_activity_notifications") { args ->
-            handlePendingActivityNotifications(args)
+            if (current()) handlePendingActivityNotifications(args)
         }
     }
 
-    private fun handlePendingMessages(args: Array<out Any>) {
+    private fun handlePendingMessages(args: Array<out Any>, partition: String) {
         try {
             val raw = extractPayloadArg(args)
             val messagesArray = when (raw) {
@@ -98,14 +106,14 @@ class InAppNotificationManager constructor(
             val senderCounts = mutableMapOf<String, Int>()
             val senderLastType = mutableMapOf<String, String>()
 
-            for (i in 0 until messagesArray.length()) {
-                val msg = messagesArray.optJSONObject(i) ?: continue
+            val messages = (0 until messagesArray.length()).mapNotNull { messagesArray.optJSONObject(it) }
+                .filter { it.optString("from").isNotBlank() && it.optString("from") != session.getUsername() }
+            val fresh = messageDeduper.freshIndices("$PRIVATE_NOTIFICATION_CHANNEL:$partition",
+                messages.map { it.optString("message_id", "") })
+            for (index in fresh) {
+                val msg = messages[index]
                 val sender = msg.optString("from", "")
                 if (sender.isNotBlank()) {
-                    val messageId = msg.optString("message_id", "").trim()
-                    if (!privateMessageDeduper.shouldNotify(PRIVATE_NOTIFICATION_CHANNEL, messageId)) {
-                        continue
-                    }
                     senderCounts[sender] = (senderCounts[sender] ?: 0) + 1
                     senderLastType[sender] = msg.optString("type", "text")
                 }
@@ -119,11 +127,11 @@ class InAppNotificationManager constructor(
                 notificationHelper.show(NotificationPayload.PrivateMessage(sender, body))
             }
         } catch (e: Exception) {
-            appLogger.error(TAG, "Error handling pending_messages", e)
+            appLogger.error(TAG, "Error handling pending_messages")
         }
     }
 
-    private fun handleNewNotification(args: Array<out Any>) {
+    private fun handleNewNotification(args: Array<out Any>, partition: String) {
         try {
             val raw = extractPayloadArg(args)
             val payload = when (raw) {
@@ -133,10 +141,12 @@ class InAppNotificationManager constructor(
             } ?: return
 
             val sender = payload.optString("from", "")
-            if (sender.isBlank()) return
+            if (sender.isBlank() || sender == session.getUsername()) return
 
             val groupId = payload.optInt("group_id", -1)
             if (groupId > 0) {
+                if (sender == session.getUsername() ||
+                    !messageDeduper.shouldNotify("group:$partition:$groupId", payload.optString("message_id", ""))) return
                 if (ActiveGroupTracker.isViewingGroup(groupId)) return
 
                 val groupName = payload.optString("group_name", "Group Chat")
@@ -149,11 +159,11 @@ class InAppNotificationManager constructor(
             // This keeps behavior stable when legacy sockets emit both `new_notification` and `new_message`.
             return
         } catch (e: Exception) {
-            appLogger.error(TAG, "Error handling new_notification", e)
+            appLogger.error(TAG, "Error handling new_notification")
         }
     }
 
-    private fun handleNewMessage(args: Array<out Any>) {
+    private fun handleNewMessage(args: Array<out Any>, partition: String) {
         try {
             val raw = extractPayloadArg(args)
             val payload = when (raw) {
@@ -163,10 +173,10 @@ class InAppNotificationManager constructor(
             } ?: return
 
             val sender = payload.optString("from", "")
-            if (sender.isBlank()) return
+            if (sender.isBlank() || sender == session.getUsername()) return
 
             val messageId = payload.optString("message_id", "").trim()
-            if (!privateMessageDeduper.shouldNotify(PRIVATE_NOTIFICATION_CHANNEL, messageId)) {
+            if (!messageDeduper.shouldNotify("$PRIVATE_NOTIFICATION_CHANNEL:$partition", messageId)) {
                 return
             }
             if (ActiveChatTracker.isChattingWith(sender)) return
@@ -175,7 +185,7 @@ class InAppNotificationManager constructor(
             val body = buildNotificationBody(type, 1)
             notificationHelper.show(NotificationPayload.PrivateMessage(sender, body))
         } catch (e: Exception) {
-            appLogger.error(TAG, "Error handling new_message for notification", e)
+            appLogger.error(TAG, "Error handling new_message for notification")
         }
     }
 
@@ -238,11 +248,11 @@ class InAppNotificationManager constructor(
             val eventId = payload.optLong("id", appClock.currentTimeMillis())
             notificationHelper.show(NotificationPayload.Activity("Activity", body, eventId))
         } catch (e: Exception) {
-            appLogger.error(TAG, "Error handling activity_notification", e)
+            appLogger.error(TAG, "Error handling activity_notification")
         }
     }
 
-    private fun handlePendingGroupMessages(args: Array<out Any>) {
+    private fun handlePendingGroupMessages(args: Array<out Any>, partition: String) {
         try {
             val raw = extractPayloadArg(args)
             val payload = when (raw) {
@@ -253,24 +263,25 @@ class InAppNotificationManager constructor(
 
             val groupId = payload.optInt("group_id", -1)
             if (groupId <= 0) return
-            if (ActiveGroupTracker.isViewingGroup(groupId)) return
-
             val groupName = payload.optString("group_name", "Group Chat")
             val messages = payload.optJSONArray("messages") ?: return
-            if (messages.length() <= 0) return
-
-            val latest = messages.optJSONObject(messages.length() - 1)
-            val sender = latest?.optString("from", "Someone") ?: "Someone"
-            val type = latest?.optString("type", "text") ?: "text"
-            val body = if (messages.length() > 1) {
-                "${messages.length()} new messages"
+            val rows = (0 until messages.length()).mapNotNull { messages.optJSONObject(it) }
+                .filter { it.optInt("group_id", groupId) == groupId && it.optString("from") != session.getUsername() }
+            val fresh = messageDeduper.freshIndices("group:$partition:$groupId",
+                rows.map { it.optString("message_id", "") })
+            if (fresh.isEmpty() || ActiveGroupTracker.isViewingGroup(groupId)) return
+            val latest = rows[fresh.last()]
+            val sender = latest.optString("from", "Someone")
+            val type = latest.optString("type", "text")
+            val body = if (fresh.size > 1) {
+                "${fresh.size} new messages"
             } else {
                 buildGroupNotificationBody(sender, type)
             }
 
             notificationHelper.show(NotificationPayload.GroupMessage(groupId, groupName, body))
         } catch (e: Exception) {
-            appLogger.error(TAG, "Error handling pending_group_messages", e)
+            appLogger.error(TAG, "Error handling pending_group_messages")
         }
     }
 
@@ -309,7 +320,7 @@ class InAppNotificationManager constructor(
                 )
             }
         } catch (e: Exception) {
-            appLogger.error(TAG, "Error handling pending_activity_notifications", e)
+            appLogger.error(TAG, "Error handling pending_activity_notifications")
         }
     }
 

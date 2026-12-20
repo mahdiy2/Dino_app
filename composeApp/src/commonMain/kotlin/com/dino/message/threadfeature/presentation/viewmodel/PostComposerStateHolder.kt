@@ -154,7 +154,7 @@ internal class PostComposerStateHolder(
                 }
                 when (result) {
                     is Resource.Success -> {
-                        replay.completed()
+                        if (prepared != null) replay.completed(prepared)
                         onSuccess()
                     }
                     is Resource.Error -> error = result.message.resolveWith(strings)

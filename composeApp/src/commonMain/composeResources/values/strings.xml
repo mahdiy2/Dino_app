@@ -397,6 +397,10 @@
     <string name="media_submission_music">Music post</string>
     <string name="media_submission_story">Story</string>
     <string name="media_submission_post">Post</string>
+    <string name="media_submission_confirm_title">Discard saved upload?</string>
+    <string name="media_submission_confirm_body">This removes the saved files and stops future retries. An upload or message already sent cannot be recalled.</string>
+    <string name="media_submission_discard">Discard</string>
+    <string name="media_submission_waiting_send">Uploaded. Waiting to queue the message.</string>
     <string name="media_submission_pending">Pending upload</string>
     <string name="media_submission_handed_off">Uploaded and queued to send</string>
     <string name="media_submission_complete">Completed</string>

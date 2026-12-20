@@ -24,6 +24,9 @@ class SPrefLocalSessionStore(
     override fun getDeviceSyncDeviceId(): String? = sPrefManager.getDeviceSyncDeviceId()
 
     override fun clearAll() {
-        sPrefManager.clearAll()
+        // Logout retires credentials. Pending encrypted drafts still need the
+        // device key and verified upgrade evidence when their owner returns.
+        sPrefManager.clearAuthSession()
+        sPrefManager.clearPendingRegistration()
     }
 }

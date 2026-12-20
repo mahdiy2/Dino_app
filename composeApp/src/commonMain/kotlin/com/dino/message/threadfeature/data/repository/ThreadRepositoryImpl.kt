@@ -144,10 +144,13 @@ class ThreadRepositoryImpl(
             limit = limit
         )
 
-    override suspend fun replyToStory(storyId: Long, replyText: String): Resource<StoryReplyResult> =
+    override fun savedReplies(after: String) = threadApiService.savedReplies(after)
+    override suspend fun resolveReply(id: String, cancel: Boolean) = threadApiService.resolveReply(id, cancel)
+
+    override suspend fun replyToStory(storyId: Long, replyText: String, onSaved: () -> Unit): Resource<StoryReplyResult> =
         threadApiService.replyToStory(
             storyId = storyId,
-            replyText = replyText
+            replyText = replyText, onSaved = onSaved
         )
 
     override suspend fun getStoryMentionCandidates(

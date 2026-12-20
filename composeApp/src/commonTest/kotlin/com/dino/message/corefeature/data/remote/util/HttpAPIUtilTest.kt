@@ -71,6 +71,21 @@ class HttpAPIUtilTest {
     }
 
     @Test
+    fun staleRefreshCannotOverwriteOrClearNewLoginEvenWithReusedToken() = runTest {
+        sessionStore.setToken("same")
+        for (expired in listOf(true, false)) {
+            val result = util.handleUnauthorized<Unit>({
+                sessionStore.login = Any()
+                if (expired) throw RefreshTokenExpiredException("expired")
+                "stale"
+            }, true, null, false)
+            assertIs<Resource.Error<Unit>>(result)
+            assertEquals("same", sessionStore.getToken())
+            assertTrue(!sessionStore.authSessionCleared)
+        }
+    }
+
+    @Test
     fun retryFailureMessagePrefersTimeoutCause() {
         val message = util.resolveRetryFailureMessage(
             firstException = RetryableException("Network error"),
@@ -91,6 +106,8 @@ private object TestAppLogger : AppLogger {
 }
 
 private class InMemoryAuthSessionStore : AuthSessionStore {
+    var login = Any()
+    override fun loginIdentity() = login
     private var token: String = ""
     private var refreshToken: String = ""
     var authSessionCleared: Boolean = false

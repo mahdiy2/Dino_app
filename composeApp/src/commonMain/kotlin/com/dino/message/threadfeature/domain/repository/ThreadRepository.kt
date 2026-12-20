@@ -82,7 +82,11 @@ interface ThreadRepository {
         limit: Int
     ): Resource<StoryViewersPage>
 
-    suspend fun replyToStory(storyId: Long, replyText: String): Resource<StoryReplyResult>
+    fun savedReplies(after: String = ""): kotlinx.coroutines.flow.Flow<List<com.dino.message.corefeature.data.socket.SavedReply>> =
+        kotlinx.coroutines.flow.flowOf(emptyList())
+    suspend fun resolveReply(id: String, cancel: Boolean): Boolean = false
+
+    suspend fun replyToStory(storyId: Long, replyText: String, onSaved: () -> Unit = {}): Resource<StoryReplyResult>
 
     suspend fun getStoryMentionCandidates(
         query: String,

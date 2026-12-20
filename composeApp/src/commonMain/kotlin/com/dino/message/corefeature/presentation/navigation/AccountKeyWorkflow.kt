@@ -19,11 +19,22 @@ internal class AccountKeyWorkflow(
     val needsPassphrase: Boolean,
     private val registrationCheckpoint: SecureKeyValueStore? = null,
 ) {
-    suspend fun open(passphrase: String): AccountKeyRecord? = open(passphrase, api.currentKey())
+    private suspend fun checkedIdentity(): AccountPublicKey {
+        val login = api.keyLogin()
+        return api.currentKey().also { check(login === api.keyLogin()) }
+    }
+
+    suspend fun open(passphrase: String): AccountKeyRecord? = open(passphrase, checkedIdentity())
 
     suspend fun open(passphrase: String, identity: AccountPublicKey): AccountKeyRecord? {
         var unlockFailure: IllegalStateException? = null
-        for (slot in listOf(rotationSlot(identity.username), registrationSlot(identity.username), identity.username)) {
+        val login = api.keyLogin()
+        val owner = api.keyOwner(identity.username)
+        // Old slots may only be copied after proving possession of the current
+        // server key. Never reuse an unverified legacy rotation for a new reset.
+        val slots = listOf(rotationSlot(owner), owner, registrationSlot(identity.username),
+            rotationSlot(identity.username), identity.username).distinct()
+        for (slot in slots) {
             val saved = try {
                 vault.read(slot, passphrase)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -34,60 +45,97 @@ internal class AccountKeyWorkflow(
             } ?: continue
             if (matches(identity.publicKey, saved.privateKey)) {
                 val verified = saved.copy(publicKey = checkNotNull(identity.publicKey))
-                if (slot != identity.username) {
-                    promote(identity.username, passphrase, slot, verified)
-                } else if (verified.publicKey != saved.publicKey) {
-                    vault.write(identity.username, passphrase, verified)
+                check(login === api.keyLogin() && owner == api.keyOwner(identity.username))
+                if (slot == rotationSlot(owner) || slot == registrationSlot(identity.username)) {
+                    promote(owner, passphrase, slot, verified, login)
+                } else if (slot != owner || verified.publicKey != saved.publicKey) {
+                    vault.write(owner, passphrase, verified)
                 }
+                check(login === api.keyLogin())
                 return verified.copy(pendingRegistrationId = null, registrationNonce = null)
             }
         }
+        check(login === api.keyLogin() && owner == api.keyOwner(identity.username))
         unlockFailure?.let { throw it }
         return null
     }
 
     suspend fun importBackup(passphrase: String, privateKey: String): AccountKeyRecord {
-        val identity = api.currentKey()
+        val login = api.keyLogin()
+        val identity = checkedIdentity()
+        val owner = api.keyOwner(identity.username)
         if (!matches(identity.publicKey, privateKey)) throw AccountKeyBackupMismatchException()
         val record = AccountKeyRecord(privateKey, checkNotNull(identity.publicKey))
-        vault.write(identity.username, passphrase, record)
+        check(login === api.keyLogin() && owner == api.keyOwner(identity.username))
+        vault.write(owner, passphrase, record)
+        check(login === api.keyLogin())
         return record
     }
 
     suspend fun prepareReset(passphrase: String): AccountKeyRecord {
-        val slot = rotationSlot(api.currentKey().username)
-        return vault.read(slot, passphrase) ?: generate().also { vault.write(slot, passphrase, it) }
+        val login = api.keyLogin()
+        val slot = rotationSlot(api.keyOwner(checkedIdentity().username))
+        val saved = vault.read(slot, passphrase)
+        val record = saved ?: generate()
+        check(login === api.keyLogin())
+        if (saved == null) vault.write(slot, passphrase, record)
+        check(login === api.keyLogin())
+        return record
     }
 
     suspend fun replaceKey(passphrase: String, password: String): AccountKeyRecord {
-        val identity = api.currentKey()
-        val slot = rotationSlot(identity.username)
+        val login = api.keyLogin()
+        val identity = checkedIdentity()
+        val owner = api.keyOwner(identity.username)
+        val slot = rotationSlot(owner)
         val staged = checkNotNull(vault.read(slot, passphrase))
         if (!matches(identity.publicKey, staged.privateKey)) {
+            check(login === api.keyLogin())
             api.rotate(password, staged.publicKey)
             check(matches(api.currentKey().publicKey, staged.privateKey)) { "The account key has not changed yet." }
         }
-        return promote(identity.username, passphrase, slot, staged)
+        check(login === api.keyLogin() && owner == api.keyOwner(identity.username))
+        return promote(owner, passphrase, slot, staged, login)
     }
 
-    suspend fun identity(): AccountPublicKey = api.currentKey().let {
+    suspend fun identity(): AccountPublicKey = checkedIdentity().let {
         it.copy(publicKey = it.publicKey?.takeIf(String::isNotBlank))
     }
 
-    suspend fun localKey(username: String): AccountKeyRecord? = vault.read(username, "")
+    suspend fun previousDraftKey(owner: String, publicKey: String): String? {
+        if (needsPassphrase || !owner.startsWith("acct:")) return null
+        val login = api.keyLogin()
+        val username = com.dino.message.corefeature.domain.session.wireUsername(owner)
+        if (api.keyOwner(username) != owner) return null
+        val record = vault.read(draftKeySlot(owner, publicKey), "") ?: return null
+        return record.privateKey.takeIf {
+            login === api.keyLogin() && api.keyOwner(username) == owner && record.publicKey == publicKey
+        }
+    }
+
+    suspend fun localKey(username: String): AccountKeyRecord? {
+        val login = api.keyLogin()
+        val owner = api.keyOwner(username)
+        return vault.read(owner, "").also {
+            check(login === api.keyLogin() && owner == api.keyOwner(username))
+        }
+    }
 
     suspend fun usePhone(expected: AccountPublicKey, password: String): AccountKeyRecord {
+        val login = api.keyLogin()
         val current = identity()
         check(current.username == expected.username)
         open("", current)?.let { return it }
         if (current.publicKey != expected.publicKey) throw ActiveMessagingKeyChanged()
-        val slot = rotationSlot(current.username)
+        val slot = rotationSlot(api.keyOwner(current.username))
         val saved = vault.read(slot, "")
         val staged = (saved ?: generate()).copy(replacedOnPhone = true)
+        check(login === api.keyLogin())
         if (staged != saved) vault.write(slot, "", staged)
+        check(login === api.keyLogin())
         api.replace(expected.publicKey, password, staged.publicKey)
         val committed = api.currentKey()
-        check(committed.username == current.username)
+        check(login === api.keyLogin() && committed.username == current.username)
         return open("", committed) ?: throw ActiveMessagingKeyChanged()
     }
 
@@ -100,13 +148,18 @@ internal class AccountKeyWorkflow(
     }
 
     suspend fun finishRegistration(username: String): AccountKeyRecord {
+        val login = api.keyLogin()
         val slot = registrationSlot(username)
         val record = checkNotNull(vault.read(slot, ""))
-        val identity = api.currentKey()
+        check(login === api.keyLogin())
+        val identity = checkedIdentity()
         check(identity.username == username && matches(identity.publicKey, record.privateKey)) {
             "The account key does not match the staged registration."
         }
-        return promote(username, "", slot, record).also { clearRegistrationCheckpoint(username) }
+        return promote(api.keyOwner(username), "", slot, record, login).also {
+            clearRegistrationCheckpoint(username)
+            check(login === api.keyLogin())
+        }
     }
 
     suspend fun discardRegistration(username: String) {
@@ -144,10 +197,13 @@ internal class AccountKeyWorkflow(
     }
 
     private suspend fun promote(
-        account: String, passphrase: String, slot: String, record: AccountKeyRecord,
+        account: String, passphrase: String, slot: String, record: AccountKeyRecord, login: Any,
     ): AccountKeyRecord = record.copy(pendingRegistrationId = null, registrationNonce = null).also {
+        check(login === api.keyLogin())
         vault.write(account, passphrase, it)
+        check(login === api.keyLogin())
         vault.remove(slot)
+        check(login === api.keyLogin())
     }
 
     private suspend fun generate() = crypto.generateRsaKeyPair().let {

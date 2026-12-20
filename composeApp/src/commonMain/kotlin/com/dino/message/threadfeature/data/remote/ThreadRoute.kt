@@ -36,6 +36,7 @@ sealed class ThreadRoute(url: String) : BaseRoute(url) {
     data class DeleteStory(val storyId: Long) : ThreadRoute("api/story/$storyId")
     object StoryView : ThreadRoute("api/story/view")
     object StoryLike : ThreadRoute("api/story/like")
+    object DurableStoryReply : ThreadRoute("api/story/reply/v2")
     object StoryReply : ThreadRoute("api/story/reply")
     object StoryMentions : ThreadRoute("api/story/mentions")
     data class StoryViewers(

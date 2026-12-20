@@ -4,14 +4,23 @@ import androidx.room.*
 import com.dino.message.groupfeature.data.local.GroupMessageLocalEntity
 
 @Dao
-interface GroupMessageDao {
+interface GroupMessageDao : com.dino.message.corefeature.data.db.ProjectionWriter {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertMessage(message: GroupMessageLocalEntity)
+    suspend fun insertRow(message: GroupMessageLocalEntity)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM encrypted_inbox WHERE account=:account AND messageId=:id AND ciphertext='')")
+    suspend fun deleted(account: String, id: String): Boolean
+
+    @Transaction
+    suspend fun insertMessage(message: GroupMessageLocalEntity) {
+        val id = message.messageId
+        if (id.isNullOrBlank() || !deleted(message.account, id)) insertRow(message)
+    }
 
     @Query(
         """
         SELECT * FROM group_messages
-        WHERE groupId = :groupId
+        WHERE account = :account AND groupId = :groupId
         ORDER BY
             CASE WHEN timestamp IS NULL OR timestamp = '' THEN 1 ELSE 0 END,
             timestamp DESC,
@@ -19,28 +28,28 @@ interface GroupMessageDao {
         LIMIT :limit OFFSET :offset
         """
     )
-    suspend fun getMessagesByGroupId(groupId: Int, limit: Int, offset: Int): List<GroupMessageLocalEntity>
+    suspend fun getMessagesByGroupId(groupId: Int, limit: Int, offset: Int, account: String = ""): List<GroupMessageLocalEntity>
 
-    @Query("SELECT COUNT(*) FROM group_messages WHERE groupId = :groupId")
-    suspend fun getMessageCountByGroupId(groupId: Int): Int
+    @Query("SELECT COUNT(*) FROM group_messages WHERE account = :account AND groupId = :groupId")
+    suspend fun getMessageCountByGroupId(groupId: Int, account: String = ""): Int
 
-    @Query("DELETE FROM group_messages WHERE groupId = :groupId")
-    suspend fun deleteMessagesByGroupId(groupId: Int)
+    @Query("DELETE FROM group_messages WHERE account = :account AND groupId = :groupId")
+    suspend fun deleteMessagesByGroupId(groupId: Int, account: String = "")
 
-    @Query("DELETE FROM group_messages")
-    suspend fun deleteAllMessages()
+    @Query("DELETE FROM group_messages WHERE account = :account")
+    suspend fun deleteAllMessages(account: String = "")
 
-    @Query("DELETE FROM group_messages WHERE messageId = :messageId")
-    suspend fun deleteMessageByMessageId(messageId: String)
+    @Query("DELETE FROM group_messages WHERE account = :account AND messageId = :messageId")
+    suspend fun deleteMessageByMessageId(messageId: String, account: String = "")
 
-    @Query("UPDATE group_messages SET isSeen = 1 WHERE messageId = :messageId")
-    suspend fun markMessageSeenByMessageId(messageId: String)
+    @Query("UPDATE group_messages SET isSeen = 1 WHERE account = :account AND messageId = :messageId")
+    suspend fun markMessageSeenByMessageId(messageId: String, account: String = "")
 
-    @Query("UPDATE group_messages SET reactionsJson = :reactionsJson WHERE messageId = :messageId")
-    suspend fun updateReactionsByMessageId(messageId: String, reactionsJson: String?)
+    @Query("UPDATE group_messages SET reactionsJson = :reactionsJson WHERE account = :account AND messageId = :messageId")
+    suspend fun updateReactionsByMessageId(messageId: String, reactionsJson: String?, account: String = "")
 
-    @Query("SELECT * FROM group_messages WHERE messageId = :messageId LIMIT 1")
-    suspend fun getMessageByMessageId(messageId: String): GroupMessageLocalEntity?
+    @Query("SELECT * FROM group_messages WHERE account = :account AND messageId = :messageId LIMIT 1")
+    suspend fun getMessageByMessageId(messageId: String, account: String = ""): GroupMessageLocalEntity?
 
     @Update
     suspend fun updateMessage(message: GroupMessageLocalEntity)
@@ -48,10 +57,11 @@ interface GroupMessageDao {
     @Transaction
     suspend fun upsertMessagesByMessageId(messages: List<GroupMessageLocalEntity>) {
         messages.forEach { message ->
-            val existing = getMessageByMessageId(message.messageId)
+            val existing = getMessageByMessageId(message.messageId, message.account)
             if (existing == null) {
                 insertMessage(message)
             } else {
+                check(existing.groupId == message.groupId) { "Conflicting conversation" }
                 updateMessage(
                     message.copy(
                         id = existing.id,

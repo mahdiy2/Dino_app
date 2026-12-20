@@ -172,7 +172,13 @@ internal fun AuthenticatedApp(
                         }
                     }
                 }
-                val account = holder.account
+                val login = remember(session) { session.featureLogins }.collectAsState(session.featureLogin()).value
+                val account = holder.account?.takeIf {
+                    login === session.featureLogin() && session.ownsFeatureSession(it) && session.messagingAccount(it) != null
+                }
+                LaunchedEffect(account, login) {
+                    if (account != null) holder.refreshUpgradedLogin(account, login)
+                }
                 val clipboard = rememberUpdatedState(LocalClipboardManager.current)
                 val uriHandler = rememberUpdatedState(LocalUriHandler.current)
                 val snackbar = remember { SnackbarHostState() }
@@ -191,7 +197,7 @@ internal fun AuthenticatedApp(
                             runCatching { uriHandler.value.openUri(url) }.isSuccess
                     }
                 }
-                val featureFactory = remember(account, session, http, settings, picker) {
+                val featureFactory = remember(account, session, login, http, settings, picker) {
                     account?.let {
                         SignedInFeatures(http, baseUrl, session, it, settings, events,
                             referralShare ?: object : ReferralShareLauncher {
@@ -202,8 +208,9 @@ internal fun AuthenticatedApp(
                             currentTimeMillis, holder::restore, holder::endFeatureSession, outboundQueue, historyCache,
                             attachmentStage, networkStatus, groupMessageStore, resourceStrings,
                             conversationServices = createConversationServices?.invoke(it),
-                            accountKey = { holder.messagingKey },
-                            canSendEncrypted = { !mobileAppearance || holder.phoneKeyActive },
+                            previousDraftKey = keys::previousDraftKey,
+                            accountKey = { holder.messagingKey.takeIf { holder.ownsKeys(session.featureLogin()) } },
+                            canSendEncrypted = { holder.ownsKeys(session.featureLogin()) && (!mobileAppearance || holder.phoneKeyActive) },
                             onAccountKeyChanged = if (mobileAppearance) holder::refreshPhoneKey else null,
                         )
                     }
@@ -225,7 +232,7 @@ internal fun AuthenticatedApp(
                     }
                 }
                 val playbackFactory by rememberUpdatedState(createPlaybackEngine)
-                val player = remember(account) {
+                val player = remember(account, login) {
                     if (account == null) null else playbackFactory?.invoke()?.let { EnginePlaybackController(it) }
                 }
                 DisposableEffect(player) { onDispose { player?.dispose() } }
@@ -251,7 +258,8 @@ internal fun AuthenticatedApp(
                                 Text("Signed in as @$account")
                                 holder.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                                 AccountKeyControls(
-                                    keys, holder.messagingKey, holder::updateMessagingKey, holder::restore,
+                                    keys, holder.messagingKey.takeIf { holder.ownsKeys(login) },
+                                    { if (login === session.featureLogin()) holder.updateMessagingKey(it) }, holder::restore,
                                     showReset = !mobileAppearance,
                                 )
                                 if (route == AppRoute.ProfileSettings) platformAccountSettings?.invoke(account)
@@ -350,6 +358,14 @@ private class SessionHolder(
         private set
     private var phoneSwitchPassword = ""
     private val phoneKeyMutations = Mutex()
+    private var accountLogin by mutableStateOf<Any?>(null)
+    fun ownsKeys(login: Any?) = login != null && login === accountLogin
+
+    suspend fun refreshUpgradedLogin(username: String, login: Any?) {
+        if (login == null || login !== session.featureLogin() || username != account || ownsKeys(login)) return
+        setAccount(username)
+        if (mobile && ownsKeys(login)) refreshPhoneKey()
+    }
 
     var busy by mutableStateOf(false)
         private set
@@ -468,12 +484,16 @@ private class SessionHolder(
 
     suspend fun loadPhoneKeyStatus(): PhoneMessagingStatus = phoneKeyMutations.withLock {
         val username = checkNotNull(account)
+        val login = session.featureLogin()
+        fun current() = account == username && ownsKeys(login) && login === session.featureLogin()
+        check(current())
         val local = keys.localKey(username)
-        if (account == username) updateMessagingKey(local)
+        check(current())
+        updateMessagingKey(local)
         val identity = keys.identity()
-        check(identity.username == username && account == username)
+        check(identity.username == username && current())
         val verified = keys.open("", identity) ?: if (identity.publicKey == null) keys.usePhone(identity, "") else null
-        check(account == username)
+        check(current())
         if (verified != null) updateMessagingKey(verified)
         phoneKeyActive = verified != null
         PhoneMessagingStatus(phoneKeyActive, identity.publicKey)
@@ -481,8 +501,10 @@ private class SessionHolder(
 
     suspend fun useThisPhone(expected: String?, password: String) = phoneKeyMutations.withLock {
         val username = checkNotNull(account)
+        val login = session.featureLogin()
+        check(ownsKeys(login))
         val key = keys.usePhone(AccountPublicKey(username, expected), password)
-        if (account == username) {
+        if (account == username && ownsKeys(login) && login === session.featureLogin()) {
             updateMessagingKey(key)
             phoneKeyActive = true
         }
@@ -548,7 +570,9 @@ private class SessionHolder(
     }
 
     private suspend fun setAccount(nextAccount: String?) {
-        if (account != nextAccount) {
+        val login = nextAccount?.let { session.featureLogin() }
+        if (account != nextAccount || accountLogin !== login) {
+            accountLogin = login
             messagingKey = null
             phoneKeyActive = false
             dismissPhoneSwitch()

@@ -47,6 +47,7 @@ data class ShareTargetGroup(
     val id: Int,
     val name: String,
     val memberCount: Int,
+    val isPublicRoom: Boolean = false,
 )
 
 private enum class ShareDispatchStatus {
@@ -73,9 +74,11 @@ class SharePostBottomSheetViewModel constructor(
     private val connectSocket: () -> Unit,
     private val send: suspend (event: String, payload: JsonObject, dedupeKey: String) -> SendResult,
     private val messageCrypto: MessageCrypto,
+    private val useDurableDrafts: Boolean = true,
 ) : ScopedStateHolder(),
     HaveUIEvent by HaveUIEventImpl(uiEventBus) {
 
+    private val login = sPrefManager.loginIdentity()
     private val _contacts = mutableStateListOf<ShareTargetContact>()
     val contacts: List<ShareTargetContact> = _contacts
 
@@ -126,6 +129,8 @@ class SharePostBottomSheetViewModel constructor(
             return
         }
 
+        if (login !== sPrefManager.loginIdentity()) return
+        val account = sPrefManager.getUsername().orEmpty()
         _isSending.value = true
         viewModelScope.launch {
             _error.value = null
@@ -138,7 +143,8 @@ class SharePostBottomSheetViewModel constructor(
             val failedTargets = mutableListOf<String>()
 
             targetsContacts.forEach { username ->
-                val result = sendPrivateSharedMessage(
+                val result = if (useDurableDrafts) stageShare(account, message, username, null)
+                    else sendPrivateSharedMessage(
                     username = username,
                     message = message,
                 )
@@ -163,7 +169,8 @@ class SharePostBottomSheetViewModel constructor(
 
             targetGroups.forEach { groupId ->
                 val group = groups.firstOrNull { it.id == groupId }
-                val result = sendGroupSharedMessage(
+                val result = if (useDurableDrafts) stageShare(account, message, null, groupId)
+                    else sendGroupSharedMessage(
                     groupId = groupId,
                     message = message,
                 )
@@ -268,7 +275,8 @@ class SharePostBottomSheetViewModel constructor(
                             ShareTargetGroup(
                                 id = group.id,
                                 name = group.name,
-                                memberCount = group.memberCount
+                                memberCount = group.memberCount,
+                                isPublicRoom = group.isPublicRoom,
                             )
                         }
                     )
@@ -279,6 +287,34 @@ class SharePostBottomSheetViewModel constructor(
                     }
                 }
             }
+        }
+    }
+
+    private suspend fun stageShare(
+        account: String, message: String, recipient: String?, groupId: Int?,
+    ): ShareDispatchResult {
+        val id = Uuid.random().toString()
+        val publicRoom = groupId != null && groups.any { it.id == groupId && it.isPublicRoom }
+        return try {
+            val payload = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                com.dino.message.corefeature.data.socket.TextSubmission.stage(
+                    messageCrypto, sPrefManager, account, id, recipient, groupId, message,
+                    null, null, null, publicRoom = publicRoom, messageType = "post",
+                )
+            }
+            check(login === sPrefManager.loginIdentity())
+            val result = if (recipient != null) send("send_message", payload, "private:$recipient:$id")
+                else send("send_group_message", payload, "group:$groupId:$id")
+            when (result) {
+                SendResult.SENT -> ShareDispatchResult(ShareDispatchStatus.SENT)
+                SendResult.QUEUED, SendResult.ALREADY_QUEUED -> ShareDispatchResult(ShareDispatchStatus.QUEUED)
+                SendResult.QUEUE_FULL -> ShareDispatchResult(ShareDispatchStatus.FAILED, str(AppStringKey.ShareErrorQueueFull))
+                else -> ShareDispatchResult(ShareDispatchStatus.FAILED, str(AppStringKey.UnknownErrorOccurred))
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            ShareDispatchResult(ShareDispatchStatus.FAILED, str(AppStringKey.LoginKeyRecoveryFailed))
         }
     }
 

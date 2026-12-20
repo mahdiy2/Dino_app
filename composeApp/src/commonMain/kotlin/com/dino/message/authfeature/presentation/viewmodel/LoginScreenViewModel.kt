@@ -67,7 +67,7 @@ class LoginScreenViewModel constructor(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    keyRecovery.openReadOnlySession(username)
+                    keyRecovery.openReadOnlySession(username, result.data.accessToken)
                     null
                 }
                 val candidate = PendingLogin(username, result.data, expected, pass)
@@ -104,7 +104,7 @@ class LoginScreenViewModel constructor(
     fun continueWithoutSwitch() {
         val candidate = pendingLogin ?: return
         runLogin {
-            keyRecovery.openReadOnlySession(candidate.username)
+            keyRecovery.openReadOnlySession(candidate.username, candidate.tokens.accessToken)
             finishLogin(candidate)
         }
     }

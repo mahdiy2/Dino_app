@@ -62,6 +62,7 @@ fun GroupChatSurface(
     onPostShareClick: ((Long) -> Unit)? = null,
     onMessageLongClick: ((GroupMessageEntity) -> Unit)? = null,
     onSwipeToReply: ((GroupMessageEntity) -> Unit)? = null,
+    onViewed: ((List<String>) -> Unit)? = null,
     onLoadOlder: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
 ) {
@@ -119,6 +120,15 @@ fun GroupChatSurface(
                 }
             }
     }
+    LaunchedEffect(state, renderItems, onViewed) {
+        if (onViewed == null) return@LaunchedEffect
+        val incoming = renderItems.filter { it.sender != currentUsername }.associate { it.messageId to it.messageId }
+        snapshotFlow {
+            state.layoutInfo.visibleItemsInfo.mapNotNull { incoming[it.key as? String] }
+                .filter { it.isNotBlank() }
+        }.collect { ids -> if (ids.isNotEmpty()) onViewed(ids) }
+    }
+
     LazyColumn(
         modifier = modifier,
         state = state,

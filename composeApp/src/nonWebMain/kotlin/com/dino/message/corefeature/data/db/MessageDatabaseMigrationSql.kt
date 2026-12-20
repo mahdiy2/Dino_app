@@ -171,4 +171,48 @@ internal object MessageDatabaseMigrationSql {
             """.trimIndent(),
         ),
     )
+    val MIGRATION_14_15 = SqlMigrationSpec(
+        14, 15, listOf(
+            """CREATE TABLE IF NOT EXISTS message_submissions (
+                queueId TEXT NOT NULL, clientId TEXT NOT NULL, account TEXT NOT NULL, conversation TEXT NOT NULL,
+                created INTEGER NOT NULL, serverId TEXT, failure TEXT, PRIMARY KEY(queueId))""",
+            "CREATE INDEX IF NOT EXISTS index_message_submissions_account_conversation_serverId_created ON message_submissions (account, conversation, serverId, created)",
+            "CREATE TABLE IF NOT EXISTS message_sync_cursor (account TEXT NOT NULL, cursor TEXT NOT NULL, PRIMARY KEY(account))",
+            """CREATE TABLE IF NOT EXISTS encrypted_inbox (
+                account TEXT NOT NULL, messageId TEXT NOT NULL, conversation TEXT NOT NULL,
+                ciphertext TEXT NOT NULL, pending INTEGER NOT NULL, PRIMARY KEY(account, messageId))""",
+            "CREATE INDEX IF NOT EXISTS index_encrypted_inbox_account_pending_messageId ON encrypted_inbox (account, pending, messageId)",
+        ),
+    )
+    val MIGRATION_15_16 = SqlMigrationSpec(
+        15, 16, listOf(
+            "ALTER TABLE encrypted_inbox ADD COLUMN projected INTEGER NOT NULL DEFAULT 0",
+            "CREATE INDEX index_encrypted_inbox_account_conversation_projected_messageId ON encrypted_inbox (account, conversation, projected, messageId)",
+        ),
+    )
+    val MIGRATION_16_17 = SqlMigrationSpec(
+        16, 17, listOf(
+            """CREATE TABLE IF NOT EXISTS story_reply_operations (
+                operationId TEXT NOT NULL, account TEXT NOT NULL, story INTEGER NOT NULL,
+                publicKey TEXT NOT NULL, ciphertext TEXT NOT NULL, wrappedKey TEXT NOT NULL,
+                PRIMARY KEY(operationId))""",
+            "CREATE INDEX IF NOT EXISTS index_story_reply_operations_account_story ON story_reply_operations (account, story)",
+        ),
+    )
+    val MIGRATION_18_19 = SqlMigrationSpec(18, 19, listOf(
+        "ALTER TABLE story_reply_operations ADD COLUMN paused INTEGER NOT NULL DEFAULT 0",
+    ))
+
+    // Empty ownership quarantines pre-v18 projections without assigning or deleting history.
+    val MIGRATION_17_18 = SqlMigrationSpec(
+        17, 18, listOf("messages" to "chatId", "group_messages" to "groupId").flatMap { (table, conversation) ->
+            listOf(
+                "ALTER TABLE $table ADD COLUMN account TEXT NOT NULL DEFAULT ''",
+                "DROP INDEX index_${table}_messageId",
+                "CREATE UNIQUE INDEX index_${table}_messageId ON $table(account, messageId)",
+                "DROP INDEX index_${table}_${conversation}_timestamp_id",
+                "CREATE INDEX index_${table}_${conversation}_timestamp_id ON $table(account, $conversation, timestamp, id)",
+            )
+        },
+    )
 }

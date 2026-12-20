@@ -14,7 +14,35 @@ import com.dino.message.corefeature.domain.session.AuthSessionStore
 class SPrefManager constructor(
     private val secureStore: SecureKeyValueStore
 ) : AuthSessionStore {
+    // Process-local identity changes even when a new login reuses the same name and token.
+    private val login = kotlinx.coroutines.flow.MutableStateFlow(Any())
+    override fun loginIdentity(): Any = login.value
+    val loginChanges: kotlinx.coroutines.flow.Flow<Any> get() = login
+
+    init {
+        // Upgrade an already signed-in old-server session once, before concurrent recovery starts.
+        if (getUserLogIn() && existingMediaSubmissionSessionId() == null) {
+            secureStore.putString(MEDIA_SUBMISSION_SESSION_ID, CommonUuid.randomUuidString())
+        }
+    }
+
+    override fun messagingAccount(): String? {
+        val identity = loginIdentity()
+        val name = getUsername()?.trim() ?: return null
+        val token = getToken()
+        if (!getUserLogIn()) return null
+        if (token.isBlank()) return secureStore.getString(SUSPENDED_PARTITION)?.takeIf {
+            identity === loginIdentity() && com.dino.message.corefeature.domain.session.wireUsername(it) == name
+        }
+        val partition = com.dino.message.corefeature.domain.session.messagingPartition(
+            name, token, existingMediaSubmissionSessionId().orEmpty()
+        ) ?: return null
+        return partition.takeIf { identity === loginIdentity() && token == getToken() }
+    }
+
     private companion object {
+        const val SUSPENDED_PARTITION = "messaging_suspended_partition"
+        const val KEY_OWNER = "phone_key_owner"
         const val PRIVATE_KEY = "PRIVATE_KEY"
         const val PUBLIC_KEY = "PUBLIC_KEY"
         const val USER_LOG_IN = "USER_LOG_IN"
@@ -32,12 +60,65 @@ class SPrefManager constructor(
         const val DEVICE_SYNC_DEVICE_ID = "device_sync_device_id"
     }
 
-    /**
-     * Sets the token in the shared preferences.
-     *
-     * @param token The token to be set.
-     */
+    fun upgradedLogins(account: String): Set<String> =
+        if (account == messagingAccount()) secureStore.verifiedLogins(account) else emptySet()
+
+    fun credentialPartition(token: String, type: String): String? {
+        val name = getUsername() ?: return null
+        return com.dino.message.corefeature.domain.session.messagingPartition(
+            name, token, existingMediaSubmissionSessionId().orEmpty(), type,
+        )
+    }
+
+    fun verifiedMediaRefresh(token: String, access: String = getToken()): Boolean {
+        val account = messagingAccount() ?: return false
+        val credential = credentialPartition(token, "refresh") ?: return false
+        if (credential == account) return true
+        if (!credential.startsWith("login:") || !account.startsWith("acct:")) return false
+        // Previous login UUIDs prove ownership of staged bytes, not of a refresh
+        // credential. The current server-issued access token must name this exact JTI.
+        return com.dino.message.corefeature.domain.session.verifiedUpgrade(
+            getUsername() ?: return false, credential, token, access,
+        ) == account
+    }
+
+    fun verifiedReplacement(token: String): Boolean {
+        val account = messagingAccount() ?: return false
+        if (credentialPartition(token, "access") == account) return true
+        return com.dino.message.corefeature.domain.session.verifiedUpgrade(
+            getUsername() ?: return false, account, getRefreshToken(), token,
+        ) != null
+    }
+
+    override fun acceptRefreshedToken(token: String): Boolean {
+        val previous = messagingAccount() ?: return false
+        val next = credentialPartition(token, "access") ?: return false
+        if (previous != next && !previous.startsWith("login:")) return false
+        if (previous != next) {
+            val verified = com.dino.message.corefeature.domain.session.verifiedUpgrade(
+                checkNotNull(getUsername()), previous, getRefreshToken(), token,
+            )
+            if (verified == next) secureStore.rememberUpgrade(next, previous)
+        }
+        setToken(token)
+        if (previous != next) onMessagingLogin?.invoke()
+        return true
+    }
+
     override fun setToken(token: String) {
+        val name = getUsername()
+        if (name != null && getUserLogIn()) {
+            fun partition(value: String) = com.dino.message.corefeature.domain.session.messagingPartition(name, value, "legacy")
+            val previous = if (getToken().isBlank()) secureStore.getString(SUSPENDED_PARTITION) else partition(getToken())
+            if (token.isNotBlank() && previous != partition(token) &&
+                !(previous?.startsWith("login:") == true && partition(token)?.startsWith("login:") == true)) {
+                invalidateMediaSubmissionSession()
+                secureStore.putString(MEDIA_SUBMISSION_SESSION_ID, CommonUuid.randomUuidString())
+            }
+        }
+        if (token.isBlank() && getUserLogIn()) {
+            messagingAccount()?.let { secureStore.putString(SUSPENDED_PARTITION, it) }
+        } else secureStore.remove(SUSPENDED_PARTITION)
         secureStore.putString(TOKEN_KEY, token)
     }
 
@@ -79,14 +160,31 @@ class SPrefManager constructor(
     override fun allowsLegacyEncryptedQueue(): Boolean =
         !secureStore.getBoolean("phone_key_replaced:${getUsername().orEmpty()}", false)
 
-    override fun canSendEncryptedMessages(): Boolean = encryptedMessagingEnabled.value && getUserLogIn()
+    // A verified server upgrade or a replacement login must re-establish key
+    // ownership before the new partition can read the previous active pair.
+    private fun ownsActivePair(): Boolean {
+        val owner = secureStore.getString(KEY_OWNER) ?: return true
+        if (!getUserLogIn()) return true // sign-in may stage a pair before installing credentials
+        val partition = messagingAccount() ?: return false
+        return owner == partition || (partition.startsWith("login:") && owner == getUsername())
+    }
+
+    override fun canSendEncryptedMessages(): Boolean =
+        encryptedMessagingEnabled.value && getUserLogIn() && ownsActivePair()
+
+    internal fun saveOwnedKeyPair(login: Any, owner: String, privateKey: String, publicKey: String) {
+        check(login === loginIdentity())
+        setEncryptedMessagingEnabled(false)
+        secureStore.putStringsDurably(mapOf(KEY_OWNER to owner, PRIVATE_KEY to privateKey, PUBLIC_KEY to publicKey))
+        check(login === loginIdentity())
+    }
 
     override fun savePrivateKey(privateKey: String) {
         secureStore.putString(PRIVATE_KEY, privateKey)
     }
 
     override fun getPrivateKey(): String? {
-        return secureStore.getString(PRIVATE_KEY, null)
+        return if (ownsActivePair()) secureStore.getString(PRIVATE_KEY, null) else null
     }
 
     override fun savePublicKey(publicKey: String) {
@@ -98,7 +196,7 @@ class SPrefManager constructor(
     }
 
     override fun getPublicKey(): String? {
-        return secureStore.getString(PUBLIC_KEY, null)
+        return if (ownsActivePair()) secureStore.getString(PUBLIC_KEY, null) else null
     }
 
     override fun setUserLogIn(isLogIn: Boolean){
@@ -106,7 +204,11 @@ class SPrefManager constructor(
             setEncryptedMessagingEnabled(false)
             invalidateMediaSubmissionSession()
         }
+        if (isLogIn && existingMediaSubmissionSessionId() == null) {
+            secureStore.putString(MEDIA_SUBMISSION_SESSION_ID, CommonUuid.randomUuidString())
+        }
         secureStore.putBoolean(USER_LOG_IN, isLogIn)
+        if (isLogIn) onMessagingLogin?.invoke()
     }
 
     override fun getUserLogIn(): Boolean {
@@ -237,24 +339,14 @@ class SPrefManager constructor(
         secureStore.clear()
     }
 
-    var onMediaSubmissionSessionInvalidated: ((String) -> Unit)? = null
-
-    fun mediaSubmissionSessionId(): String? {
-        if (!getUserLogIn() || getUsername().isNullOrBlank()) return null
-        return secureStore.getString(MEDIA_SUBMISSION_SESSION_ID, null)
-            ?: CommonUuid.randomUuidString().also {
-                secureStore.putString(MEDIA_SUBMISSION_SESSION_ID, it)
-                secureStore.apply()
-            }
-    }
+    var onMessagingLogin: (() -> Unit)? = null
 
     fun existingMediaSubmissionSessionId(): String? =
         secureStore.getString(MEDIA_SUBMISSION_SESSION_ID, null)
 
     private fun invalidateMediaSubmissionSession() {
-        val id = existingMediaSubmissionSessionId() ?: return
-        secureStore.remove(MEDIA_SUBMISSION_SESSION_ID).apply()
-        onMediaSubmissionSessionInvalidated?.invoke(id)
+        login.value = Any()
+        secureStore.remove(SUSPENDED_PARTITION).remove(MEDIA_SUBMISSION_SESSION_ID).apply()
     }
 
     override fun saveDeviceSyncUserId(userId: String) {
@@ -277,4 +369,25 @@ class SPrefManager constructor(
         secureStore.remove(DEVICE_SYNC_USER_ID).remove(DEVICE_SYNC_DEVICE_ID).apply()
     }
 
+}
+
+
+// AS stored a single predecessor. Keep that evidence readable across upgrades.
+// Only the verified refresh paths below may add links.
+internal fun SecureKeyValueStore.verifiedLogins(account: String): Set<String> {
+    if (!account.startsWith("acct:")) return emptySet()
+    val saved = getString("upgrades:$account")?.let {
+        kotlinx.serialization.json.Json.decodeFromString<List<String>>(it)
+    }.orEmpty()
+    return (saved + listOfNotNull(getString("upgrade:$account"))).filterTo(linkedSetOf()) {
+        it.startsWith("login:") && it.substringAfter(':').substringBefore(':').isNotBlank() &&
+            com.dino.message.corefeature.domain.session.wireUsername(it) ==
+                com.dino.message.corefeature.domain.session.wireUsername(account)
+    }
+}
+
+internal fun SecureKeyValueStore.rememberUpgrade(account: String, previous: String) {
+    val links = listOf(previous) + verifiedLogins(account)
+    putStringsDurably(mapOf("upgrades:$account" to
+        kotlinx.serialization.json.Json.encodeToString(links.distinct())))
 }

@@ -39,11 +39,15 @@ interface MediaSubmissionDao {
     @Query("SELECT * FROM media_submissions")
     suspend fun all(): List<MediaSubmissionRow>
 
-    @Query("UPDATE media_submissions SET result = :result WHERE id = :id AND state = 'pending'")
-    suspend fun saveResult(id: String, result: String): Int
+    @Query("""UPDATE media_submissions SET result = :result WHERE id = :id AND state = 'pending'
+        AND sessionId = :session AND createdAt = :created AND command = :command AND result IS NULL""")
+    suspend fun saveResult(id: String, session: String, created: Long, command: String, result: String): Int
 
-    @Query("UPDATE media_submissions SET state = :state, failure = :failure WHERE id = :id AND state = 'pending'")
-    suspend fun finish(id: String, state: String, failure: String? = null): Int
+    @Query("""UPDATE media_submissions SET state = :state, failure = :failure
+        WHERE id = :id AND state = 'pending' AND sessionId = :session
+        AND createdAt = :created AND command = :command AND owner = :owner""")
+    suspend fun finish(id: String, owner: String, session: String, created: Long, command: String,
+                       state: String, failure: String? = null): Int
 
     @Query("UPDATE media_submissions SET state = 'pending', failure = NULL WHERE id = :id AND state = 'retryable'")
     suspend fun reopenFailed(id: String): Int

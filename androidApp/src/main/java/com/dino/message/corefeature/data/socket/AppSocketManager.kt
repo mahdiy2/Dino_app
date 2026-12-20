@@ -8,23 +8,29 @@ import com.dino.message.corefeature.domain.logging.AppLogger
 import com.dino.message.corefeature.domain.socket.RealtimeSocketEvents
 import com.dino.message.corefeature.domain.socket.RealtimeSocketGateway
 import com.dino.message.corefeature.domain.system.AppClock
-import com.dino.message.crashfeature.data.service.CrashReporter
+import com.dino.message.crashfeature.data.service.SocketDiagnostics
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import org.json.JSONObject
 import kotlinx.serialization.json.Json
 import com.dino.message.corefeature.data.socket.SocketRetryPolicy
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonArray
 import org.json.JSONArray
@@ -33,13 +39,16 @@ private typealias EmitWithRetryResult = RealtimeSocketGateway.EmitWithRetryResul
 
 class AppSocketManager constructor(
     private val sprefManager: SPrefManager,
-    private val crashReporter: CrashReporter,
+    private val crashReporter: SocketDiagnostics,
     private val socketOutboundQueueStore: SocketOutboundQueueStore,
     private val transportFactory: RealtimeSocketTransportFactory,
     private val backgroundTaskScheduler: BackgroundTaskScheduler,
     private val appClock: AppClock,
     private val appLogger: AppLogger,
     backgroundTaskRegistry: BackgroundTaskRegistry,
+    private val preparer: TextPreparer? = null,
+    private val storyCapability: suspend (String, Boolean, () -> Boolean) -> Unit = { _, _, _ -> },
+    private val outboundScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : RealtimeSocketGateway {
 
     companion object {
@@ -53,7 +62,14 @@ class AppSocketManager constructor(
     }
 
     private val lock = Any()
+    // Never suspend or perform Room I/O inside the transport monitor.
+    private val persistence = Mutex()
+    private var generation = 0L
     private val listenerBuckets = mutableMapOf<String, MutableMap<String, RealtimeSocketListener>>()
+    private val attached = mutableMapOf<RealtimeSocketListener, RealtimeSocketListener>()
+    private var storyGeneration = 0L
+    private var storyRecovery: kotlinx.coroutines.Job? = null
+    private var transportEpoch = 0L
     private val connectWaiters = mutableListOf<CompletableDeferred<Boolean>>()
     private val outboundRetryQueue = SocketOutboundRetryQueue(
         maxRetries = MAX_OUTBOUND_RETRIES,
@@ -63,27 +79,88 @@ class AppSocketManager constructor(
         timeProvider = appClock::currentTimeMillis,
         queueIdProvider = { UUID.randomUUID().toString() },
     )
-    private val outboundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val inbox = (socketOutboundQueueStore as? MessageInboxStore)?.let { storage ->
+        MessageInbox(storage, outboundScope) { account, event, payload ->
+            synchronized(lock) {
+                queueCurrent(account) && currentQueueOwner() == account &&
+                    authToken == requestedSocketToken() && emitImmediate(event, payload)
+            }
+        }
+    }
+    private val queueWake = Channel<Unit>(Channel.CONFLATED)
     private var outboundQueueJob: Job? = null
     private val _queuedOutboundCount = MutableStateFlow(0)
     override val queuedOutboundCount: StateFlow<Int> = _queuedOutboundCount.asStateFlow()
 
+    private val awaitingAcceptance = mutableMapOf<String, String>()
+    private var queueObserver: Job? = null
+    private var loadedLogin: Any? = null
+    private var loadedOwner: String? = null
+    private fun queueCurrent(owner: String) = loadedOwner == owner && loadedLogin === recoveryIdentity()
     private var socket: RealtimeSocketTransport? = null
+    private var socketLogin: Any? = null
+    private fun currentLogin() = socketLogin === sprefManager.loginIdentity()
     private var authToken: String? = null
     private var isConnecting = false
 
     init {
         backgroundTaskRegistry.register(BackgroundTask.SOCKET_OUTBOUND_RETRY) {
             synchronized(lock) {
-                restartOutboundQueueWorkerLocked()
+                ensureOutboundQueueWorkerLocked()
             }
         }
-        restorePersistedOutboundQueue()
+        requestRestore()
+    }
+
+    override val inboxProjection get() = socketOutboundQueueStore as? InboxProjection
+
+    override fun submissions(account: String, conversation: String) =
+        socketOutboundQueueStore.observe(account, conversation)
+
+    private fun requestRestore() {
+        outboundScope.launch {
+            if (!prepareRecovery() || queuedOutboundCount.value > 0) scheduleOutboundQueueWorker()
+        }
+    }
+
+    internal fun recoveryIdentity(): Any = sprefManager.loginIdentity()
+
+    suspend fun prepareRecovery(): Boolean = persistence.withLock {
+        val owner = currentQueueOwner()
+        if (owner.isBlank()) {
+            synchronized(lock) { clearLoadedQueueLocked() }
+            return@withLock true
+        }
+        val restored = synchronized(lock) { queueCurrent(owner) } || restorePersistedOutboundQueue(owner)
+        if (restored) synchronized(lock) {
+            if (loadedOwner == owner && outboundRetryQueue.size > 0) {
+                ensureOutboundQueueWorkerLocked()
+                queueWake.trySend(Unit)
+            }
+        }
+        restored
+    }
+
+    override suspend fun resolveSubmission(account: String, id: String, cancel: Boolean) {
+        val login = recoveryIdentity()
+        persistence.withLock {
+            if (login !== recoveryIdentity() || currentQueueOwner() != account) return
+            if (!socketOutboundQueueStore.resolve(account, id, cancel)) return
+            synchronized(lock) {
+                if (login !== recoveryIdentity() || currentQueueOwner() != account) return
+                outboundRetryQueue.markSuccess(id)
+                awaitingAcceptance.entries.removeAll { it.value == id }
+                loadedOwner = null
+                syncOutboundQueueCountLocked()
+            }
+            if (restorePersistedOutboundQueue(account)) synchronized(lock) { restartOutboundQueueWorkerLocked() }
+        }
+        scheduleOutboundQueueWorker()
     }
 
     override fun connect(forceReconnect: Boolean): Boolean {
         val token = requestedSocketToken()
-        if (token.isBlank()) {
+        if (token.isBlank() || currentQueueOwner().isBlank()) {
             appLogger.warning(TAG, "Token is blank; skipping socket connect")
             crashReporter.addBreadcrumb(
                 category = "socket",
@@ -93,6 +170,10 @@ class AppSocketManager constructor(
         }
 
         synchronized(lock) {
+            if (!queueCurrent(currentQueueOwner())) {
+                if (loadedOwner != null) clearLoadedQueueLocked()
+                requestRestore()
+            }
             val activeSocket = socket
             when (RealtimeSocketConnectionPlanner.plan(
                 currentToken = authToken,
@@ -100,7 +181,7 @@ class AppSocketManager constructor(
                 hasTransport = activeSocket != null,
                 isConnected = activeSocket?.isConnected() == true,
                 isConnecting = isConnecting,
-                forceReconnect = forceReconnect,
+                forceReconnect = forceReconnect || !currentLogin(),
             )) {
                 RealtimeSocketConnectionPlanner.Action.REUSE_CONNECTED,
                 RealtimeSocketConnectionPlanner.Action.WAIT_FOR_CURRENT_CONNECTION -> return true
@@ -114,6 +195,10 @@ class AppSocketManager constructor(
 
             socket = null
             authToken = null
+            storyRecovery?.cancel()
+            inbox?.disconnected()
+            transportEpoch++
+            attached.clear()
             activeSocket?.offAll()
             activeSocket?.disconnect()
 
@@ -123,6 +208,11 @@ class AppSocketManager constructor(
                 return false
             }
 
+            socketLogin = sprefManager.loginIdentity()
+            val socketOwner = currentQueueOwner()
+            val socketEpoch = transportEpoch
+            fun currentSocket() = currentLogin() && socketEpoch == transportEpoch && socket === createdSocket && socketOwner == currentQueueOwner() &&
+                token == requestedSocketToken() && socketOwner.isNotBlank()
             socket = createdSocket
             authToken = token
             isConnecting = true
@@ -133,9 +223,9 @@ class AppSocketManager constructor(
                     message = "Socket connected"
                 )
                 val waiters = synchronized(lock) {
-                    if (socket !== createdSocket) return@RealtimeSocketListener
+                    if (!currentSocket()) return@RealtimeSocketListener
                     isConnecting = false
-                    scheduleOutboundQueueWorker()
+                    if (outboundRetryQueue.size > 0) scheduleOutboundQueueWorker()
                     drainConnectionWaitersLocked()
                 }
                 waiters.forEach { waiter ->
@@ -149,25 +239,110 @@ class AppSocketManager constructor(
                     message = "Socket disconnected"
                 )
                 synchronized(lock) {
-                    if (socket !== createdSocket) return@RealtimeSocketListener
+                    if (!currentSocket()) return@RealtimeSocketListener
                     isConnecting = false
+                    storyRecovery?.cancel()
                     completeConnectionWaitersLocked(success = false)
                 }
             })
 
             createdSocket.on(RealtimeSocketEvents.CONNECT_ERROR, RealtimeSocketListener { args ->
-                val error = args.firstOrNull()?.toString()?.take(160) ?: "unknown"
+                val error = args.firstOrNull()?.javaClass?.simpleName ?: "unknown"
                 crashReporter.addBreadcrumb(
                     category = "socket",
                     message = "Socket connect error=$error"
                 )
                 synchronized(lock) {
-                    if (socket !== createdSocket) return@RealtimeSocketListener
+                    if (!currentSocket()) return@RealtimeSocketListener
                     isConnecting = false
+                    storyRecovery?.cancel()
                     completeConnectionWaitersLocked(success = false)
                 }
             })
 
+            for (event in MessageInbox.events) {
+                createdSocket.on(event, RealtimeSocketListener { args ->
+                    val data = args.firstOrNull().socketJson() ?: return@RealtimeSocketListener
+                    if (synchronized(lock) { currentSocket() }) {
+                        stageIncoming(socketOwner, event, data, ::currentSocket)
+                    }
+                })
+            }
+            createdSocket.on("message_error", RealtimeSocketListener { args ->
+                val data = args.firstOrNull().socketJson() ?: return@RealtimeSocketListener
+                val (cid, reason) = SocketRetryPolicy.rejection(data) ?: return@RealtimeSocketListener
+                synchronized(lock) {
+                    if (!currentSocket() || loadedOwner != socketOwner) return@RealtimeSocketListener
+                    val key = SocketRetryPolicy.rejectionScope(data)
+                        ?: awaitingAcceptance.keys.singleOrNull { it.substringAfter(':').substringAfter(':') == cid }
+                        ?: return@RealtimeSocketListener
+                    val id = awaitingAcceptance[key] ?: return@RealtimeSocketListener
+                    outboundScope.launch {
+                        try {
+                            persistence.withLock {
+                                if (synchronized(lock) { !currentSocket() ||
+                                        awaitingAcceptance[key] != id || loadedOwner != currentQueueOwner() }) return@launch
+                                if (reason == "stale_recipient_key" && socketOutboundQueueStore is PreparedTextStore &&
+                                    socketOutboundQueueStore.invalidateWire(socketOwner, id)) {
+                                    synchronized(lock) {
+                                        if (currentSocket() && awaitingAcceptance[key] == id) {
+                                            awaitingAcceptance.remove(key)
+                                            outboundRetryQueue.defer(id, 1_000)
+                                            queueWake.trySend(Unit)
+                                        }
+                                    }
+                                    return@launch
+                                }
+                                socketOutboundQueueStore.reject(socketOwner, id, reason)
+                            }
+                            synchronized(lock) {
+                                if (currentSocket() && awaitingAcceptance[key] == id) {
+                                    awaitingAcceptance.remove(key)
+                                    outboundRetryQueue.markSuccess(id)
+                                    syncOutboundQueueCountLocked()
+                                    queueWake.trySend(Unit)
+                                }
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            appLogger.warning(TAG, "Rejection could not be committed, retrying")
+                        }
+                    }
+                }
+            })
+            for (event in SocketRetryPolicy.confirmationEvents) {
+                createdSocket.on(event, RealtimeSocketListener { args ->
+                    val data = args.firstOrNull().socketJson() ?: return@RealtimeSocketListener
+                    val mid = (data["message_id"] as? JsonPrimitive)?.content ?: return@RealtimeSocketListener
+                    val key = SocketRetryPolicy.acceptanceKey(event, data)
+                        ?: return@RealtimeSocketListener
+                    synchronized(lock) {
+                        if (!currentSocket() || loadedOwner != socketOwner) return@RealtimeSocketListener
+                        val id = awaitingAcceptance[key] ?: return@RealtimeSocketListener
+                        outboundScope.launch {
+                            try {
+                                persistence.withLock {
+                                    if (synchronized(lock) { !currentSocket() ||
+                                            awaitingAcceptance[key] != id || loadedOwner != currentQueueOwner() }) return@launch
+                                    socketOutboundQueueStore.accept(socketOwner, id, mid)
+                                }
+                                synchronized(lock) {
+                                    if (!currentSocket() || awaitingAcceptance[key] != id) return@launch
+                                    awaitingAcceptance.remove(key)
+                                    outboundRetryQueue.markSuccess(id)
+                                    syncOutboundQueueCountLocked()
+                                    queueWake.trySend(Unit)
+                                }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                appLogger.warning(TAG, "Acceptance could not be committed, retrying")
+                            }
+                        }
+                    }
+                })
+            }
             attachListenersLocked(createdSocket)
             createdSocket.connect()
             return true
@@ -180,19 +355,25 @@ class AppSocketManager constructor(
 
         val waiter = CompletableDeferred<Boolean>()
         synchronized(lock) {
-            if (socket?.isConnected() == true) {
+            if (isConnected()) {
                 return true
             }
             connectWaiters.add(waiter)
         }
 
-        return withTimeoutOrNull(timeoutMs) {
-            waiter.await()
-        } ?: false
+        return try {
+            withTimeoutOrNull(timeoutMs) { waiter.await() } ?: false
+        } finally {
+            synchronized(lock) { connectWaiters.remove(waiter) }
+        }
     }
 
     override fun disconnect(clearListeners: Boolean) {
         synchronized(lock) {
+            storyRecovery?.cancel()
+            inbox?.disconnected()
+            transportEpoch++
+            attached.clear()
             socket?.offAll()
             socket?.disconnect()
             socket = null
@@ -201,17 +382,27 @@ class AppSocketManager constructor(
             completeConnectionWaitersLocked(success = false)
             if (clearListeners) {
                 listenerBuckets.clear()
-                outboundRetryQueue.clear()
-                syncOutboundQueueCountLocked()
+                clearLoadedQueueLocked()
             }
         }
-        if (clearListeners) {
-            clearPersistedOutboundQueue()
-        }
+
+    }
+
+    private fun clearLoadedQueueLocked() {
+        generation++
+        outboundQueueJob?.cancel()
+        outboundQueueJob = null
+        queueObserver?.cancel()
+        queueObserver = null
+        loadedOwner = null
+        loadedLogin = null
+        awaitingAcceptance.clear()
+        outboundRetryQueue.clear()
+        syncOutboundQueueCountLocked()
     }
 
     override fun isConnected(): Boolean = synchronized(lock) {
-        socket?.isConnected() == true
+        currentLogin() && authToken == requestedSocketToken() && socket?.isConnected() == true
     }
 
     override fun registerListener(
@@ -224,10 +415,10 @@ class AppSocketManager constructor(
         synchronized(lock) {
             val ownerListeners = listenerBuckets.getOrPut(owner) { mutableMapOf() }
             ownerListeners.remove(event)?.let { previous ->
-                socket?.off(event, previous)
+                attached.remove(previous)?.let { socket?.off(event, it) }
             }
             ownerListeners[event] = wrappedListener
-            socket?.on(event, wrappedListener)
+            socket?.let { attachLocked(it, event, wrappedListener) }
         }
     }
 
@@ -235,25 +426,60 @@ class AppSocketManager constructor(
         synchronized(lock) {
             val listeners = listenerBuckets.remove(owner) ?: return
             listeners.forEach { (event, listener) ->
-                socket?.off(event, listener)
+                attached.remove(listener)?.let { socket?.off(event, it) }
+            }
+        }
+    }
+
+    private fun stageIncoming(account: String, event: String, data: JsonObject, current: () -> Boolean) {
+        // Record capability order on the socket callback, before any suspended inbox write.
+        if (event == "connected" && data["username"] == JsonPrimitive(sprefManager.getUsername())) {
+            synchronized(lock) {
+                if (!current()) return
+                val generation = ++storyGeneration
+                storyRecovery?.cancel()
+                storyRecovery = outboundScope.launch {
+                    storyCapability(account, data["story_reply_v2"] == JsonPrimitive(true)) {
+                        synchronized(lock) { generation == storyGeneration && current() && socket?.isConnected() == true }
+                    }
+                }
+            }
+        }
+        outboundScope.launch {
+            try {
+                if (synchronized(lock) { current() }) inbox?.receive(account, event, data)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                appLogger.warning(TAG, "Incoming storage failed, awaiting server replay")
             }
         }
     }
 
     override fun emit(event: String, payload: Any?): Boolean {
-        if (AndroidSocketRetryPolicy.requiresRetry(event)) {
-            val dedupeKey = AndroidSocketRetryPolicy.autoDedupeKey(event, payload)
-            crashReporter.addBreadcrumb(
-                category = "socket",
-                message = "Direct emit rerouted to retry queue for event=$event"
-            )
-            return when (emitWithRetry(event = event, payload = payload, dedupeKey = dedupeKey)) {
-                EmitWithRetryResult.QUEUE_FULL, EmitWithRetryResult.FAILED -> false
-                EmitWithRetryResult.EMITTED,
-                EmitWithRetryResult.QUEUED,
-                EmitWithRetryResult.ALREADY_QUEUED -> true
+        if (event in MessageInbox.receiptEvents && inbox != null) {
+            val data = payload.socketJson() ?: return false
+            val owner = currentQueueOwner().takeIf { it.isNotBlank() } ?: return false
+            val epoch = synchronized(lock) { transportEpoch }
+            outboundScope.launch {
+                try {
+                    if (owner != currentQueueOwner() || synchronized(lock) { epoch != transportEpoch || !currentLogin() }) return@launch
+                    val remaining = inbox.legacyRemainder(owner, event, data) ?: return@launch
+                    synchronized(lock) {
+                        if (epoch == transportEpoch && owner == currentQueueOwner() && authToken == requestedSocketToken()) {
+                            emitImmediate(event, remaining)
+                        }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    appLogger.warning(TAG, "Receipt storage failed, awaiting replay")
+                }
             }
+            return true
         }
+        // A synchronous call cannot attest to a Room commit.
+        if (SocketRetryPolicy.requiresRetry(event)) return false
         return emitImmediate(event, payload)
     }
 
@@ -262,6 +488,7 @@ class AppSocketManager constructor(
         payload: Any?,
         reason: String,
     ): Boolean {
+        if (SocketRetryPolicy.requiresRetry(event)) return false
         val normalizedReason = reason.trim().ifBlank { "unspecified" }
         crashReporter.addBreadcrumb(
             category = "socket",
@@ -292,145 +519,120 @@ class AppSocketManager constructor(
     }
 
     private fun emitImmediate(event: String, payload: Any? = null): Boolean {
-        val activeSocket = synchronized(lock) { socket }
+        val activeSocket = synchronized(lock) {
+            socket?.takeIf { currentLogin() && currentQueueOwner().isNotBlank() && authToken == requestedSocketToken() }
+        }
         if (activeSocket == null || !activeSocket.isConnected()) {
             return false
         }
+        if (payload.socketJson()?.keys?.any { it.startsWith("_local_") } == true) return false
         activeSocket.emit(event, payload.toAndroidSocketPayload())
         return true
     }
 
-    override suspend fun queueWithRetry(event: String, payload: Any?, dedupeKey: String?): EmitWithRetryResult =
-        emitWithRetry(event, payload, dedupeKey)
-
-    private fun emitWithRetry(
-        event: String,
-        payload: Any?,
-        dedupeKey: String?,
-    ): EmitWithRetryResult {
-        val json = payload.socketJson()
-        val outbound = if (json != null && SocketRetryPolicy.requiresMessagingKey(event, json)) {
-            bindPhoneMessage(event, payload) ?: return EmitWithRetryResult.FAILED
-        } else payload
-        if (emitImmediate(event, outbound)) {
-            return EmitWithRetryResult.EMITTED
+    override suspend fun queueWithRetry(event: String, payload: Any?, dedupeKey: String?): EmitWithRetryResult {
+        val identity = recoveryIdentity()
+        val owner = currentQueueOwner()
+        return withContext(Dispatchers.IO) {
+            storeOutbound(owner, event, payload, dedupeKey, identity = identity)
         }
-
-        val enqueueResult = synchronized(lock) {
-            val result = outboundRetryQueue.enqueue(
-                event = event,
-                payload = outbound.toAndroidSocketPayload(),
-                dedupeKey = dedupeKey,
-            )
-            when (result) {
-                is SocketOutboundRetryQueue.EnqueueResult.Queued -> {
-                    syncOutboundQueueCountLocked()
-                    scheduleOutboundQueueWorker()
-                }
-                SocketOutboundRetryQueue.EnqueueResult.AlreadyQueued,
-                SocketOutboundRetryQueue.EnqueueResult.QueueFull -> Unit
-            }
-            result
-        }
-
-        val finalResult = when (enqueueResult) {
-            is SocketOutboundRetryQueue.EnqueueResult.Queued -> {
-                when (persistQueueItem(enqueueResult.item)) {
-                    PersistQueueResult.PERSISTED -> Unit
-                    PersistQueueResult.DUPLICATE -> {
-                        synchronized(lock) {
-                            outboundRetryQueue.markSuccess(enqueueResult.item.queueId)
-                            syncOutboundQueueCountLocked()
-                        }
-                        return EmitWithRetryResult.ALREADY_QUEUED
-                    }
-                    PersistQueueResult.FAILED -> {
-                        crashReporter.reportSocketOutboundQueueIssue(
-                            issueType = "SocketOutboundQueuePersistenceFailed",
-                            event = event,
-                            reason = "db_insert_failed",
-                            attempts = enqueueResult.item.attempts,
-                            dedupeKey = dedupeKey,
-                        )
-                    }
-                }
-                appLogger.warning(
-                    TAG,
-                    "Queued outbound emit event=$event dedupeKey=${dedupeKey ?: enqueueResult.item.queueId}"
-                )
-                EmitWithRetryResult.QUEUED
-            }
-            SocketOutboundRetryQueue.EnqueueResult.AlreadyQueued -> EmitWithRetryResult.ALREADY_QUEUED
-            SocketOutboundRetryQueue.EnqueueResult.QueueFull -> {
-                appLogger.error(TAG, "Outbound queue full; dropping event=$event")
-                crashReporter.reportSocketOutboundQueueIssue(
-                    issueType = "SocketOutboundQueueFull",
-                    event = event,
-                    reason = "queue_full",
-                    attempts = 0,
-                    dedupeKey = dedupeKey,
-                )
-                EmitWithRetryResult.QUEUE_FULL
-            }
-        }
-
-        connect(forceReconnect = false)
-        return finalResult
     }
 
-    /** Persist before sending so an upload worker can safely mark its handoff complete. */
-    fun enqueueUploadedAttachment(
-        owner: String,
-        sessionId: String,
-        event: String,
-        payload: JSONObject,
-        dedupeKey: String,
+    suspend fun enqueueUploadedAttachment(
+        owner: String, sessionId: String, event: String, payload: JSONObject, dedupeKey: String,
     ): Boolean {
-        val stored = synchronized(lock) {
-            if (!sprefManager.getUserLogIn() || currentQueueOwner() != owner ||
-                sprefManager.existingMediaSubmissionSessionId() != sessionId
-            ) return false
-            val json = payload.socketJson() ?: return false
-            val encrypted = SocketRetryPolicy.requiresMessagingKey(event, json)
-            if (encrypted && (!sprefManager.canSendEncryptedMessages() || !SocketRetryPolicy.canReplayWithKey(
-                    json, sprefManager.getPublicKey(), sprefManager.allowsLegacyEncryptedQueue(),
-                ))
-            ) return false
-            val outbound = if (encrypted) SocketRetryPolicy.bindMessagingKey(json, checkNotNull(sprefManager.getPublicKey())) else json
-            val scopedKey = "media-session:$sessionId:$dedupeKey"
-            when (val result = outboundRetryQueue.enqueue(event, outbound.toAndroidSocketPayload(), scopedKey)) {
-                is SocketOutboundRetryQueue.EnqueueResult.Queued -> {
-                    val item = result.item
-                    when (persistQueueItem(item, owner)) {
-                        PersistQueueResult.PERSISTED -> {
-                            syncOutboundQueueCountLocked()
-                            true
-                        }
-                        PersistQueueResult.DUPLICATE -> {
-                            outboundRetryQueue.markSuccess(item.queueId)
-                            true
-                        }
-                        PersistQueueResult.FAILED -> {
-                            outboundRetryQueue.markSuccess(item.queueId)
-                            false
-                        }
-                    }
+        val login = recoveryIdentity()
+        val partition = currentQueueOwner()
+        if (owner != sprefManager.getUsername()?.trim() || sessionId != partition)
+            return false
+        val json = payload.socketJson() ?: return false
+        val ready = if (TextSubmission.DRAFT in json && preparer != null) {
+            preparer.renewAttachment(json) ?: return false
+        } else json
+        if (login !== recoveryIdentity() || partition != currentQueueOwner()) return false
+        return storeOutbound(partition, event, ready, dedupeKey, sessionId, login).accepted
+    }
+
+    private suspend fun storeOutbound(
+        owner: String, event: String, payload: Any?, dedupeKey: String?, mediaSession: String? = null,
+        identity: Any = recoveryIdentity(),
+    ): EmitWithRetryResult {
+        val json = payload.socketJson()
+        val key = SocketRetryPolicy.autoDedupeKey(event, json)
+        if (SocketRetryPolicy.requiresRetry(event) &&
+            (key == null || SocketRetryPolicy.conversation(event, json) == null)) return EmitWithRetryResult.FAILED
+        val scoped = (key ?: dedupeKey)?.let { "${owner.length}:$owner:$it" }
+        val epoch = synchronized(lock) { generation }
+        val result = persistence.withLock {
+            if (owner.isBlank() || owner != currentQueueOwner()) return EmitWithRetryResult.FAILED
+            if (synchronized(lock) { !queueCurrent(owner) } && !restorePersistedOutboundQueue(owner))
+                return EmitWithRetryResult.FAILED
+            val item = synchronized(lock) {
+                if (identity !== recoveryIdentity() || epoch != generation || owner != loadedOwner || currentQueueOwner() != owner ||
+                    (json != null && !SocketRetryPolicy.matchesOwner(json, owner)) ||
+                    (mediaSession != null && (!sprefManager.getUserLogIn() || mediaSession != owner))
+                ) return EmitWithRetryResult.FAILED
+                val outbound = if (json != null && SocketRetryPolicy.requiresMessagingKey(event, json)) {
+                    if (mediaSession != null && !SocketRetryPolicy.canReplayWithKey(
+                            json, sprefManager.getPublicKey(), sprefManager.allowsLegacyEncryptedQueue()
+                        )) return EmitWithRetryResult.FAILED
+                    bindPhoneMessage(event, payload) ?: return EmitWithRetryResult.FAILED
+                } else payload
+                when (val planned = outboundRetryQueue.prepare(event, outbound.toAndroidSocketPayload(),
+                    scoped, SocketRetryPolicy.conversation(event, json))) {
+                    SocketOutboundRetryQueue.EnqueueResult.AlreadyQueued -> return EmitWithRetryResult.ALREADY_QUEUED
+                    SocketOutboundRetryQueue.EnqueueResult.QueueFull -> return EmitWithRetryResult.QUEUE_FULL
+                    is SocketOutboundRetryQueue.EnqueueResult.Queued -> planned.item
                 }
-                SocketOutboundRetryQueue.EnqueueResult.AlreadyQueued -> true
-                SocketOutboundRetryQueue.EnqueueResult.QueueFull -> false
+            }
+            withContext(NonCancellable) {
+                when (persistQueueItem(item, owner)) {
+                    PersistQueueResult.PERSISTED -> {
+                        synchronized(lock) {
+                            if (identity === recoveryIdentity() && generation == epoch && loadedOwner == owner && currentQueueOwner() == owner) {
+                                outboundRetryQueue.restoreItem(item)
+                                syncOutboundQueueCountLocked()
+                            }
+                        }
+                        scheduleOutboundQueueWorker()
+                        EmitWithRetryResult.QUEUED
+                    }
+                    PersistQueueResult.DUPLICATE -> EmitWithRetryResult.ALREADY_QUEUED
+                    PersistQueueResult.FAILED -> EmitWithRetryResult.FAILED
+                }
             }
         }
-        if (stored) {
-            connect(forceReconnect = false)
-            scheduleOutboundQueueWorker()
+        if (result.accepted && identity === recoveryIdentity() && currentQueueOwner() == owner &&
+            synchronized(lock) { generation == epoch }) {
+            try {
+                connect(forceReconnect = false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                appLogger.warning(TAG, "Connection unavailable after queue commit")
+            }
         }
-        return stored
+        return result
+    }
+
+    private fun attachLocked(target: RealtimeSocketTransport, event: String, listener: RealtimeSocketListener) {
+        val epoch = transportEpoch
+        val owner = currentQueueOwner()
+        val guarded = RealtimeSocketListener { args ->
+            val current = synchronized(lock) {
+                currentLogin() && epoch == transportEpoch && socket === target && listener in attached &&
+                    owner.isNotBlank() && owner == currentQueueOwner() && authToken == requestedSocketToken()
+            }
+            if (current) listener.onEvent(args)
+        }
+        attached[listener] = guarded
+        target.on(event, guarded)
     }
 
     private fun attachListenersLocked(targetSocket: RealtimeSocketTransport) {
         listenerBuckets.values.forEach { listenerMap ->
             listenerMap.forEach { (event, listener) ->
-                targetSocket.on(event, listener)
+                attachLocked(targetSocket, event, listener)
             }
         }
     }
@@ -450,7 +652,15 @@ class AppSocketManager constructor(
     }
 
     private fun scheduleOutboundQueueWorker() {
-        backgroundTaskScheduler.schedule(BackgroundTask.SOCKET_OUTBOUND_RETRY)
+        queueWake.trySend(Unit)
+        synchronized(lock) { ensureOutboundQueueWorkerLocked() }
+        try {
+            backgroundTaskScheduler.schedule(BackgroundTask.SOCKET_OUTBOUND_RETRY)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            appLogger.warning(TAG, "Persistent scheduling unavailable, keeping application retry active")
+        }
     }
 
     private fun restartOutboundQueueWorkerLocked() {
@@ -468,89 +678,140 @@ class AppSocketManager constructor(
         }
     }
 
-    private suspend fun processOutboundQueue() {
+    private suspend fun processOutboundQueue() = kotlinx.coroutines.coroutineScope {
         while (true) {
             val readyItem = synchronized(lock) {
-                outboundRetryQueue.peekReady()
+                if (loadedOwner == null) null else outboundRetryQueue.claimReady()
             }
             if (readyItem == null) {
                 val waitMs = synchronized(lock) {
-                    outboundRetryQueue.millisUntilNextReady()
+                    if (loadedOwner == null) null else outboundRetryQueue.millisUntilNextReady()
                 }
                 if (waitMs == null) {
-                    return
-                }
-                delay(waitMs)
-                continue
-            }
-
-            val payload = readyItem.payload.socketJson()
-            val isEncrypted = payload != null && SocketRetryPolicy.requiresMessagingKey(readyItem.event, payload)
-            if (isEncrypted && !sprefManager.canSendEncryptedMessages()) {
-                synchronized(lock) {
-                    if (outboundRetryQueue.peekReady()?.queueId == readyItem.queueId) {
-                        outboundRetryQueue.defer(readyItem.queueId, 1_000)
-                    }
-                }
-                continue
-            }
-            val staleKey = isEncrypted && !SocketRetryPolicy.canReplayWithKey(
-                checkNotNull(payload), sprefManager.getPublicKey(), sprefManager.allowsLegacyEncryptedQueue(),
-            )
-            if (staleKey || !belongsToCurrentMediaSession(readyItem.dedupeKey)) {
-                synchronized(lock) {
-                    outboundRetryQueue.markSuccess(readyItem.queueId)
-                    syncOutboundQueueCountLocked()
-                }
-                deletePersistedQueueItem(readyItem.queueId)
-                continue
-            }
-
-            if (!isConnected() || synchronized(lock) { authToken != requestedSocketToken() }) {
-                val connectRequested = connect(forceReconnect = false)
-                if (!connectRequested) {
-                    delay(OUTBOUND_CONNECT_RETRY_IDLE_MS)
+                    queueWake.receive()
                     continue
                 }
-                val connected = awaitConnected(DEFAULT_CONNECT_TIMEOUT_MS)
-                if (!connected) {
-                    handleOutboundFailure(readyItem, "connect timeout")
-                    continue
-                }
-            }
-
-            val emitted = synchronized(lock) {
-                val stillQueued = outboundRetryQueue.peekReady()?.queueId == readyItem.queueId
-                stillQueued && belongsToCurrentMediaSession(readyItem.dedupeKey) &&
-                    authToken == requestedSocketToken() &&
-                    if (isEncrypted) {
-                        val json = checkNotNull(payload)
-                        val key = sprefManager.getPublicKey()
-                        sprefManager.canSendEncryptedMessages() &&
-                            SocketRetryPolicy.canReplayWithKey(json, key, sprefManager.allowsLegacyEncryptedQueue()) &&
-                            emitImmediate(readyItem.event, SocketRetryPolicy.bindMessagingKey(json, checkNotNull(key)))
-                    } else emitImmediate(readyItem.event, readyItem.payload)
-            }
-            if (emitted) {
-                var removedItem: SocketOutboundRetryQueue.QueueItem? = null
-                synchronized(lock) {
-                    removedItem = outboundRetryQueue.markSuccess(readyItem.queueId)
-                    syncOutboundQueueCountLocked()
-                }
-                removedItem?.let { deletePersistedQueueItem(it.queueId) }
-                appLogger.debug(TAG, "Flushed queued outbound event=${readyItem.event}")
+                withTimeoutOrNull(waitMs) { queueWake.receive() }
                 continue
             }
 
-            handleOutboundFailure(readyItem, "socket disconnected before emit")
+            launch {
+                try {
+                    processItem(readyItem)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    handleOutboundFailure(readyItem, "transport unavailable")
+                } finally {
+                    synchronized(lock) { outboundRetryQueue.release(readyItem) }
+                    queueWake.trySend(Unit)
+                }
+            }
         }
     }
 
-    private fun handleOutboundFailure(
+    private suspend fun processItem(readyItem: SocketOutboundRetryQueue.QueueItem) {
+        if (synchronized(lock) { !queueCurrent(currentQueueOwner()) }) {
+            synchronized(lock) { if (!queueCurrent(currentQueueOwner())) clearLoadedQueueLocked() }
+            return
+        }
+        val payload = readyItem.payload.socketJson()
+        val isEncrypted = payload != null && SocketRetryPolicy.requiresMessagingKey(readyItem.event, payload)
+        if (isEncrypted && !sprefManager.canSendEncryptedMessages()) {
+            synchronized(lock) {
+                if (outboundRetryQueue.claimed(readyItem)) {
+                    outboundRetryQueue.defer(readyItem.queueId, 1_000)
+                }
+            }
+            return
+        }
+        val staleKey = isEncrypted && !SocketRetryPolicy.canReplayWithKey(
+            checkNotNull(payload), sprefManager.getPublicKey(), sprefManager.allowsLegacyEncryptedQueue(),
+        )
+        if ((staleKey && preparer?.supportsRotation(checkNotNull(payload)) != true) ||
+            !belongsToCurrentMediaSession(readyItem.dedupeKey)) {
+            try {
+                persistence.withLock {
+                    if (synchronized(lock) { loadedOwner != currentQueueOwner() ||
+                            !outboundRetryQueue.claimed(readyItem) }) return@withLock
+                    if (staleKey) socketOutboundQueueStore.reject(synchronized(lock) { loadedOwner } ?: return@withLock, readyItem.queueId, "stale_sender_key")
+                    synchronized(lock) {
+                        outboundRetryQueue.markSuccess(readyItem.queueId)
+                        syncOutboundQueueCountLocked()
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                handleOutboundFailure(readyItem, "unable to save key state")
+            }
+            return
+        }
+
+        if (!isConnected() || synchronized(lock) { authToken != requestedSocketToken() }) {
+            val connectRequested = connect(forceReconnect = false)
+            if (!connectRequested) {
+                delay(OUTBOUND_CONNECT_RETRY_IDLE_MS)
+                return
+            }
+            val connected = awaitConnected(DEFAULT_CONNECT_TIMEOUT_MS)
+            if (!connected) {
+                handleOutboundFailure(readyItem, "connect timeout")
+                return
+            }
+        }
+
+        val prepared = if (payload?.containsKey(TextSubmission.DRAFT) == true) {
+            preparer?.prepare(payload, socketOutboundQueueStore, readyItem.queueId) ?: run {
+                handleOutboundFailure(readyItem, "awaiting encryption dependencies")
+                null
+            }
+        } else payload
+        if (payload != null && prepared == null) return
+        val emitted = synchronized(lock) {
+            val stillQueued = queueCurrent(currentQueueOwner()) && outboundRetryQueue.claimed(readyItem) &&
+                (payload == null || SocketRetryPolicy.matchesOwner(payload, currentQueueOwner()))
+            if (stillQueued && loadedOwner == currentQueueOwner() && authToken == requestedSocketToken() && SocketRetryPolicy.requiresRetry(readyItem.event)) {
+                SocketRetryPolicy.autoDedupeKey(readyItem.event, payload)?.let {
+                    awaitingAcceptance[it] = readyItem.queueId
+                }
+            }
+            stillQueued && loadedOwner == currentQueueOwner() && belongsToCurrentMediaSession(readyItem.dedupeKey) &&
+                authToken == requestedSocketToken() &&
+                if (isEncrypted) {
+                    val json = checkNotNull(prepared)
+                    val key = sprefManager.getPublicKey()
+                    sprefManager.canSendEncryptedMessages() &&
+                        SocketRetryPolicy.canReplayWithKey(json, key, sprefManager.allowsLegacyEncryptedQueue()) &&
+                        emitImmediate(readyItem.event, SocketRetryPolicy.bindMessagingKey(json, checkNotNull(key)))
+                } else emitImmediate(readyItem.event, readyItem.payload)
+        }
+        if (emitted && SocketRetryPolicy.requiresRetry(readyItem.event)) {
+            synchronized(lock) {
+                outboundRetryQueue.defer(readyItem.queueId, 7_000)
+            }
+            return
+        }
+        if (emitted) {
+            var removedItem: SocketOutboundRetryQueue.QueueItem? = null
+            synchronized(lock) {
+                removedItem = outboundRetryQueue.markSuccess(readyItem.queueId)
+                syncOutboundQueueCountLocked()
+            }
+            removedItem?.let { deletePersistedQueueItem(it.queueId) }
+            appLogger.debug(TAG, "Flushed queued outbound event=${readyItem.event}")
+            return
+        }
+
+        handleOutboundFailure(readyItem, "socket disconnected before emit")
+    }
+
+    private suspend fun handleOutboundFailure(
         item: SocketOutboundRetryQueue.QueueItem,
         reason: String,
     ) {
         val failure = synchronized(lock) {
+            if (!outboundRetryQueue.claimed(item) || loadedOwner != currentQueueOwner()) return
             val result = outboundRetryQueue.markFailure(item.queueId)
             syncOutboundQueueCountLocked()
             result
@@ -558,7 +819,10 @@ class AppSocketManager constructor(
 
         when (failure) {
             is SocketOutboundRetryQueue.FailureResult.RetryScheduled -> {
-                updatePersistedQueueItem(failure.item)
+                persistence.withLock {
+                    if (synchronized(lock) { loadedOwner == currentQueueOwner() && outboundRetryQueue.containsItem(failure.item) })
+                        updatePersistedQueueItem(failure.item)
+                }
                 appLogger.warning(
                     TAG,
                     "Retrying queued event=${item.event} in ${failure.delayMs}ms (attempt=${failure.item.attempts}) due to $reason"
@@ -588,33 +852,38 @@ class AppSocketManager constructor(
         FAILED,
     }
 
-    private fun restorePersistedOutboundQueue() {
-        val currentOwner = currentQueueOwner()
-        val restoredItems = runCatching {
-            runBlocking(Dispatchers.IO) {
-                socketOutboundQueueStore.getAll()
+    private fun watchQueue(account: String, login: Any) = outboundScope.launch {
+        socketOutboundQueueStore.watchActiveIds(account) { ids ->
+            persistence.withLock {
+                val changed = synchronized(lock) {
+                    login === recoveryIdentity() && queueCurrent(account) && currentQueueOwner() == account &&
+                        !outboundRetryQueue.matchesIds(ids)
+                }
+                if (changed) {
+                    check(restorePersistedOutboundQueue(account, reconcile = true))
+                    queueWake.trySend(Unit)
+                    synchronized(lock) { ensureOutboundQueueWorkerLocked() }
+                }
             }
-        }.getOrElse { error ->
-            appLogger.error(TAG, "Failed to restore outbound queue from DB", error)
-            crashReporter.reportSocketOutboundQueueIssue(
-                issueType = "SocketOutboundQueueRestoreFailed",
-                event = "restore",
-                reason = error.message ?: "unknown",
-                attempts = 0,
-                dedupeKey = null,
-            )
-            emptyList()
         }
+    }
 
-        if (restoredItems.isEmpty()) {
-            return
+    private suspend fun restorePersistedOutboundQueue(currentOwner: String, reconcile: Boolean = false): Boolean {
+        val epoch = synchronized(lock) { generation }
+        val identity = recoveryIdentity()
+        val restoredItems = try {
+            socketOutboundQueueStore.restore(currentOwner)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            appLogger.warning(TAG, "Failed to restore outbound queue from DB")
+            return false
         }
 
         val queueItems = restoredItems.mapNotNull { entity ->
-            if (currentOwner.isBlank() || entity.ownerUsername != currentOwner ||
+            if (entity.nextAttemptAtMs == Long.MAX_VALUE || currentOwner.isBlank() || entity.ownerUsername != currentOwner ||
                 !belongsToCurrentMediaSession(entity.dedupeKey)
             ) {
-                deletePersistedQueueItem(entity.queueId)
                 return@mapNotNull null
             }
 
@@ -624,8 +893,7 @@ class AppSocketManager constructor(
                     payloadBody = entity.payloadBody,
                 )
             }.getOrElse { decodeError ->
-                appLogger.error(TAG, "Dropping invalid persisted outbound payload queueId=${entity.queueId}", decodeError)
-                deletePersistedQueueItem(entity.queueId)
+                appLogger.warning(TAG, "Skipping invalid persisted outbound payload")
                 return@mapNotNull null
             }
 
@@ -636,11 +904,24 @@ class AppSocketManager constructor(
                 dedupeKey = entity.dedupeKey,
                 attempts = entity.attempts,
                 nextAttemptAtMs = entity.nextAttemptAtMs,
+                conversation = SocketRetryPolicy.conversation(entity.event, payload.socketJson()),
             )
         }
 
         synchronized(lock) {
-            outboundRetryQueue.replaceAll(queueItems)
+            if (identity !== recoveryIdentity() || generation != epoch || currentOwner != currentQueueOwner()) return false
+            loadedLogin = identity
+            loadedOwner = currentOwner
+            if (reconcile) {
+                val active = queueItems.mapTo(mutableSetOf()) { it.queueId }
+                awaitingAcceptance.entries.removeAll { it.value !in active }
+                outboundRetryQueue.reconcile(queueItems)
+            } else {
+                awaitingAcceptance.clear()
+                outboundRetryQueue.replaceAll(queueItems)
+                queueObserver?.cancel()
+                queueObserver = watchQueue(currentOwner, identity)
+            }
             syncOutboundQueueCountLocked()
         }
 
@@ -648,77 +929,65 @@ class AppSocketManager constructor(
             category = "socket",
             message = "Restored ${queueItems.size} queued outbound socket events from DB"
         )
+        return true
     }
 
-    private fun persistQueueItem(
+    private suspend fun persistQueueItem(
         item: SocketOutboundRetryQueue.QueueItem,
         owner: String = currentQueueOwner(),
     ): PersistQueueResult {
         val encodedPayload = runCatching {
             AndroidSocketOutboundPayloadCodec.encode(item.payload)
         }.getOrElse { error ->
-            appLogger.error(TAG, "Failed to encode outbound payload queueId=${item.queueId}", error)
+            appLogger.warning(TAG, "Failed to encode outbound payload")
             return PersistQueueResult.FAILED
         }
 
         return runCatching {
-            runBlocking(Dispatchers.IO) {
-                socketOutboundQueueStore.insert(
-                    SocketOutboundQueueRecord(
-                        queueId = item.queueId,
-                        event = item.event,
-                        ownerUsername = owner,
-                        payloadType = encodedPayload.payloadType,
-                        payloadBody = encodedPayload.payloadBody,
-                        dedupeKey = item.dedupeKey,
-                        attempts = item.attempts,
-                        nextAttemptAtMs = item.nextAttemptAtMs,
-                        createdAtMs = appClock.currentTimeMillis(),
-                    )
+            socketOutboundQueueStore.insert(
+                SocketOutboundQueueRecord(
+                    queueId = item.queueId,
+                    event = item.event,
+                    ownerUsername = owner,
+                    payloadType = encodedPayload.payloadType,
+                    payloadBody = encodedPayload.payloadBody,
+                    dedupeKey = item.dedupeKey,
+                    attempts = item.attempts,
+                    nextAttemptAtMs = item.nextAttemptAtMs,
+                    createdAtMs = appClock.currentTimeMillis(),
                 )
-            }
+            )
         }.fold(
             onSuccess = { inserted ->
                 if (inserted) PersistQueueResult.PERSISTED else PersistQueueResult.DUPLICATE
             },
             onFailure = { error ->
-                appLogger.error(TAG, "Failed to persist outbound queue item queueId=${item.queueId}", error)
+                if (error is CancellationException) throw error
+                appLogger.warning(TAG, "Failed to persist outbound queue item")
                 PersistQueueResult.FAILED
             }
         )
     }
 
-    private fun updatePersistedQueueItem(item: SocketOutboundRetryQueue.QueueItem) {
+    private suspend fun updatePersistedQueueItem(item: SocketOutboundRetryQueue.QueueItem) {
         runCatching {
-            runBlocking(Dispatchers.IO) {
-                socketOutboundQueueStore.updateRetryState(
-                    queueId = item.queueId,
-                    attempts = item.attempts,
-                    nextAttemptAtMs = item.nextAttemptAtMs,
-                )
-            }
+            socketOutboundQueueStore.updateRetryState(
+                queueId = item.queueId,
+                attempts = item.attempts,
+                nextAttemptAtMs = item.nextAttemptAtMs,
+            )
         }.onFailure { error ->
-            appLogger.error(TAG, "Failed to update retry state for queueId=${item.queueId}", error)
+            if (error is CancellationException) throw error
+            appLogger.warning(TAG, "Failed to update retry state")
         }
     }
 
-    private fun deletePersistedQueueItem(queueId: String) {
+    private suspend fun deletePersistedQueueItem(queueId: String) {
         runCatching {
-            runBlocking(Dispatchers.IO) {
-                socketOutboundQueueStore.deleteByQueueId(queueId)
-            }
+            socketOutboundQueueStore.deleteByQueueId(queueId)
         }.onFailure { error ->
-            appLogger.error(TAG, "Failed to delete outbound queue item queueId=$queueId", error)
-        }
-    }
-
-    private fun clearPersistedOutboundQueue() {
-        runCatching {
-            runBlocking(Dispatchers.IO) {
-                socketOutboundQueueStore.clearAll()
-            }
-        }.onFailure { error ->
-            appLogger.error(TAG, "Failed to clear persisted outbound queue", error)
+            if (error is CancellationException) throw error
+            appLogger.warning(TAG, "Failed to delete outbound queue item")
         }
     }
 
@@ -732,7 +1001,7 @@ class AppSocketManager constructor(
         .removePrefix("Bearer ").removePrefix("bearer ").trim()
 
     private fun currentQueueOwner(): String {
-        return sprefManager.getUsername().orEmpty().trim()
+        return if (sprefManager.getUserLogIn()) sprefManager.messagingAccount().orEmpty() else ""
     }
 
     private fun syncOutboundQueueCountLocked() {

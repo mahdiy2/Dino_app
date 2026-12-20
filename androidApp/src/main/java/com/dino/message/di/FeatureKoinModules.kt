@@ -66,10 +66,15 @@ val chatModule = module {
             base64Codec = get(),
         )
     }
-    single<ChatRepository> {
+    factory<ChatRepository> {
+        val auth = get<com.dino.message.corefeature.domain.session.AuthSessionStore>()
+        val login = auth.loginIdentity()
+        val account = checkNotNull(auth.messagingAccount())
         ChatRepositoryImpl(
             chatApiService = get(),
-            store = RoomChatMessageStore(get()),
+            store = RoomChatMessageStore(get(), account) {
+                login === auth.loginIdentity() && account == auth.messagingAccount()
+            },
         )
     }
 }
@@ -85,6 +90,12 @@ val threadModule = module {
             mediaMetadataExtractor = get(),
             appClock = get(),
             appLogger = get(),
+            storyReplies = get(),
+            scheduleReplyRecovery = {
+                get<com.dino.message.corefeature.domain.background.BackgroundTaskScheduler>().schedule(
+                    com.dino.message.corefeature.domain.background.BackgroundTask.SOCKET_OUTBOUND_RETRY
+                )
+            },
             base64Codec = get(),
         )
     }
@@ -117,11 +128,16 @@ val groupModule = module {
             base64Codec = get(),
         )
     }
-    single<GroupDirectory> { get<GroupRepository>() }
-    single<GroupRepository> {
+    factory<GroupDirectory> { get<GroupRepository>() }
+    factory<GroupRepository> {
+        val auth = get<com.dino.message.corefeature.domain.session.AuthSessionStore>()
+        val login = auth.loginIdentity()
+        val account = checkNotNull(auth.messagingAccount())
         GroupRepositoryImpl(
             apiService = get(),
-            store = RoomGroupMessageStore(get()),
+            store = RoomGroupMessageStore(get(), account) {
+                login === auth.loginIdentity() && account == auth.messagingAccount()
+            },
         )
     }
 }

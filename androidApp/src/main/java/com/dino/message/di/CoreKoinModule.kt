@@ -230,7 +230,7 @@ val coreModule = module {
         Room.databaseBuilder(
             androidContext(), MediaSubmissionDatabase::class.java,
             File(androidContext().noBackupFilesDir, "media-submissions.db").absolutePath,
-        ).build()
+        ).enableMultiInstanceInvalidation().build()
     }
     single<MediaSubmissionExecutor> { ApiMediaSubmissionExecutor(get(), get(), get(), get()) }
     single {
@@ -258,7 +258,9 @@ val coreModule = module {
             appLogger = get(),
         )
     }
-    single<SocketOutboundQueueStore> { RoomSocketOutboundQueueStore(socketOutboundQueueDao = get()) }
+    single { RoomSocketOutboundQueueStore(get(), get<SPrefManager>()::upgradedLogins) }
+    single<SocketOutboundQueueStore> { get<RoomSocketOutboundQueueStore>() }
+    single { com.dino.message.corefeature.data.socket.StoryReplyJournal(get<RoomSocketOutboundQueueStore>(), get(), { owner, key -> get<StoredAccountKeyRecovery>().previousDraftKey(owner, key) }) }
     single {
         CrashReporter(
             crashLogDao = get(),
@@ -275,8 +277,15 @@ val coreModule = module {
     single<NetworkIssueReporter> { get<CrashReporter>() }
     single {
         AppSocketManager(
+            storyCapability = { account, enabled, current ->
+                get<com.dino.message.threadfeature.data.remote.ThreadApiService>().onStoryReplyCapability(account, enabled, current)
+            },
+            preparer = com.dino.message.corefeature.data.socket.TextPreparer(
+                get<SPrefManager>(), get(), get(), get<com.dino.message.groupfeature.data.remote.GroupApiService>(),
+                { owner, key -> get<StoredAccountKeyRecovery>().previousDraftKey(owner, key) },
+            ),
             sprefManager = get(),
-            crashReporter = get(),
+            crashReporter = get<CrashReporter>(),
             socketOutboundQueueStore = get(),
             transportFactory = get(),
             backgroundTaskScheduler = get(),
@@ -288,6 +297,7 @@ val coreModule = module {
     single<RealtimeSocketGateway> { get<AppSocketManager>() }
     single {
         InAppNotificationManager(
+            session = get(),
             appSocketManager = get(),
             notificationHelper = get(),
             dedupeSnapshotStore = get(),

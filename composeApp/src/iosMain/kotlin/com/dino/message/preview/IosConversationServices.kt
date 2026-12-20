@@ -5,7 +5,7 @@ import com.dino.message.chatfeature.domain.audio.MessageSoundPlayer
 import com.dino.message.chatfeature.domain.util.MessageDeduplicationStore
 import com.dino.message.chatfeature.presentation.component.IosAudioRecorder
 import com.dino.message.composeapp.generated.resources.Res
-import com.dino.message.corefeature.data.db.buildMessageDatabase
+import com.dino.message.corefeature.data.db.MessageDatabase
 import com.dino.message.corefeature.domain.notification.AppNotificationController
 import com.dino.message.corefeature.presentation.navigation.MobileConversationServices
 import com.dino.message.groupfeature.data.repository.RoomGroupMessageStore
@@ -18,9 +18,9 @@ import platform.UserNotifications.UNNotification
 import platform.UserNotifications.UNUserNotificationCenter
 
 @OptIn(ExperimentalForeignApi::class)
-internal fun iosConversationServices(dataDirectory: String, account: String): MobileConversationServices {
-    val accountId = account.encodeToByteArray().toHexString()
-    val database = buildMessageDatabase("$dataDirectory/conversations-$accountId.db")
+internal fun iosConversationServices(database: MessageDatabase, account: String, partition: String, current: () -> Boolean): MobileConversationServices {
+    val accountId = partition.substringBeforeLast(':').encodeToByteArray().toHexString()
+    // Use the runtime database so history receipts and tombstones share its transaction.
     val privateMessages = database.messageDao()
     val groupMessages = database.groupMessageDao()
     val dedupeKey = "mobile.conversation.seen.$accountId"
@@ -28,8 +28,8 @@ internal fun iosConversationServices(dataDirectory: String, account: String): Mo
     val sounds = IosMessageSounds()
     val notifications = IosConversationNotifications(account) { defaults.removeObjectForKey(dedupeKey) }
     return MobileConversationServices(
-        privateMessages = RoomChatMessageStore(privateMessages),
-        groupMessages = RoomGroupMessageStore(groupMessages),
+        privateMessages = RoomChatMessageStore(privateMessages, partition, current),
+        groupMessages = RoomGroupMessageStore(groupMessages, partition, current),
         notifications = notifications,
         recorderFactory = ::IosAudioRecorder,
         sounds = sounds,
@@ -40,12 +40,10 @@ internal fun iosConversationServices(dataDirectory: String, account: String): Mo
         clear = {
             notifications.clearAll()
             notifications.clearPrivateMessageDedupe()
-            privateMessages.deleteAllMessages()
-            groupMessages.deleteAllMessages()
+            database.socketOutboundQueueDao().clearConversationCache(partition)
         },
         close = {
             sounds.close()
-            database.close()
         },
     )
 }

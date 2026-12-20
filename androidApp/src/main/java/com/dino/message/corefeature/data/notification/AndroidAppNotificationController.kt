@@ -25,6 +25,6 @@ class AndroidAppNotificationController(
     }
 
     override fun disconnectInAppNotifications() {
-        inAppNotificationManager.disconnect()
+        inAppNotificationManager.endSession()
     }
 }

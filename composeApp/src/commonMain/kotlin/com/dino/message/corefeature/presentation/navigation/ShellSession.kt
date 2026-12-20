@@ -12,11 +12,16 @@ import io.ktor.http.isSuccess
 import kotlinx.serialization.Serializable
 
 interface ShellSession {
+    val attachmentTransport: com.dino.message.corefeature.data.upload.AttachmentTransport? get() = null
     suspend fun restore(): String?
     suspend fun signIn(username: String, password: String): String
     val usesBrowserCookie: Boolean get() = false
-    fun featureAccessToken(): String = ""
-    suspend fun renewFeatureAccessToken(previous: String): String = ""
+    fun featureLogin(): Any? = this
+    val featureLogins: kotlinx.coroutines.flow.Flow<Any?> get() = kotlinx.coroutines.flow.flowOf(featureLogin())
+    fun messagingAccount(username: String): String? = username
+    fun ownsFeatureSession(username: String): Boolean = true
+    fun featureAccessToken(expectedAccount: String? = null): String = ""
+    suspend fun renewFeatureAccessToken(previous: String, expectedAccount: String? = null): String = ""
     suspend fun signOut()
 }
 

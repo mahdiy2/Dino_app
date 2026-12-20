@@ -13,24 +13,28 @@ class MessageNotificationDeduper(
     private var loaded = false
     private val recentByKey = linkedMapOf<String, Long>()
 
-    fun shouldNotify(channel: String, messageId: String?): Boolean {
-        val dedupeKey = normalizeKey(channel, messageId) ?: return true
-        synchronized(lock) {
-            ensureLoadedLocked()
-            val now = clock()
-            pruneExpiredLocked(now)
+    fun shouldNotify(channel: String, messageId: String?): Boolean =
+        freshIndices(channel, listOf(messageId)).isNotEmpty()
 
-            val seenAt = recentByKey[dedupeKey]
-            if (seenAt != null && now - seenAt <= ttlMs) {
-                return false
-            }
-
-            recentByKey.remove(dedupeKey)
-            recentByKey[dedupeKey] = now
+    /** One snapshot write per socket page, even when it contains repeated IDs. */
+    fun freshIndices(channel: String, ids: List<String?>): List<Int> = synchronized(lock) {
+        ensureLoadedLocked()
+        val now = clock()
+        val before = recentByKey.size
+        pruneExpiredLocked(now)
+        var changed = before != recentByKey.size
+        val fresh = ids.indices.filter { index ->
+            val key = normalizeKey(channel, ids[index]) ?: return@filter true
+            if (key in recentByKey) return@filter false
+            recentByKey[key] = now
+            changed = true
+            true
+        }
+        if (changed) {
             trimOverflowLocked()
             persistLocked()
-            return true
         }
+        fresh
     }
 
     fun clear() {
@@ -57,18 +61,7 @@ class MessageNotificationDeduper(
     }
 
     private fun pruneExpiredLocked(now: Long) {
-        val iterator = recentByKey.entries.iterator()
-        var changed = false
-        while (iterator.hasNext()) {
-            val entry = iterator.next()
-            if (now - entry.value > ttlMs) {
-                iterator.remove()
-                changed = true
-            }
-        }
-        if (changed) {
-            persistLocked()
-        }
+        recentByKey.entries.removeAll { now - it.value > ttlMs || it.value > now }
     }
 
     private fun trimOverflowLocked() {

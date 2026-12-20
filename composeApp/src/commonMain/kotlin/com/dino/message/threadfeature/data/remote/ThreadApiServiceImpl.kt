@@ -1,5 +1,6 @@
 package com.dino.message.threadfeature.data.remote
 
+import kotlinx.coroutines.ensureActive
 import com.dino.message.corefeature.data.upload.currentMediaReplayRequest
 import com.dino.message.corefeature.data.upload.currentMediaUploadProgress
 import com.dino.message.corefeature.data.upload.trackMediaUpload
@@ -99,6 +100,8 @@ class ThreadApiServiceImpl constructor(
     private val appClock: AppClock,
     private val appLogger: AppLogger,
     private val base64Codec: Base64Codec,
+    private val scheduleReplyRecovery: () -> Unit = {},
+    private val storyReplies: com.dino.message.corefeature.data.socket.StoryReplyJournal? = null,
 ) : ThreadApiService, HaveRefreshTokenAPI by HaveRefreshTokenAPIImpl(httpClient, sPrefManager, appLogger) {
 
     companion object {
@@ -664,25 +667,189 @@ class ThreadApiServiceImpl constructor(
             callRefreshTokenAPI = this::getToken
         )
 
+    private class Capability(val login: Any, val account: String, val connected: () -> Boolean)
+    private val capability = kotlinx.coroutines.flow.MutableStateFlow<Capability?>(null)
+
+    // Only persisted v2 IDs are eligible. The durable endpoint fails closed on rollback.
+    override suspend fun recoverSavedReplies(): Boolean {
+        val journal = storyReplies ?: return true
+        val login = sPrefManager.loginIdentity()
+        val account = sPrefManager.messagingAccount()?.takeIf { it.startsWith("acct:") } ?: return true
+        fun current() = login === sPrefManager.loginIdentity() && account == sPrefManager.messagingAccount()
+        if (!journal.pendingRecovery(account, appClock.currentTimeMillis())) return true
+        if (!current()) return false
+        recoverPass(journal, account, ::current)
+        return current() && !journal.pendingRecovery(account, appClock.currentTimeMillis())
+    }
+
+    private suspend fun recoverPass(
+        journal: com.dino.message.corefeature.data.socket.StoryReplyJournal,
+        account: String, current: () -> Boolean,
+    ) {
+        journal.recover(sPrefManager, appClock.currentTimeMillis()) { story, text, id ->
+            val key = sPrefManager.getPublicKey()
+            if (!current()) return@recover false
+            val result = postReply(story, text, id) {
+                current() && key == sPrefManager.getPublicKey() && sPrefManager.canSendEncryptedMessages()
+            }
+            if (current() && result.permanent()) journal.pause(account, id)
+            result is Resource.Success
+        }
+    }
+
+    override suspend fun onStoryReplyCapability(account: String, enabled: Boolean, connected: () -> Boolean) {
+        val journal = storyReplies ?: return
+        val login = sPrefManager.loginIdentity()
+        val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]!!
+        if (!connected() || !job.isActive || sPrefManager.messagingAccount() != account) return
+        val grant = Capability(login, account) { job.isActive && connected() }
+        val previous = capability.value
+        if (!grant.connected() || login !== sPrefManager.loginIdentity()) return
+        if (!enabled || !account.startsWith("acct:")) {
+            capability.compareAndSet(previous, null)
+            return
+        }
+        if (!capability.compareAndSet(previous, grant)) return
+        fun current() = capability.value === grant && grant.connected() &&
+            login === sPrefManager.loginIdentity() && account == sPrefManager.messagingAccount()
+        var wait = 2_000L
+        try {
+            while (current()) {
+                try {
+                    recoverPass(journal, account, ::current)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    appLogger.warning("StoryReply", "Saved reply recovery deferred")
+                }
+                kotlinx.coroutines.delay(kotlin.random.Random.nextLong(wait / 2, wait + 1))
+                wait = (wait * 2).coerceAtMost(120_000L)
+            }
+        } finally {
+            capability.compareAndSet(grant, null)
+        }
+    }
+
+    private fun Resource<StoryReplyResult>.permanent() =
+        this is Resource.Error && httpStatus in listOf(400, 403, 409, 410, 413)
+
+    override fun savedReplies(after: String): kotlinx.coroutines.flow.Flow<List<com.dino.message.corefeature.data.socket.SavedReply>> {
+        val account = sPrefManager.messagingAccount() ?: return kotlinx.coroutines.flow.flowOf(emptyList())
+        val login = sPrefManager.loginIdentity()
+        val rows = storyReplies?.saved(account, after) ?: return kotlinx.coroutines.flow.flowOf(emptyList())
+        return kotlinx.coroutines.flow.flow {
+            rows.collect {
+                emit(if (login === sPrefManager.loginIdentity() && account == sPrefManager.messagingAccount()) it else emptyList())
+            }
+        }
+    }
+
+    override suspend fun resolveReply(id: String, cancel: Boolean): Boolean {
+        val login = sPrefManager.loginIdentity()
+        val account = sPrefManager.messagingAccount() ?: return false
+        val key = sPrefManager.getPublicKey()
+        val journal = storyReplies ?: return false
+        if (login !== sPrefManager.loginIdentity()) return false
+        return try {
+            if (cancel) journal.cancel(account, id)
+            else journal.isDurable(id) && submitSaved(account, id, login, key) is Resource.Success
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private suspend fun submitSaved(account: String, id: String, login: Any, key: String?): Resource<StoryReplyResult> {
+        val journal = checkNotNull(storyReplies)
+        fun current() = login === sPrefManager.loginIdentity() && account == sPrefManager.messagingAccount() &&
+            key == sPrefManager.getPublicKey() && sPrefManager.canSendEncryptedMessages()
+        if (!current()) return Resource.Error("Session changed.".asStringResourceContent())
+        return journal.attempt(sPrefManager, account, id, manual = true) { story, body, operation ->
+            val result = postReply(story, body, operation, ::current)
+            if (current()) {
+                if (result is Resource.Success) journal.accepted(account, operation)
+                else if (result.permanent()) journal.pause(account, operation)
+            }
+            result
+        } ?: Resource.Error("Reply unavailable or already being sent.".asStringResourceContent())
+    }
+
     override suspend fun replyToStory(
         storyId: Long,
-        replyText: String
-    ): Resource<StoryReplyResult> =
-        httpAPIUtil.callAPIWithErrorHandling<StoryReplyResult, StoryReplyResponse>(
+        replyText: String,
+        onSaved: () -> Unit,
+    ): Resource<StoryReplyResult> {
+        val identity = sPrefManager.loginIdentity()
+        val partition = sPrefManager.messagingAccount()
+        val owner = sPrefManager.getUsername()
+        val key = sPrefManager.getPublicKey()
+        fun current() = partition == sPrefManager.messagingAccount() && sPrefManager.loginIdentity() === identity && owner == sPrefManager.getUsername() &&
+            key == sPrefManager.getPublicKey()
+        val journal = storyReplies
+        val grant = capability.value
+        val durable = grant != null && grant.login === identity && grant.account == partition && grant.connected()
+        if (durable && journal == null) {
+            return Resource.Error("Reply storage unavailable. Please retry.".asStringResourceContent())
+        }
+        val operationId = try {
+            journal?.begin(sPrefManager, checkNotNull(owner), storyId, replyText,
+                appClock.currentTimeMillis().takeIf { durable }, expectedLogin = identity, expectedPartition = partition)
+                ?: CommonUuid.randomUuidString()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return Resource.Error("Could not save your reply. Please retry.".asStringResourceContent())
+        }
+        if (!current()) return Resource.Error("Session changed.".asStringResourceContent())
+        // The sealed journal now owns this durable draft, including after a lost HTTP response.
+        if (journal != null && operationId.startsWith("v2-")) {
+            try {
+                scheduleReplyRecovery()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                appLogger.warning("StoryReply", "Background recovery unavailable")
+            }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (!current()) return Resource.Error("Session changed.".asStringResourceContent())
+            onSaved()
+        }
+        if (journal == null) return postReply(storyId, replyText, operationId, ::current)
+        return try {
+            submitSaved(checkNotNull(partition), operationId, identity, key)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            Resource.Error("Reply saved. Check pending replies.".asStringResourceContent())
+        }
+    }
+
+    private suspend fun postReply(
+        storyId: Long, replyText: String, operationId: String, current: () -> Boolean,
+    ): Resource<StoryReplyResult> {
+        val result = httpAPIUtil.callAPIWithErrorHandling<StoryReplyResult, StoryReplyResponse>(
             callAPI = {
-                httpClient.post(ThreadRoute.StoryReply.url) {
+                val token = sPrefManager.getToken()
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                check(current())
+                val route = if (operationId.startsWith("v2-")) ThreadRoute.DurableStoryReply else ThreadRoute.StoryReply
+                httpClient.post(route.url) {
                     contentType(ContentType.Application.Json)
-                    appendTokenToHeader(sPrefManager.getToken())
-                    setBody(
-                        StoryReplyRequest(
-                            story_id = storyId,
-                            reply_text = replyText
-                        )
-                    )
+                    appendTokenToHeader(token)
+                    setBody(StoryReplyRequest(story_id = storyId, reply_text = replyText,
+                        client_message_id = operationId))
                 }
             },
-            callRefreshTokenAPI = this::getToken
+            callRefreshTokenAPI = this::getToken,
+            maxAttempts = if (operationId.startsWith("v2-")) 3 else 1,
         )
+        if (result is Resource.Success && (result.data.story_id != storyId || !current() ||
+                (operationId.startsWith("v2-") && (result.data.client_message_id != operationId ||
+                    result.data.message_id.isNullOrBlank()))))
+            return Resource.Error("Reply confirmation could not be verified.".asStringResourceContent())
+        return result
+    }
 
     override suspend fun getStoryMentionCandidates(
         query: String,

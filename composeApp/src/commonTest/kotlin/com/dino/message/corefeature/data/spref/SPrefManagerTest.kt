@@ -9,6 +9,93 @@ import kotlin.test.assertTrue
 
 class SPrefManagerTest {
     @Test
+    fun stablePartitionSurvivesRefreshKeyRotationAndRestartButNotNameReuse() {
+        val store = RecordingSecureKeyValueStore()
+        val session = SPrefManager(store)
+        fun token(id: String, sub: String = "alice", type: String = "access"): String {
+            val claims = """{"sub":"$sub","type":"$type","messaging_account":"$id"}"""
+            return "header." + kotlin.io.encoding.Base64.UrlSafe.encode(claims.encodeToByteArray()) + ".signature"
+        }
+        session.setUsername("alice")
+        val id = "a".repeat(64)
+        session.setToken(token(id))
+        session.setUserLogIn(true)
+        val login = session.loginIdentity()
+        val partition = "acct:$id:alice"
+        assertEquals(partition, session.messagingAccount())
+        session.setToken(token(id) + "2")
+        session.saveKeyPair("rotated", "rotated")
+        assertTrue(login === session.loginIdentity())
+        assertEquals(partition, SPrefManager(store).messagingAccount())
+        assertFalse(session.acceptRefreshedToken(token("b".repeat(64))))
+        assertFalse(session.acceptRefreshedToken("opaque"))
+        assertFalse(session.acceptRefreshedToken(token(id, type = "refresh")))
+        assertTrue(session.acceptRefreshedToken(token(id) + "3"))
+        assertEquals(partition, session.messagingAccount())
+        session.setToken(token("b".repeat(64)))
+        assertFalse(login === session.loginIdentity())
+        assertFalse(partition == session.messagingAccount())
+        for (invalid in listOf(token(""), token(id, "eve"), token(id, type = "refresh"), "a.b.c")) {
+            session.setToken(invalid)
+            assertNull(session.messagingAccount())
+        }
+        session.clearAuthSession()
+        assertNull(session.messagingAccount())
+    }
+
+    @Test
+    fun upgradeRequiresMatchingRefreshProofAndSurvivesRestart() {
+        fun jwt(claims: String) = "header." + kotlin.io.encoding.Base64.UrlSafe.encode(claims.encodeToByteArray()) + ".signature"
+        val id = "a".repeat(64)
+        val account = "acct:$id:alice"
+        for (proof in listOf("different", "original")) {
+            val store = RecordingSecureKeyValueStore()
+            val session = SPrefManager(store).apply {
+                setUsername("alice")
+                setToken(jwt("""{"sub":"alice","type":"access"}"""))
+                setRefreshToken(jwt("""{"sub":"alice","type":"refresh","jti":"original"}"""))
+                setUserLogIn(true)
+            }
+            val previous = checkNotNull(session.messagingAccount())
+            val issued = jwt("""{"sub":"alice","type":"access","messaging_account":"$id","messaging_upgrade_from":"$proof"}""")
+            assertEquals(proof == "original", session.verifiedReplacement(issued))
+            assertTrue(session.acceptRefreshedToken(issued))
+            val reopened = SPrefManager(store)
+            assertEquals(previous.takeIf { proof == "original" }, reopened.upgradedLogins(account).singleOrNull())
+            reopened.clearAuthSession()
+            assertNull(reopened.upgradedLogins(account).singleOrNull())
+        }
+    }
+
+    @Test
+    fun verifiedPredecessorsIncludeOriginalSingleLinkAndSurviveAnotherLogin() {
+        val store = RecordingSecureKeyValueStore()
+        val account = "acct:${"a".repeat(64)}:alice"
+        store.putString("upgrade:$account", "login:first:alice")
+        store.rememberUpgrade(account, "login:second:alice")
+        store.rememberUpgrade(account, "login:third:alice")
+        store.rememberUpgrade(account, "login:second:alice")
+        assertEquals(setOf("login:first:alice", "login:second:alice", "login:third:alice"), store.verifiedLogins(account))
+        assertTrue(store.verifiedLogins("acct:${"b".repeat(64)}:alice").isEmpty())
+    }
+
+    @Test
+    fun legacyLoginResumesOnlyWithinSavedSession() {
+        val store = RecordingSecureKeyValueStore()
+        fun login() = SPrefManager(store).apply {
+            setUsername("alice")
+            setToken("opaque")
+            setUserLogIn(true)
+        }
+        val session = login()
+        val first = checkNotNull(session.messagingAccount())
+        assertTrue(first.startsWith("login:"))
+        assertEquals(first, SPrefManager(store).messagingAccount())
+        session.clearAuthSession()
+        assertFalse(first == login().messagingAccount())
+    }
+
+    @Test
     fun preservesExistingKeysDefaultsAndPendingRegistrationFlow() {
         val store = RecordingSecureKeyValueStore()
         val manager = SPrefManager(store)

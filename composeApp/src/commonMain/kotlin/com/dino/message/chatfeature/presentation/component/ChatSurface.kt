@@ -55,6 +55,7 @@ fun ChatSurface(
     onPostShareClick: ((Long) -> Unit)? = null,
     onMessageLongClick: ((MessageEntity) -> Unit)? = null,
     onSwipeToReply: ((MessageEntity) -> Unit)? = null,
+    onViewed: ((List<String>) -> Unit)? = null,
     onLoadOlder: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(vertical = 6.dp),
 ) {
@@ -143,6 +144,15 @@ fun ChatSurface(
                 )
             }
         }
+    }
+
+    LaunchedEffect(state, renderItems, onViewed) {
+        if (onViewed == null) return@LaunchedEffect
+        val incoming = renderItems.filter { it.senderOrReceiver == sender }.associate { "msg:${chatItemKey(it)}" to it.messageId }
+        snapshotFlow {
+            state.layoutInfo.visibleItemsInfo.mapNotNull { incoming[it.key as? String] }
+                .filter { it.isNotBlank() }
+        }.collect { ids -> if (ids.isNotEmpty()) onViewed(ids) }
     }
 
     LazyColumn(

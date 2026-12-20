@@ -129,7 +129,7 @@ class RegisterScreenViewModel constructor(
             registerErrorMessage.value = stringResolver.resolve(AppStringKey.LoginKeyRecoveryFailed)
             return
         }
-        keyRecovery.adoptRegisteredKey(username, AccountKeyRecord(privateKey, serverKey))
+        keyRecovery.adoptRegisteredKey(username, AccountKeyRecord(privateKey, serverKey), login.data.accessToken)
         authSessionStore.setUsername(username)
         authSessionStore.setToken(login.data.accessToken)
         authSessionStore.setRefreshToken(login.data.refreshToken)

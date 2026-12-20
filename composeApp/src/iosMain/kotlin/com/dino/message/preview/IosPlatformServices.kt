@@ -40,8 +40,8 @@ internal class IosNotificationRegistration(
 
     suspend fun sync(session: NativeShellSession) = updates.withLock {
         val token = deviceToken ?: return@withLock
-        val access = session.featureAccessToken().ifBlank { return@withLock }
         val account = session.currentAccount ?: return@withLock
+        val access = session.featureAccessToken(account).ifBlank { return@withLock }
         bestEffort {
             suspend fun send(bearer: String) = http.put(path) {
                 bearerAuth(bearer)
@@ -50,7 +50,7 @@ internal class IosNotificationRegistration(
             }
             val response = send(access)
             if (response.status.value == 401 && session.currentAccount == account) {
-                val refreshed = session.renewFeatureAccessToken(access)
+                val refreshed = session.renewFeatureAccessToken(access, account)
                 if (refreshed.isNotBlank() && session.currentAccount == account) send(refreshed)
             }
         }

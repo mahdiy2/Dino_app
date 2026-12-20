@@ -16,8 +16,46 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 
 class DesktopShellSessionTest {
+    @Test
+    fun keyOperationsRejectSameOwnerReloginDuringSuspension() = runTest {
+        val directory = Files.createTempDirectory("login-fence").toFile()
+        try {
+            val store = DesktopEncryptedSecureKeyValueStore(directory.toPath())
+            val base = SecureStoreAccountKeyVault(store)
+            val owner = "acct:${"a".repeat(64)}:alice"
+            val record = com.dino.message.authfeature.domain.model.AccountKeyRecord("fixture", "fixture")
+            base.write(owner, "", record)
+            base.write("rotation:$owner", "", record)
+            var login = Any()
+            var changeDuringStatus = false
+            val api = object : AccountKeyApi {
+                override fun keyLogin() = login
+                override fun keyOwner(username: String) = owner
+                override suspend fun currentKey(): com.dino.message.corefeature.presentation.navigation.AccountPublicKey {
+                    if (changeDuringStatus) login = Any()
+                    return com.dino.message.corefeature.presentation.navigation.AccountPublicKey("alice")
+                }
+                override suspend fun rotate(password: String, publicKey: String) = error("unexpected rotation")
+            }
+            val vault = object : com.dino.message.authfeature.domain.model.AccountKeyVault by base {
+                override suspend fun read(account: String, passphrase: String) =
+                    base.read(account, passphrase).also { login = Any() }
+            }
+            val workflow = AccountKeyWorkflow(vault, api, null, createPlatformMessageCrypto(), false)
+            assertFailsWith<IllegalStateException> { workflow.localKey("alice") }
+            assertFailsWith<IllegalStateException> { workflow.prepareReset("") }
+            changeDuringStatus = true
+            assertFailsWith<IllegalStateException> { workflow.identity() }
+            assertTrue(base.read("rotation:$owner", "") == record)
+        } finally {
+            directory.deleteRecursively()
+        }
+        Unit
+    }
+
     @Test
     fun signsInRestoresFromDiskAndClearsOnLogout() = runTest {
         val backend = System.getenv("DINO_SESSION_TEST_URL") ?: return@runTest
@@ -94,6 +132,77 @@ class DesktopShellSessionTest {
 
 
     @Test
+    fun restoredClaimCannotBeReplacedOrDowngradedAcrossRestart() = runTest {
+        val directory = Files.createTempDirectory("partition-test").toFile()
+        fun token(id: Char): String {
+            val claims = """{"sub":"alice","messaging_account":"${id.toString().repeat(64)}"}"""
+            return "h." + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(claims.encodeToByteArray()) + ".s"
+        }
+        val access = java.util.concurrent.atomic.AtomicReference("legacy")
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/auth") { exchange ->
+            val payload = """{"access_token":"${access.get()}","refresh_token":"saved"}""".encodeToByteArray()
+            exchange.responseHeaders.add("Content-Type", "application/json")
+            exchange.sendResponseHeaders(200, payload.size.toLong())
+            exchange.responseBody.use { it.write(payload) }
+        }
+        server.start()
+        val http = createAppHttpClient(CIO, "http://127.0.0.1:${server.address.port}/")
+        try {
+            fun reopen() = NativeShellSession(http, DesktopEncryptedSecureKeyValueStore(directory.toPath()))
+            val original = reopen()
+            original.signIn("alice", "fixture")
+            val previous = original.messagingAccount("alice")
+            val vault = SecureStoreAccountKeyVault(DesktopEncryptedSecureKeyValueStore(directory.toPath()))
+            val crypto = createPlatformMessageCrypto()
+            val pair = crypto.generateRsaKeyPair()
+            val record = com.dino.message.authfeature.domain.model.AccountKeyRecord(pair.privateKeyBase64, pair.publicKeyBase64)
+            vault.write("alice", "", record)
+            val restored = reopen()
+            restored.restore()
+            assertEquals(previous, restored.messagingAccount("alice"))
+            val oldLogin = restored.featureLogin()
+            val changed = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                restored.featureLogins.first { it !== oldLogin }
+            }
+            access.set(token('a'))
+            restored.restore()
+            assertTrue(oldLogin !== restored.featureLogin())
+            assertTrue(changed.await() === restored.featureLogin())
+            val upgraded = restored.featureLogin()
+            restored.restore()
+            assertTrue(upgraded === restored.featureLogin())
+            val keys = AccountKeyWorkflow(vault, restored, null, crypto, false)
+            assertNull(keys.localKey("alice"))
+            val identity = com.dino.message.corefeature.presentation.navigation.AccountPublicKey("alice", record.publicKey)
+            assertTrue(keys.open("", identity) == record)
+            assertTrue(keys.localKey("alice") == record)
+            assertTrue(vault.read("alice", "") == record)
+            val other = reopen()
+            access.set(token('b'))
+            other.signIn("alice", "fixture")
+            assertNull(AccountKeyWorkflow(vault, other, null, crypto, false).localKey("alice"))
+            access.set(token('a'))
+            original.signIn("alice", "fixture")
+            assertNotEquals(previous, restored.messagingAccount("alice"))
+            for (wrong in listOf(token('b'), "legacy")) {
+                access.set(wrong)
+                val stale = reopen()
+                assertFailsWith<com.dino.message.corefeature.presentation.navigation.ShellSessionExpiredException> {
+                    stale.restore()
+                }
+                assertNull(stale.currentAccount)
+            }
+            access.set(token('a'))
+            assertEquals("alice", reopen().restore())
+        } finally {
+            http.close()
+            server.stop(0)
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
     fun concurrentExpiredRequestsShareOneRefresh() = runTest {
         val directory = Files.createTempDirectory("desktop-session-refresh").toFile()
         val refreshes = java.util.concurrent.atomic.AtomicInteger()
@@ -126,6 +235,13 @@ class DesktopShellSessionTest {
                     assertEquals("alice", it.await())
                 }
             }
+            assertEquals(1, refreshes.get())
+            session.signIn("bob", "fixture")
+            assertEquals("", session.featureAccessToken("alice"))
+            assertFailsWith<com.dino.message.corefeature.presentation.navigation.ShellSessionExpiredException> {
+                session.renewFeatureAccessToken("fresh", "alice")
+            }
+            assertEquals("expired", session.featureAccessToken("bob"))
             assertEquals(1, refreshes.get())
         } finally {
             http.close()

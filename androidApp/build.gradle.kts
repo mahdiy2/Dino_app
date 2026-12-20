@@ -141,6 +141,7 @@ dependencies {
 
     // androidx.security for EncryptedSharedPreferences
     implementation(libs.androidx.security.crypto)
+    implementation("com.google.crypto.tink:tink-android:1.8.0")
 
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.room.runtime)

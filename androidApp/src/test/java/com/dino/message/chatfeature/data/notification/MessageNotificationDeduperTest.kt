@@ -7,6 +7,23 @@ import org.junit.Test
 class MessageNotificationDeduperTest {
 
     @Test
+    fun pageSharesLiveDedupeAndPersistsOncePerPartition() {
+        var saves = 0
+        var persisted = emptyMap<String, Long>()
+        fun reopen() = MessageNotificationDeduper(60_000, 100, { 1000 }, { persisted }, {
+            saves++
+            persisted = it
+        })
+        val deduper = reopen()
+        val channel = "group:acct:original:alice:12"
+        org.junit.Assert.assertEquals(listOf(0, 1), deduper.freshIndices(channel, listOf("a", "b", "a")))
+        assertFalse(reopen().shouldNotify(channel, "b"))
+        org.junit.Assert.assertEquals(1, saves)
+        assertTrue(deduper.shouldNotify("group:acct:replacement:alice:12", "a"))
+        assertTrue(deduper.shouldNotify("group:acct:original:alice:13", "a"))
+    }
+
+    @Test
     fun shouldNotify_blocksDuplicateMessageIdWithinTtl() {
         var now = 1_000L
         val deduper = MessageNotificationDeduper(

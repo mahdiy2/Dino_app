@@ -6,7 +6,7 @@ import com.dino.message.corefeature.domain.session.LocalMessageStoreCleaner
 class RoomLocalMessageStoreCleaner(
     private val messageDatabase: MessageDatabase,
 ) : LocalMessageStoreCleaner {
-    override fun clearAllTables() {
-        messageDatabase.clearAllTables()
+    override suspend fun clearConversationCache(account: String) {
+        messageDatabase.socketOutboundQueueDao().clearConversationCache(account)
     }
 }

@@ -90,6 +90,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.skia.EncodedImageFormat
@@ -118,6 +120,11 @@ import kotlin.native.ref.WeakReference
 @OptIn(ExperimentalForeignApi::class, ExperimentalNativeApi::class)
 class IosLauncher(backendUrl: String) {
     var glassFactory: DinoGlassFactory? = null
+
+    fun installAttachmentUploader(uploader: IosAttachmentUploader) {
+        runtime.session.attachmentTransport = IosAttachmentTransport(baseUrl, uploader)
+    }
+
     private val baseUrl = backendUrl.trimEnd('/') + "/"
     private val runtime = IosRuntime(baseUrl)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -318,12 +325,19 @@ class IosLauncher(backendUrl: String) {
         backgroundRetry = scope.launch {
             var succeeded = false
             try {
-                val crashesSynced = retryCrashes()
-                val uploadsSynced = withTimeoutOrNull(15_000) {
-                    val retry = withTimeoutOrNull(3_000) { mediaRecovery.first { it != null } }
-                    retry?.invoke() ?: true
+                // Give messaging the full refresh window, even if crash reporting is slow.
+                succeeded = withTimeoutOrNull(25_000) {
+                    coroutineScope {
+                        val crashes = async { retryCrashes() }
+                        val retry = withTimeoutOrNull(3_000) { mediaRecovery.first { it != null } }
+                        val messaging = retry?.invoke() ?: (runtime.session.currentAccount == null)
+                        crashes.await() && messaging
+                    }
                 } ?: false
-                succeeded = crashesSynced && uploadsSynced
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                succeeded = false
             } finally {
                 completion(succeeded)
             }
@@ -389,9 +403,15 @@ private class IosRuntime(baseUrl: String) {
         loadVideoThumbnail = ::loadIosVideoThumbnail,
     ) { Image.makeFromEncoded(it).toComposeImageBitmap() }
     val settings = IosAppSettingsStore()
-    val outbound = RoomSocketOutboundQueueStore(database.socketOutboundQueueDao())
+    val outbound = RoomSocketOutboundQueueStore(database.socketOutboundQueueDao(), session::upgradedLogins)
     val history = RoomConversationHistoryCache(database.conversationHistoryDao())
-    fun conversationServices(account: String) = iosConversationServices(dataDirectory, account)
+    fun conversationServices(account: String): com.dino.message.corefeature.presentation.navigation.MobileConversationServices {
+        val login = session.featureLogin()
+        val partition = checkNotNull(session.messagingAccount(account))
+        return iosConversationServices(database, account, partition) {
+            session.featureLogin() === login && session.messagingAccount(account) == partition
+        }
+    }
     val storyCodec = StoryImageCodec(
         decode = { Image.makeFromEncoded(it).toComposeImageBitmap() },
         encodeJpeg = { bitmap ->

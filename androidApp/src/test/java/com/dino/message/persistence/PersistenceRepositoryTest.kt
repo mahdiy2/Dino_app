@@ -83,46 +83,48 @@ class PersistenceRepositoryTest {
         private val messages = mutableListOf<MessageLocalEntity>()
         private var nextId = 1
 
-        override suspend fun insertMessage(message: MessageLocalEntity) {
+        override suspend fun deleted(account: String, id: String) = false
+
+        override suspend fun insertRow(message: MessageLocalEntity) {
             if (message.messageId != null && messages.any { it.messageId == message.messageId }) return
             messages += message.copy(id = if (message.id == 0) nextId++ else message.id)
         }
 
-        override suspend fun getMessagesByChatId(chatId: String, limit: Int, offset: Int) = messages
+        override suspend fun getMessagesByChatId(chatId: String, limit: Int, offset: Int, account: String) = messages
             .filter { it.chatId == chatId }
             .sortedWith(compareByDescending<MessageLocalEntity> { it.timestamp }.thenByDescending { it.id })
             .drop(offset)
             .take(limit)
 
-        override suspend fun getMessageCountByChatId(chatId: String) = messages.count { it.chatId == chatId }
+        override suspend fun getMessageCountByChatId(chatId: String, account: String) = messages.count { it.chatId == chatId }
 
-        override suspend fun deleteMessagesByChatId(chatId: String) {
+        override suspend fun deleteMessagesByChatId(chatId: String, account: String) {
             messages.removeAll { it.chatId == chatId }
         }
 
-        override suspend fun deleteMessageByLocalId(localId: Int) {
+        override suspend fun deleteMessageByLocalId(localId: Int, account: String) {
             messages.removeAll { it.id == localId }
         }
 
-        override suspend fun deleteMessageByMessageId(messageId: String) {
+        override suspend fun deleteMessageByMessageId(messageId: String, account: String) {
             messages.removeAll { it.messageId == messageId }
         }
 
-        override suspend fun markMessageSeenByMessageId(messageId: String) {
+        override suspend fun markMessageSeenByMessageId(messageId: String, account: String) {
             replace(messageId) { it.copy(isSeen = true) }
         }
 
-        override suspend fun updateReactionsByMessageId(messageId: String, reactionsJson: String?) {
+        override suspend fun updateReactionsByMessageId(messageId: String, reactionsJson: String?, account: String) {
             replace(messageId) { it.copy(reactionsJson = reactionsJson) }
         }
 
-        override suspend fun getAllMessages() = messages.toList()
+        override suspend fun getAllMessages(account: String) = messages.toList()
 
-        override suspend fun deleteAllMessages() {
+        override suspend fun deleteAllMessages(account: String) {
             messages.clear()
         }
 
-        override suspend fun getMessageByMessageId(messageId: String) = messages.firstOrNull { it.messageId == messageId }
+        override suspend fun getMessageByMessageId(messageId: String, account: String) = messages.firstOrNull { it.messageId == messageId }
 
         override suspend fun updateMessage(message: MessageLocalEntity) {
             val index = messages.indexOfFirst { it.id == message.id }
@@ -139,38 +141,40 @@ class PersistenceRepositoryTest {
         private val messages = mutableListOf<GroupMessageLocalEntity>()
         private var nextId = 1
 
-        override suspend fun insertMessage(message: GroupMessageLocalEntity) {
+        override suspend fun deleted(account: String, id: String) = false
+
+        override suspend fun insertRow(message: GroupMessageLocalEntity) {
             if (messages.any { it.messageId == message.messageId }) return
             messages += message.copy(id = if (message.id == 0) nextId++ else message.id)
         }
 
-        override suspend fun getMessagesByGroupId(groupId: Int, limit: Int, offset: Int) = messages
+        override suspend fun getMessagesByGroupId(groupId: Int, limit: Int, offset: Int, account: String) = messages
             .filter { it.groupId == groupId }
             .sortedWith(compareByDescending<GroupMessageLocalEntity> { it.timestamp }.thenByDescending { it.id })
             .drop(offset)
             .take(limit)
 
-        override suspend fun getMessageCountByGroupId(groupId: Int) = messages.count { it.groupId == groupId }
+        override suspend fun getMessageCountByGroupId(groupId: Int, account: String) = messages.count { it.groupId == groupId }
 
-        override suspend fun deleteAllMessages() { messages.clear() }
+        override suspend fun deleteAllMessages(account: String) { messages.clear() }
 
-        override suspend fun deleteMessagesByGroupId(groupId: Int) {
+        override suspend fun deleteMessagesByGroupId(groupId: Int, account: String) {
             messages.removeAll { it.groupId == groupId }
         }
 
-        override suspend fun deleteMessageByMessageId(messageId: String) {
+        override suspend fun deleteMessageByMessageId(messageId: String, account: String) {
             messages.removeAll { it.messageId == messageId }
         }
 
-        override suspend fun markMessageSeenByMessageId(messageId: String) {
+        override suspend fun markMessageSeenByMessageId(messageId: String, account: String) {
             replace(messageId) { it.copy(isSeen = true) }
         }
 
-        override suspend fun updateReactionsByMessageId(messageId: String, reactionsJson: String?) {
+        override suspend fun updateReactionsByMessageId(messageId: String, reactionsJson: String?, account: String) {
             replace(messageId) { it.copy(reactionsJson = reactionsJson) }
         }
 
-        override suspend fun getMessageByMessageId(messageId: String) = messages.firstOrNull { it.messageId == messageId }
+        override suspend fun getMessageByMessageId(messageId: String, account: String) = messages.firstOrNull { it.messageId == messageId }
 
         override suspend fun updateMessage(message: GroupMessageLocalEntity) {
             val index = messages.indexOfFirst { it.id == message.id }

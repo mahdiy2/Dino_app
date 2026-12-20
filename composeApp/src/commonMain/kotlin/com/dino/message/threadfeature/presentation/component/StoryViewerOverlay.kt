@@ -78,7 +78,7 @@ fun StoryViewerOverlay(
     onDismiss: () -> Unit,
     onStoryShown: (Long) -> Unit,
     onLikeStory: (Long, Boolean) -> Unit,
-    onReplyStory: (Long, String) -> Unit,
+    onReplyStory: (Long, String, () -> Unit) -> Unit,
     onOpenChatWithOwner: (String) -> Unit,
     onOpenNextStoryBundle: () -> Unit,
     onOpenPreviousStoryBundle: () -> Unit,
@@ -98,7 +98,7 @@ fun StoryViewerOverlay(
     var manualPause by remember(currentIndex) { mutableStateOf(false) }
     var progress by remember(currentIndex) { mutableFloatStateOf(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    var replyDraft by remember { mutableStateOf("") }
+    var replyDraft by remember(current.story_id) { mutableStateOf(ReplyDraft("")) }
     val replyInteractionSource = remember { MutableInteractionSource() }
     val isReplyFieldFocused by replyInteractionSource.collectIsFocusedAsState()
 
@@ -441,8 +441,8 @@ fun StoryViewerOverlay(
                     }
 
                     OutlinedTextField(
-                        value = replyDraft,
-                        onValueChange = { replyDraft = it },
+                        value = replyDraft.text,
+                        onValueChange = { replyDraft = ReplyDraft(it) },
                         placeholder = {
                             Text(
                                 text = "Reply to story",
@@ -459,10 +459,12 @@ fun StoryViewerOverlay(
 
                     IconButton(
                         onClick = {
-                            val text = replyDraft.trim()
+                            val submitted = replyDraft
+                            val text = submitted.text.trim()
                             if (text.isNotEmpty()) {
-                                onReplyStory(current.story_id, text)
-                                replyDraft = ""
+                                onReplyStory(current.story_id, text) {
+                                    if (replyDraft === submitted) replyDraft = ReplyDraft("")
+                                }
                             } else {
                                 onOpenChatWithOwner(bundle.owner.username)
                             }
@@ -588,3 +590,6 @@ private fun StoryVideoPlayer(
         modifier,
     )
 }
+
+// Each edit has its own identity, even when the user types the same text again.
+private class ReplyDraft(val text: String)

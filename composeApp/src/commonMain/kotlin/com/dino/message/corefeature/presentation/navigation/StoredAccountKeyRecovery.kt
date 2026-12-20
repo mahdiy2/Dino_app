@@ -6,7 +6,7 @@ import com.dino.message.authfeature.domain.usecase.GetKeyStatusUseCase
 import com.dino.message.corefeature.data.spref.SecureKeyValueStore
 import com.dino.message.corefeature.domain.crypto.MessageCrypto
 import com.dino.message.corefeature.domain.result.Resource
-import com.dino.message.corefeature.domain.session.AuthSessionStore
+import com.dino.message.corefeature.data.spref.SPrefManager
 import kotlinx.coroutines.Dispatchers
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,7 +19,7 @@ import kotlinx.serialization.json.Json
 
 /** Adapts the existing Android session keys to the shared verification and rotation workflow. */
 class StoredAccountKeyRecovery(
-    private val session: AuthSessionStore,
+    private val session: SPrefManager,
     private val store: SecureKeyValueStore,
     private val keyRecords: SecureKeyValueStore,
     private val crypto: MessageCrypto,
@@ -30,35 +30,46 @@ class StoredAccountKeyRecovery(
     private val activeAccount = MutableStateFlow<String?>(null)
     val sendingAccount = activeAccount.asStateFlow()
 
+    private fun keyOwner(username: String, token: String): String =
+        com.dino.message.corefeature.domain.session.messagingPartition(username, token, "")
+            ?.takeIf { it.startsWith("acct:") } ?: username
+
+    private fun activeOwner(username: String) =
+        session.messagingAccount()?.takeIf { it.startsWith("acct:") } ?: username
+
     suspend fun checkForSignIn(username: String, accessToken: String): String? {
         val api = keyApi(username, accessToken)
-        val workflow = keys(username, api)
+        val login = session.loginIdentity()
+        val owner = keyOwner(username, accessToken)
+        val workflow = keys(username, api, owner)
         val identity = api.currentKey()
         val key = workflow.open("", identity) ?: if (identity.publicKey == null) {
             workflow.usePhone(identity, "")
         } else {
             return identity.publicKey
         }
-        activate(username, key)
+        activate(username, key, owner, login)
         return null
     }
 
     suspend fun replaceOnSignIn(username: String, accessToken: String, expected: String, password: String) {
-        val key = keys(username, keyApi(username, accessToken)).usePhone(AccountPublicKey(username, expected), password)
-        activate(username, key)
+        val login = session.loginIdentity()
+        val owner = keyOwner(username, accessToken)
+        val key = keys(username, keyApi(username, accessToken), owner).usePhone(AccountPublicKey(username, expected), password)
+        activate(username, key, owner, login)
     }
 
-    internal suspend fun adoptRegisteredKey(username: String, key: AccountKeyRecord) = activate(username, key)
+    internal suspend fun adoptRegisteredKey(username: String, key: AccountKeyRecord, token: String) =
+        activate(username, key, keyOwner(username, token), session.loginIdentity())
 
-    fun openReadOnlySession(username: String) {
+    fun openReadOnlySession(username: String, accessToken: String? = null) {
+        val login = session.loginIdentity()
+        val owner = if (accessToken == null) activeOwner(username) else keyOwner(username, accessToken)
         session.setEncryptedMessagingEnabled(false)
         activeAccount.value = null
-        val saved = localKey(username)
-        if (store.getString(LOCAL_KEY_OWNER) == null && keyRecords.getString(LEGACY_UNCLAIMED_KEY) == null) {
-            legacyKey()?.let { keyRecords.putString(LEGACY_UNCLAIMED_KEY, Json.encodeToString(it)) }
-        }
-        store.putString(LOCAL_KEY_OWNER, username)
-        session.saveKeyPair(saved?.privateKey.orEmpty(), saved?.publicKey.orEmpty())
+        val saved = if (owner.startsWith("acct:")) localKey(owner) else null
+        preserveLocalKey()
+        session.saveOwnedKeyPair(login, owner, saved?.privateKey.orEmpty(), saved?.publicKey.orEmpty())
     }
 
     suspend fun currentServerKey(): String? {
@@ -68,23 +79,54 @@ class StoredAccountKeyRecovery(
 
     suspend fun completeReset(expected: String?, password: String) = keyMutations.withLock {
         val username = activeUsername()
-        val key = keys(username, keyApi(username)).usePhone(AccountPublicKey(username, expected), password)
-        if (session.getUserLogIn() && session.getUsername() == username) activate(username, key)
+        val login = session.loginIdentity()
+        val owner = activeOwner(username)
+        val key = keys(username, keyApi(username), owner).usePhone(AccountPublicKey(username, expected), password)
+        if (session.getUserLogIn() && session.getUsername() == username) activate(username, key, owner, login)
         Unit
+    }
+
+    /** Cold workers may verify a known key, but must never initiate a reset or replacement. */
+    suspend fun verifyForRecovery() = keyMutations.withLock {
+        val account = session.messagingAccount()?.takeIf { it.startsWith("acct:") } ?: return@withLock
+        val login = session.loginIdentity()
+        if (session.canSendEncryptedMessages()) return@withLock
+        val username = activeUsername()
+        val api = keyApi(username)
+        val identity = api.currentKey()
+        if (identity.publicKey == null || login !== session.loginIdentity() || account != session.messagingAccount())
+            return@withLock
+        val verified = keys(username, api, account).open("", identity) ?: return@withLock
+        if (login === session.loginIdentity() && account == session.messagingAccount())
+            activate(username, verified, account, login)
     }
 
     suspend fun refreshMessagingKey() = keyMutations.withLock {
         val username = session.getUsername()?.takeIf { session.getUserLogIn() } ?: return@withLock
+        val login = session.loginIdentity()
+        val owner = activeOwner(username)
         val api = keyApi(username)
+        val workflow = keys(username, api, owner)
         val identity = api.currentKey()
-        val workflow = keys(username, api)
+        if (login !== session.loginIdentity()) return@withLock
         val matched = workflow.open("", identity) ?: if (identity.publicKey == null) workflow.usePhone(identity, "") else null
-        if (!session.getUserLogIn() || session.getUsername() != username) return@withLock
+        if (login !== session.loginIdentity() || !session.getUserLogIn() || session.getUsername() != username) return@withLock
         if (matched == null) {
             openReadOnlySession(username)
         } else {
-            activate(username, matched)
+            activate(username, matched, owner, login)
         }
+    }
+
+    suspend fun previousDraftKey(owner: String, publicKey: String): String? = withContext(Dispatchers.Default) {
+        val login = session.loginIdentity()
+        fun current() = login === session.loginIdentity() && owner == session.messagingAccount() &&
+            owner.startsWith("acct:") && session.canSendEncryptedMessages()
+        if (!current()) return@withContext null
+        val slot = stagedKey(draftKeySlot(owner, publicKey))
+        val encoded = keyRecords.getString(slot) ?: return@withContext null
+        val record = Json.decodeFromString<AccountKeyRecord>(encoded)
+        record.privateKey.takeIf { current() && record.publicKey == publicKey }
     }
 
     private fun activeUsername(): String =
@@ -93,29 +135,45 @@ class StoredAccountKeyRecovery(
     private fun localKey(username: String): AccountKeyRecord? {
         keyRecords.getString(stagedKey(username))?.let { return Json.decodeFromString(it) }
         val owner = store.getString(LOCAL_KEY_OWNER)
-        if (owner != username) return null
+        if (owner != username || username.startsWith("acct:")) return null
         return legacyKey()
+    }
+
+    private fun preserveLocalKey() {
+        val privateKey = session.getPrivateKey()?.takeIf { it.isNotBlank() } ?: return
+        val slot = store.getString(LOCAL_KEY_OWNER)?.let(::stagedKey) ?: LEGACY_UNCLAIMED_KEY
+        if (keyRecords.getString(slot) == null) {
+            val record = AccountKeyRecord(privateKey, session.getPublicKey().orEmpty())
+            keyRecords.putStringsDurably(mapOf(slot to Json.encodeToString(record)))
+        }
     }
 
     private fun legacyKey(): AccountKeyRecord? =
         session.getPrivateKey()?.takeIf { it.isNotBlank() }?.let { AccountKeyRecord(it, session.getPublicKey().orEmpty()) }
             ?: keyRecords.getString(LEGACY_UNCLAIMED_KEY)?.let { Json.decodeFromString(it) }
 
-    private suspend fun activate(username: String, key: AccountKeyRecord) = withContext(Dispatchers.Default) {
-        keyRecords.putStringsDurably(mapOf(stagedKey(username) to Json.encodeToString(key)))
-        store.putString(LOCAL_KEY_OWNER, username)
+    private suspend fun activate(username: String, key: AccountKeyRecord, owner: String, login: Any) = withContext(Dispatchers.Default) {
+        check(login === session.loginIdentity())
+        preserveLocalKey()
+        keyRecords.preserveDraftKey(owner, key)
+        check(login === session.loginIdentity())
+        keyRecords.putStringsDurably(mapOf(stagedKey(owner) to Json.encodeToString(key)))
+        check(login === session.loginIdentity())
         if (key.replacedOnPhone) store.putBoolean("phone_key_replaced:$username", true)
-        session.saveKeyPair(key.privateKey, key.publicKey)
+        session.saveOwnedKeyPair(login, owner, key.privateKey, key.publicKey)
         session.setEncryptedMessagingEnabled(true)
         activeAccount.value = username
     }
 
-    private fun keys(username: String, api: AccountKeyApi) = AccountKeyWorkflow(
+    private fun keys(username: String, api: AccountKeyApi, owner: String) = AccountKeyWorkflow(
         vault = object : AccountKeyVault {
+            private val login = session.loginIdentity()
             override suspend fun exists(account: String) = read(account, "") != null
 
             override suspend fun read(account: String, passphrase: String): AccountKeyRecord? =
                 if (account == username) {
+                    // An older username slot is only a candidate for the cryptographic
+                    // challenge in AccountKeyWorkflow.open, never a read-only login key.
                     localKey(username) ?: keyRecords.getString(LEGACY_UNCLAIMED_KEY)?.let { Json.decodeFromString(it) }
                         ?: legacyKey().takeIf { store.getString(LOCAL_KEY_OWNER) == null }
                 } else {
@@ -123,25 +181,35 @@ class StoredAccountKeyRecovery(
                 }
 
             override suspend fun remove(account: String) {
+                check(login === session.loginIdentity())
                 keyRecords.remove(stagedKey(account)).apply()
                 store.remove(stagedKey(account)).apply()
             }
 
             override suspend fun write(account: String, passphrase: String, record: AccountKeyRecord) =
                 withContext(Dispatchers.Default) {
+                    check(login === session.loginIdentity())
                     check(!session.getUserLogIn() || session.getUsername() == username)
+                    keyRecords.preserveDraftKey(account, record)
+                    check(login === session.loginIdentity())
                     keyRecords.putStringsDurably(mapOf(stagedKey(account) to Json.encodeToString(record)))
                 }
         },
-        api = api,
+        api = object : AccountKeyApi by api {
+            override fun keyOwner(username: String) = owner
+            override fun keyLogin() = session.loginIdentity()
+        },
         registration = null,
         crypto = crypto,
         needsPassphrase = false,
     )
 
     private fun keyApi(username: String, accessToken: String? = null) = object : AccountKeyApi {
+        private val login = session.loginIdentity()
         override suspend fun currentKey(): AccountPublicKey {
+            check(login === session.loginIdentity())
             val result = keyStatus.execute(accessToken).first { it !is Resource.Loading }
+            check(login === session.loginIdentity())
             val identity = checkNotNull((result as? Resource.Success)?.data)
             check(identity.username == username && identity.hasServerPublicKey == !identity.publicKey.isNullOrBlank())
             return AccountPublicKey(username, identity.publicKey?.takeIf(String::isNotBlank))
@@ -150,7 +218,9 @@ class StoredAccountKeyRecovery(
         override suspend fun rotate(password: String, publicKey: String) = error("Use checked phone replacement")
 
         override suspend fun replace(expected: String?, password: String, publicKey: String) {
-            http.replacePhoneKey(accessToken ?: session.getToken(), expected, password, publicKey)
+            val token = accessToken ?: session.getToken()
+            check(login === session.loginIdentity())
+            http.replacePhoneKey(token, expected, password, publicKey)
         }
     }
 

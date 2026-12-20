@@ -684,25 +684,54 @@ class ThreadViewModel constructor(
         }
     }
 
-    fun replyToActiveStory(storyId: Long, replyText: String) = viewModelScope.launch {
+    fun savedStoryReplies(after: String) = replyToStoryUseCase.saved(after)
+
+    fun replyClockMillis() = appClock.currentTimeMillis()
+
+    private val _resolvingReplies = MutableStateFlow<Set<String>>(emptySet())
+    val resolvingReplies = _resolvingReplies.asStateFlow()
+
+    fun resolveStoryReply(id: String, cancel: Boolean) = viewModelScope.launch {
+        if (id in _resolvingReplies.value) return@launch
+        _resolvingReplies.value += id
+        try {
+            _storyFeedback.value = when {
+                !replyToStoryUseCase.resolve(id, cancel) -> "Reply unavailable or still sending. Check pending replies."
+                cancel -> "Saved reply discarded on this device."
+                else -> "Reply sent."
+            }
+        } finally {
+            _resolvingReplies.value -= id
+        }
+    }
+
+    fun replyToActiveStory(storyId: Long, replyText: String, confirmed: () -> Unit) = viewModelScope.launch {
         val trimmed = replyText.trim()
         if (storyId <= 0L || trimmed.isEmpty()) return@launch
-        replyToStoryUseCase.execute(storyId, trimmed).collect { res ->
-            when (res) {
-                is Resource.Success -> {
-                    _storyActionInFlight.value = false
-                    _storyFeedback.value = res.data.message
-                }
+        var transferred = false
+        if (!_storyActionInFlight.compareAndSet(false, true)) return@launch
+        try {
+            replyToStoryUseCase.execute(storyId, trimmed) {
+                transferred = true
+                confirmed()
+            }.collect { res ->
+                when (res) {
+                    is Resource.Success -> {
+                        if (!transferred) confirmed()
+                        _storyFeedback.value = res.data.message
+                    }
 
-                is Resource.Loading -> {
-                    _storyActionInFlight.value = true
-                }
+                    is Resource.Loading -> {
+                        _storyActionInFlight.value = true
+                    }
 
-                is Resource.Error -> {
-                    _storyActionInFlight.value = false
-                    _storyFeedback.value = res.message.resolveWith(stringResolver)
+                    is Resource.Error -> {
+                        _storyFeedback.value = res.message.resolveWith(stringResolver)
+                    }
                 }
             }
+        } finally {
+            _storyActionInFlight.value = false
         }
     }
 

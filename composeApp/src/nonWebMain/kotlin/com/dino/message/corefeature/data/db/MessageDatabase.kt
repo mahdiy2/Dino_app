@@ -1,5 +1,8 @@
 package com.dino.message.corefeature.data.db
 
+import com.dino.message.corefeature.data.socket.EncryptedInboxEntity
+import com.dino.message.corefeature.data.socket.MessageSyncCursor
+import com.dino.message.corefeature.data.socket.SubmissionEntity
 import androidx.room.ConstructedBy
 import androidx.room.Database
 import androidx.room.RoomDatabase
@@ -19,7 +22,7 @@ import com.dino.message.groupfeature.data.db.GroupMessageDao
 import com.dino.message.groupfeature.data.local.GroupMessageLocalEntity
 
 const val MESSAGE_DATABASE_NAME = "chat_db"
-const val MESSAGE_DATABASE_VERSION = 14
+const val MESSAGE_DATABASE_VERSION = 19
 
 @Database(
     entities = [
@@ -27,6 +30,10 @@ const val MESSAGE_DATABASE_VERSION = 14
         GroupMessageLocalEntity::class,
         CrashLogEntity::class,
         SocketOutboundQueueEntity::class,
+        EncryptedInboxEntity::class,
+        MessageSyncCursor::class,
+        SubmissionEntity::class,
+        com.dino.message.corefeature.data.socket.StoryReplyOperation::class,
         ConversationHistoryCacheEntity::class,
     ],
     version = MESSAGE_DATABASE_VERSION,
@@ -54,6 +61,16 @@ abstract class MessageDatabase : RoomDatabase() {
         val MIGRATION_12_13 = roomMigration(MessageDatabaseMigrationSql.MIGRATION_12_13)
         val MIGRATION_13_14 = roomMigration(MessageDatabaseMigrationSql.MIGRATION_13_14)
 
+        val MIGRATION_14_15 = roomMigration(MessageDatabaseMigrationSql.MIGRATION_14_15)
+
+        val MIGRATION_15_16 = roomMigration(MessageDatabaseMigrationSql.MIGRATION_15_16)
+
+        val MIGRATION_16_17 = roomMigration(MessageDatabaseMigrationSql.MIGRATION_16_17)
+
+        val MIGRATION_17_18 = roomMigration(MessageDatabaseMigrationSql.MIGRATION_17_18)
+
+        val MIGRATION_18_19 = roomMigration(MessageDatabaseMigrationSql.MIGRATION_18_19)
+
         val ALL_MIGRATIONS = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -68,6 +85,11 @@ abstract class MessageDatabase : RoomDatabase() {
             MIGRATION_11_12,
             MIGRATION_12_13,
             MIGRATION_13_14,
+            MIGRATION_14_15,
+            MIGRATION_15_16,
+            MIGRATION_16_17,
+            MIGRATION_17_18,
+            MIGRATION_18_19,
         )
 
         fun configure(builder: Builder<MessageDatabase>): MessageDatabase = builder

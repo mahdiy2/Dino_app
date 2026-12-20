@@ -41,14 +41,21 @@ internal class ForegroundMediaSubmissionOutbox(
                 return@exclusive
             }
             prepared.stagedId?.let(onQueued)
-            when (val result = withContext(prepared.context) { executor.submit(command, prepared.files) }) {
+            val cached = prepared.stagedId?.let { replay.uploaded(it) }
+            val result = if (cached != null) Resource.Success(cached)
+                else withContext(prepared.context) { executor.submit(command, prepared.files) }
+            when (result) {
                 is Resource.Success -> {
                     val decoded = Json.decodeFromString(serializer, result.data)
+                    if (prepared.stagedId != null && (command is MediaSubmissionCommand.PrivateAttachment ||
+                            command is MediaSubmissionCommand.GroupAttachment)) {
+                        replay.checkpoint(prepared.stagedId, result.data)
+                    }
                     if (prepared.stagedId != null && !finish(command, prepared.stagedId, result.data)) {
                         emit(Resource.Error("Could not queue the uploaded attachment. Retry from Media submissions.".asStringResourceContent()))
                         return@exclusive
                     }
-                    replay.completed()
+                    replay.completed(prepared)
                     emit(Resource.Success(decoded))
                 }
                 is Resource.Error -> emit(Resource.Error(result.message))

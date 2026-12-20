@@ -38,13 +38,17 @@ class MediaSubmissionStorageTest {
             open {
                 val dao = it.submissions()
                 assertEquals(command, Json.decodeFromString<StoredMediaSubmission>(checkNotNull(dao.get("id")).command))
-                assertEquals(1, dao.saveResult("id", """{"type":"voice"}"""))
+                assertEquals(0, dao.saveResult("id", "other", 100, encoded, "wrong partition"))
+                assertEquals(1, dao.saveResult("id", "session", 100, encoded, """{"type":"voice"}"""))
             }
             open {
                 val dao = it.submissions()
                 assertEquals("""{"type":"voice"}""", dao.get("id")?.result)
-                assertEquals(1, dao.finish("id", "complete"))
-                assertEquals(0, dao.saveResult("id", "late response"))
+                assertEquals(0, dao.saveResult("id", "session", 100, encoded, "duplicate"))
+                assertEquals(0, dao.finish("id", "alice", "other", 100, encoded, "complete"))
+                assertEquals(0, dao.finish("id", "alice", "session", 99, encoded, "retryable"))
+                assertEquals(1, dao.finish("id", "alice", "session", 100, encoded, "complete"))
+                assertEquals(0, dao.saveResult("id", "session", 100, encoded, "late response"))
                 dao.delete("id")
                 assertNull(dao.get("id"))
             }

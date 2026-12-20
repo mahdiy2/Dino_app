@@ -40,7 +40,8 @@ internal fun MobilePendingMediaDialog(features: SignedInFeatures, onDismiss: () 
                     val destination = if ((entry.submission.command as? MediaSubmissionCommand.Post)?.music == true) {
                         "Music post"
                     } else slot.label
-                    rows[id] = MediaSubmissionEntry(id, destination, "retryable")
+                    rows[id] = MediaSubmissionEntry(id, destination, "retryable",
+                        uploaded = storage.uploaded(slot, id) != null)
                 }
             }
         } catch (cancelled: CancellationException) {

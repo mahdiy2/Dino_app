@@ -70,7 +70,7 @@ fun main(args: Array<String>) {
     val settings = DesktopAppSettingsStore()
     val picker = DesktopUploadMediaPicker()
     val keys = AccountKeyWorkflow(SecureStoreAccountKeyVault(store, Dispatchers.IO), session, ShellRegistrationApi(http), createPlatformMessageCrypto(), false)
-    val outboundQueue = RoomSocketOutboundQueueStore(database.socketOutboundQueueDao())
+    val outboundQueue = RoomSocketOutboundQueueStore(database.socketOutboundQueueDao(), session::upgradedLogins)
     val historyCache = RoomConversationHistoryCache(database.conversationHistoryDao())
     val attachmentStage = DesktopAttachmentStageStorage(messagingDirectory.resolve("attachment-outbox"))
     try {

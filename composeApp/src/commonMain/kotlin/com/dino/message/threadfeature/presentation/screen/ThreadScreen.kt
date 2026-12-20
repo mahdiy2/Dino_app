@@ -1,5 +1,6 @@
 package com.dino.message.threadfeature.presentation.screen
 
+import com.dino.message.corefeature.data.socket.ReplyStatus
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -174,6 +175,40 @@ fun ThreadScreen(
     val storyFeed by viewModel.storyFeed.collectAsState()
     val storyFeedError by viewModel.storyFeedError.collectAsState()
     val activeStoryBundle by viewModel.activeStoryBundle.collectAsState()
+    var replyPages by remember(viewModel) { mutableStateOf(listOf("")) }
+    val replyCursor = replyPages.last()
+    val savedReplies = androidx.compose.runtime.key(viewModel, replyCursor) {
+        remember(viewModel, replyCursor) { viewModel.savedStoryReplies(replyCursor) }
+            .collectAsState(emptyList()).value
+    }
+    val resolvingReplies by viewModel.resolvingReplies.collectAsState()
+    var discardId by remember(viewModel, replyCursor) { mutableStateOf<String?>(null) }
+    var replyNow by remember(viewModel) { mutableStateOf(viewModel.replyClockMillis()) }
+    LaunchedEffect(viewModel, savedReplies) {
+        while (savedReplies.isNotEmpty()) {
+            replyNow = viewModel.replyClockMillis()
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
+    savedReplies.firstOrNull { it.operationId == discardId }?.let { reply ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { discardId = null },
+            title = { Text("Discard saved reply to story #${reply.story}?") },
+            text = { Text("This removes the draft from this device. A reply already sent cannot be recalled.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    enabled = reply.operationId !in resolvingReplies,
+                    onClick = {
+                        discardId = null
+                        viewModel.resolveStoryReply(reply.operationId, true)
+                    }
+                ) { Text("Discard") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { discardId = null }) { Text("Keep") }
+            }
+        )
+    }
     val isStoryViewerVisible by viewModel.isStoryViewerVisible.collectAsState()
     val storyActionInFlight by viewModel.storyActionInFlight.collectAsState()
     val storyFeedback by viewModel.storyFeedback.collectAsState()
@@ -397,6 +432,41 @@ fun ThreadScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    if (replyPages.size > 1 || savedReplies.size > 20) {
+                        item(key = "saved-reply-pages") {
+                            Row {
+                                if (replyPages.size > 1) androidx.compose.material3.TextButton(
+                                    onClick = { if (replyPages.size > 1) replyPages = replyPages.dropLast(1) }
+                                ) { Text("Previous replies") }
+                                if (savedReplies.size > 20) androidx.compose.material3.TextButton(
+                                    onClick = { if (replyPages.last() == replyCursor) replyPages += savedReplies[19].operationId }
+                                ) { Text("Next replies") }
+                            }
+                        }
+                    }
+                    savedReplies.take(20).forEach { reply ->
+                        item(key = "reply-${reply.operationId}") {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val status = reply.status(replyNow)
+                                val available = reply.operationId !in resolvingReplies
+                                val label = when (status) {
+                                    ReplyStatus.UNCONFIRMED -> "Unconfirmed"
+                                    ReplyStatus.REJECTED -> "Rejected"
+                                    ReplyStatus.MANUAL -> "Manual retry only"
+                                    ReplyStatus.SAVED -> "Saved"
+                                }
+                                Text("$label · Story #${reply.story}", Modifier.weight(1f))
+                                if (status != ReplyStatus.UNCONFIRMED) androidx.compose.material3.TextButton(
+                                    enabled = available,
+                                    onClick = { viewModel.resolveStoryReply(reply.operationId, false) }
+                                ) { Text("Retry") }
+                                androidx.compose.material3.TextButton(
+                                    enabled = available,
+                                    onClick = { discardId = reply.operationId }
+                                ) { Text("Discard") }
+                            }
+                        }
+                    }
                     item(key = "thread_story_row") {
                         StoryRow(
                             items = storyFeed.filter { it.username != viewModel.viewerUsername },

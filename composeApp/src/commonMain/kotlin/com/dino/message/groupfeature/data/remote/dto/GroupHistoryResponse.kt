@@ -15,12 +15,13 @@ data class GroupHistoryResponse(
     val messages: List<GroupHistoryMessageDto> = emptyList(),
     @SerialName("has_more") val hasMore: Boolean = false,
     @SerialName("next_before") val nextBefore: String? = null,
+    @SerialName("next_cursor") val nextCursor: String? = null,
 ) : ResponseToResultMapper<GroupHistoryPage> {
     override fun mapResponseToResult(): GroupHistoryPage = GroupHistoryPage(
         groupId = groupId,
         messages = messages.map { it.toDomain() },
         hasMore = hasMore,
-        nextBefore = nextBefore,
+        nextBefore = nextCursor?.let { "v2:$it" } ?: nextBefore,
     )
 }
 
@@ -42,7 +43,7 @@ data class GroupHistoryMessageDto(
     val reactions: List<MessageReaction> = emptyList(),
 )
 
-private fun GroupHistoryMessageDto.toDomain(): GroupHistoryMessage = GroupHistoryMessage(
+internal fun GroupHistoryMessageDto.toDomain(): GroupHistoryMessage = GroupHistoryMessage(
     messageId = messageId,
     from = from,
     type = type,

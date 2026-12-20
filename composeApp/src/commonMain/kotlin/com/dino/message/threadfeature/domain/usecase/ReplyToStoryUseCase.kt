@@ -8,8 +8,11 @@ import kotlinx.coroutines.flow.flow
 class ReplyToStoryUseCase constructor(
     private val threadRepository: ThreadRepository
 ) {
-    fun execute(storyId: Long, replyText: String) = flow<Resource<StoryReplyResult>> {
+    fun saved(after: String) = threadRepository.savedReplies(after)
+    suspend fun resolve(id: String, cancel: Boolean) = threadRepository.resolveReply(id, cancel)
+
+    fun execute(storyId: Long, replyText: String, onSaved: () -> Unit = {}) = flow<Resource<StoryReplyResult>> {
         emit(Resource.Loading())
-        emit(threadRepository.replyToStory(storyId, replyText))
+        emit(threadRepository.replyToStory(storyId, replyText, onSaved))
     }
 }
