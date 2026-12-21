@@ -160,9 +160,9 @@ internal fun ConversationHistoryScreen(
             }
         }
         holder.submissions?.let { submissions ->
-            if (route is AppRoute.Chat) SubmissionControls(submissions, holder::resolveSubmission) {
+            if (route is AppRoute.Chat) SubmissionControls(submissions, holder::resolveSubmission, holder.pendingPreviews.values) {
                 holder.reviewHeld(route.chatId, it)
-            } else SubmissionControls(submissions, holder::resolveSubmission)
+            } else SubmissionControls(submissions, holder::resolveSubmission, holder.pendingPreviews.values)
         }
         if (holder.canSend && publicKey != null) {
             state.attachmentName?.let { name ->

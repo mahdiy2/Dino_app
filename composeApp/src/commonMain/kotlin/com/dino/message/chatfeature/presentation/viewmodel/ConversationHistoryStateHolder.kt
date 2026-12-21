@@ -52,6 +52,8 @@ internal class ConversationHistoryStateHolder(
     private val attachmentStage: ConversationAttachmentStage? = null,
     private val sendMessage: (suspend (String, String, String, ReadableMediaFile?, String?) -> SharedRealtimeGateway.SendResult)? = null,
 ) : ScopedStateHolder() {
+    val pendingPreviews = PendingPreviews()
+
     @Serializable
     data class Row(
         val id: String?,
@@ -282,6 +284,7 @@ internal class ConversationHistoryStateHolder(
                 if (accepted && staged) runSafely { attachmentStage?.remove(id) }
                 if (disposed || !currentLogin()) return@start
                 if (accepted) {
+                    submissions?.let { pendingPreviews.track(scope, it, id, text) }
                     stagedAttachment = null
                     releaseAttachment()
                     if (file == null || attachmentStage == null) onAccepted()
@@ -289,7 +292,7 @@ internal class ConversationHistoryStateHolder(
                 mutableState.update {
                     it.copy(
                         pendingAttachment = stagedAttachment != null,
-                        sendStatus = if (accepted) "Message queued for delivery." else "Could not queue message. Try again.",
+                        sendStatus = if (accepted) null else "Could not queue message. Try again.",
                     )
                 }
             } catch (cancelled: CancellationException) {

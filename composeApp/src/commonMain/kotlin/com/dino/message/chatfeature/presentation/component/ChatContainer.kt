@@ -524,7 +524,7 @@ private fun PostShareBubble(
 }
 
 @Composable
-private fun DeliveryStatusIcon(
+internal fun DeliveryStatusIcon(
     deliveryStatus: MessageDeliveryStatus,
     modifier: Modifier = Modifier
 ) {
@@ -532,14 +532,18 @@ private fun DeliveryStatusIcon(
     val isSeen = deliveryStatus == MessageDeliveryStatus.SEEN
     val isFailed = deliveryStatus == MessageDeliveryStatus.FAILED
     Icon(
-        imageVector = if (isFailed) {
+        imageVector = if (deliveryStatus == MessageDeliveryStatus.PENDING) {
+            AppIcons.AccessTime
+        } else if (isFailed) {
             AppIcons.ErrorOutline
         } else if (isDelivered || isSeen) {
             AppIcons.DoneAll
         } else {
             AppIcons.Done
         },
-        contentDescription = if (isFailed) {
+        contentDescription = if (deliveryStatus == MessageDeliveryStatus.PENDING) {
+            "Sending"
+        } else if (isFailed) {
             "Failed"
         } else if (isSeen) {
             "Seen"

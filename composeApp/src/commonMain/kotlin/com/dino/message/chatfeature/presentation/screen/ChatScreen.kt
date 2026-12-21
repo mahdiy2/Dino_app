@@ -176,6 +176,15 @@ fun ChatScreen(
     val canLoadOlderHistory by viewModel.canLoadOlderHistory.collectAsState()
     val uploadError by viewModel.uploadError.collectAsState()
     val messages by viewModel.messages.collectAsState()
+    val submissions by viewModel.submissions.collectAsState(emptyList())
+    var discardId by remember(viewModel) { mutableStateOf<String?>(null) }
+    val discardItem = submissions.firstOrNull { it.queueId == discardId }
+    if (discardItem != null) {
+        com.dino.message.chatfeature.presentation.component.ConfirmDiscardSubmission(
+            dismiss = { discardId = null },
+            discard = { discardId = null; viewModel.resolveSubmission(discardItem, true) },
+        )
+    }
     val messageDeliveryStatuses by viewModel.messageDeliveryStatuses.collectAsState()
     val isPublicKeyLoading by viewModel.isPublicKeyLoading.collectAsState()
     val publicKeyError by viewModel.publicKeyError.collectAsState()
@@ -733,7 +742,11 @@ fun ChatScreen(
                 DinoConversationComposerBackdrop(toolbarHaze) {
                     Column {
                         com.dino.message.chatfeature.presentation.component.SubmissionControls(
-                            viewModel.submissions, viewModel::resolveSubmission, viewModel::reviewHeld,
+                            items = submissions.filter { item ->
+                                item.failure != null || messages.none { it.messageId == "pending:${item.clientId}" }
+                            },
+                            resolve = viewModel::resolveSubmission,
+                            review = viewModel::reviewHeld,
                         )
                         if (!encryptedMessagingReady) {
                             PhoneMessagingUnavailableBar(viewModel::openPrivateKeyResetDialog, glass = true)
@@ -843,8 +856,14 @@ fun ChatScreen(
                                             isLoadingOlder = isLoadingOlderHistory,
                                             sender = chatId,
                                             onMessageClick = { message, offset, size ->
-                                                selectedMessage = message
-                                                selectedMessageAnchor = offset to size
+                                                if (message.messageId?.startsWith("pending:") == true) {
+                                                    discardId = submissions.firstOrNull {
+                                                        message.messageId == "pending:${it.clientId}"
+                                                    }?.queueId
+                                                } else {
+                                                    selectedMessage = message
+                                                    selectedMessageAnchor = offset to size
+                                                }
                                             },
                                             onAttachmentClick = { message ->
                                                 val openedStory =

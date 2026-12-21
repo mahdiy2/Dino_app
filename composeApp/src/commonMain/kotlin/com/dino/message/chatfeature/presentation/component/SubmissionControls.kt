@@ -21,27 +21,77 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.dino.message.corefeature.data.socket.PendingSubmission
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.key
+import androidx.compose.material3.IconButton
+import com.dino.message.chatfeature.domain.model.MessageDeliveryStatus
 import kotlinx.coroutines.flow.Flow
 
 @Composable
 fun SubmissionControls(
     submissions: Flow<List<PendingSubmission>>,
     resolve: (PendingSubmission, Boolean) -> Unit,
+    previews: Map<String, String> = emptyMap(),
     review: (suspend (PendingSubmission) -> String?)? = null,
 ) {
     val items by submissions.collectAsState(emptyList())
-    val item = items.firstOrNull { it.failure != null } ?: items.firstOrNull() ?: return
-    var confirm by remember(submissions, item.queueId, item.failure) { mutableStateOf(false) }
+    SubmissionControls(items, resolve, previews, review)
+}
+
+internal fun PendingSubmission.isDeletion() =
+    clientId.startsWith("private-delete:") || clientId.startsWith("group-delete:")
+
+@Composable
+internal fun SubmissionControls(
+    items: List<PendingSubmission>,
+    resolve: (PendingSubmission, Boolean) -> Unit,
+    previews: Map<String, String> = emptyMap(),
+    review: (suspend (PendingSubmission) -> String?)? = null,
+) {
+    if (items.isEmpty()) return
+    val pending = items.filter { it.failure == null && !it.isDeletion() }
+    if (pending.isNotEmpty()) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState(), reverseScrolling = true)
+                .padding(horizontal = 12.dp),
+            horizontalAlignment = Alignment.End,
+        ) {
+            pending.forEach { operation ->
+                key(operation.queueId) {
+                    var discard by remember { mutableStateOf(false) }
+                    val text = previews[operation.clientId]
+                    if (text.isNullOrBlank()) {
+                        // Restored and media-only submissions may have no safe local preview.
+                        IconButton(onClick = { discard = true }) {
+                            DeliveryStatusIcon(MessageDeliveryStatus.PENDING)
+                        }
+                    } else {
+                        ChatContainer(
+                            text = text, deliveryStatus = MessageDeliveryStatus.PENDING,
+                            onClick = { _, _ -> discard = true },
+                        )
+                    }
+                    if (discard) ConfirmDiscardSubmission(
+                        dismiss = { discard = false },
+                        discard = { discard = false; resolve(operation, true) },
+                    )
+                }
+            }
+        }
+    }
+    val item = items.firstOrNull { it.failure != null } ?: items.firstOrNull { it.isDeletion() } ?: return
+    var confirm by remember(item.queueId, item.failure) { mutableStateOf(false) }
     if (confirm) ConfirmDiscardSubmission(
         dismiss = { confirm = false },
         discard = { confirm = false; resolve(item, true) },
     )
-    var reviewing by remember(submissions, item) { mutableStateOf(false) }
+    var reviewing by remember(item) { mutableStateOf(false) }
     val canReview = review != null && item.failure in setOf("recipient_changed", "recipient_unverified")
     if (reviewing && canReview) {
-        var text by remember(submissions, item) { mutableStateOf<String?>(null) }
-        var loading by remember(submissions, item) { mutableStateOf(true) }
-        LaunchedEffect(submissions, item) {
+        var text by remember(item) { mutableStateOf<String?>(null) }
+        var loading by remember(item) { mutableStateOf(true) }
+        LaunchedEffect(item) {
             text = review?.invoke(item)
             loading = false
         }
@@ -67,11 +117,7 @@ fun SubmissionControls(
         "blocked" -> "Messaging blocked"
         "not_group_member" -> "Group membership required"
         "stale_sender_key" -> "Original messaging key required"
-        null -> when {
-            items.size > 1 -> "${items.size} changes pending"
-            item.clientId.startsWith("private-delete:") || item.clientId.startsWith("group-delete:") -> "Deletion pending"
-            else -> "Waiting for confirmation"
-        }
+        null -> "Deletion pending"
         else -> "Message rejected"
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {

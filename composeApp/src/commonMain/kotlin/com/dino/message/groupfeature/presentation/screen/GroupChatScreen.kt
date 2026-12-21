@@ -601,7 +601,9 @@ fun GroupChatScreen(
         bottomBar = {
             DinoConversationComposerBackdrop(toolbarHaze) {
                 Column {
-                    com.dino.message.chatfeature.presentation.component.SubmissionControls(viewModel.submissions, viewModel::resolveSubmission)
+                    com.dino.message.chatfeature.presentation.component.SubmissionControls(
+                        viewModel.submissions, viewModel::resolveSubmission, viewModel.pendingPreviews.values,
+                    )
                     if (!isPublicRoom && !encryptedMessagingReady) {
                         PhoneMessagingUnavailableBar(viewModel::openPrivateKeyResetDialog, glass = true)
                     } else ChatScreenBottomAppBar(

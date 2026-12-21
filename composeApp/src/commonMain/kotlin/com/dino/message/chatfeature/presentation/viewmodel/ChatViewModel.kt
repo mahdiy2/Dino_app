@@ -1946,7 +1946,9 @@ class ChatViewModel constructor(
 
     private fun addPendingVisibleMessage(clientMessageId: String, pendingMessage: MessageEntity) {
         pendingVisibleMessagesByClientId[clientMessageId] = pendingMessage
-        pendingMessage.messageId?.let { clearMessageStatus(it) }
+        pendingMessage.messageId?.let { id ->
+            _messageDeliveryStatuses.value = _messageDeliveryStatuses.value + (id to MessageDeliveryStatus.PENDING)
+        }
         refreshVisibleMessages()
     }
 

@@ -130,6 +130,7 @@ class GroupChatViewModel constructor(
     private val appSocketManager = com.dino.message.corefeature.domain.socket.ConversationGateway(appSocketManager) {
         currentPartition() == partition
     }
+    internal val pendingPreviews = com.dino.message.chatfeature.presentation.viewmodel.PendingPreviews()
     val submissions by lazy {
         spref.visibleWhileLoggedIn(login, partition, appSocketManager.submissions(partition, "group:$groupId"))
     }
@@ -1227,6 +1228,7 @@ class GroupChatViewModel constructor(
                         payload = json,
                         clientMessageId = clientMessageId,
                     )
+                    if (saved) pendingPreviews.track(viewModelScope, submissions, clientMessageId, trimmed)
                     if (saved && _replyingTo.value == replyTo) {
                         stopTypingNow()
                         clearReply()
