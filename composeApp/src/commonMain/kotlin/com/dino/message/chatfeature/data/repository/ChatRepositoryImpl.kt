@@ -32,7 +32,7 @@ class ChatRepositoryImpl(
     )
 
     override suspend fun getReceiverPublicKey(username: String): Resource<ReceiverPublicKey> =
-        chatApiService.getReceiverPublicKey(username)
+        chatApiService.getConversationKey(username)
 
      override suspend fun sendMessage(
          to: String,

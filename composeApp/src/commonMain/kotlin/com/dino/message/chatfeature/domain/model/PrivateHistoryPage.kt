@@ -5,6 +5,7 @@ data class PrivateHistoryPage(
     val messages: List<PrivateHistoryMessage>,
     val hasMore: Boolean,
     val nextBefore: String?,
+    val recipientBinding: String? = null,
 )
 
 data class PrivateHistoryMessage(

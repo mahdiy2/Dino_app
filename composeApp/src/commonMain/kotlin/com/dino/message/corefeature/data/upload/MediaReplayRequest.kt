@@ -16,6 +16,20 @@ import kotlin.coroutines.coroutineContext
 
 class AttachmentTransferResult(val status: Int, val body: String?)
 
+private val transferJson = Json { ignoreUnknownKeys = true }
+
+/** Both native receipt caches and live handoff must accept the same response shape. */
+internal fun transferredAttachment(body: String): MessageAttachment? {
+    val attachment = try {
+        transferJson.decodeFromString<UploadAttachmentResponse>(body).attachment
+    } catch (_: IllegalArgumentException) {
+        return null
+    }
+    return attachment.takeIf {
+        it.type.isNotBlank() && (!it.objectName.isNullOrBlank() || !it.url.isNullOrBlank())
+    }
+}
+
 /** Release the suspended caller on cancellation while the OS transfer continues. */
 internal class AttachmentWaiter(done: (AttachmentTransferResult) -> Unit) {
     private val callback = kotlinx.coroutines.flow.MutableStateFlow<((AttachmentTransferResult) -> Unit)?>(done)
@@ -81,8 +95,8 @@ class MediaReplayRequest(
             // Let the existing authenticated HTTP path renew expired credentials.
             if (result.status == 401) return null
             if (result.status !in 200..299 || result.body == null) return failure
-            val response = Json { ignoreUnknownKeys = true }.decodeFromString<UploadAttachmentResponse>(result.body)
-            Resource.Success(response.attachment)
+            val attachment = transferredAttachment(result.body) ?: return failure
+            Resource.Success(attachment)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

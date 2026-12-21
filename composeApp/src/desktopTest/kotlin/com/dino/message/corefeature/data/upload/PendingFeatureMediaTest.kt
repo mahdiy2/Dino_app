@@ -16,11 +16,138 @@ import kotlin.test.assertNull
 import kotlin.test.assertIs
 import com.dino.message.corefeature.domain.result.Resource
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.collect
+import kotlinx.serialization.builtins.serializer
+import com.dino.message.chatfeature.presentation.viewmodel.ListableAttachmentStageStorage
 import kotlinx.io.Buffer
 import kotlinx.io.readByteArray
 
 @OptIn(ExperimentalPathApi::class)
 class PendingFeatureMediaTest {
+    @Test fun retryLoopCoalescesWakesRecoversAndStopsAtLogout() = runTest {
+        var current = true
+        var calls = 0
+        val recovery = ChatMediaRecovery(backgroundScope, { current }) {
+            calls++
+            if (calls == 1) error("Interrupted transfer")
+            calls >= 3
+        }
+        repeat(5) { recovery.request() }
+        testScheduler.runCurrent()
+        assertEquals(1, calls)
+        testScheduler.advanceTimeBy(12_001)
+        assertEquals(3, calls)
+        current = false
+        recovery.request()
+        testScheduler.runCurrent()
+        assertEquals(3, calls)
+    }
+
+    @Test fun nativeChatAdmissionPrecedesBusyTransferAndOfflineProbe() = runTest {
+        val dir = Files.createTempDirectory("queued-upload")
+        try {
+            val storage = object : ListableAttachmentStageStorage, ProtectedMediaStorage {
+                private val delegate = DesktopAttachmentStageStorage(dir)
+                override suspend fun keys(account: String, prefix: String) = emptyList<String>()
+                override suspend fun read(account: String, conversation: String) = delegate.read(account, conversation)
+                override suspend fun write(account: String, conversation: String, value: String) =
+                    delegate.write(account, conversation, value)
+                override suspend fun remove(account: String, conversation: String, id: String) =
+                    delegate.remove(account, conversation, id)
+                override suspend fun mediaPath(account: String, batch: String, index: Int, create: Boolean): kotlinx.io.files.Path {
+                    val path = dir.resolve("$batch-$index.media")
+                    if (create) Files.createFile(path)
+                    return kotlinx.io.files.Path(path.toString())
+                }
+            }
+            val slot = PendingFeatureMedia.Slot.GroupAttachment
+            val store = PendingFeatureMedia(storage, "alice")
+            val queued = CompletableDeferred<String>()
+            var wakes = 0
+            var probes = 0
+            val replay = ForegroundMediaReplay({ probes++; null }, store, slot) { error("Offline") }
+            val outbox = ForegroundMediaSubmissionOutbox(replay, MediaSubmissionExecutor { _, _ -> error("Offline") },
+                scheduleRecovery = { wakes++ })
+            val source = CreatePostMedia(ReadableMediaFile(MediaFileHandle("src", "voice.ogg", "audio/ogg", 1),
+                { Buffer().apply { writeByte(1) } }))
+            val job = store.exclusive {
+                val transfer = async {
+                    outbox.submit(MediaSubmissionCommand.GroupAttachment(1, "{}"), listOf(source), String.serializer(),
+                        "op", onQueued = { check(queued.complete(it)) }).collect { check(it !is Resource.Success) }
+                }
+                assertEquals("op", queued.await())
+                assertEquals(1, wakes)
+                assertEquals(0, probes)
+                assertNotNull(store.read(slot, "op"))
+                transfer
+            }
+            job.await()
+            assertEquals(1, probes)
+            assertNotNull(store.read(slot, "op"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun fileBackedStageReopensWithoutEncodedPayloadAndCleansOnlyAfterRemoval() = runTest {
+        val dir = Files.createTempDirectory("protected-stage")
+        try {
+            val manifests = DesktopAttachmentStageStorage(dir)
+            var failBeforeCommit = true
+            val storage = object : com.dino.message.chatfeature.presentation.viewmodel.AttachmentStageStorage by
+                manifests, ProtectedMediaStorage {
+                override suspend fun write(account: String, conversation: String, value: String) {
+                    if (failBeforeCommit) error("Disk full")
+                    manifests.write(account, conversation, value)
+                    error("Lost completion")
+                }
+                override suspend fun mediaPath(account: String, batch: String, index: Int, create: Boolean): kotlinx.io.files.Path {
+                    val path = dir.resolve("$account-$batch-$index.media")
+                    if (create) Files.createFile(path)
+                    return kotlinx.io.files.Path(path.toString())
+                }
+            }
+            val slot = PendingFeatureMedia.Slot.PrivateAttachment
+            val bytes = ByteArray(2 * 1024 * 1024 + 3) { it.toByte() }
+            val input = CreatePostMedia(ReadableMediaFile(MediaFileHandle("src", "voice.ogg", "audio/ogg", 1),
+                { Buffer().apply { write(bytes) } }))
+            val command = MediaSubmissionCommand.PrivateAttachment("bob", "{}")
+            val store = PendingFeatureMedia(storage, "alice")
+            assertFailsWith<IllegalStateException> { store.save(slot, "job", command, listOf(input)) }
+            assertEquals(0, dir.toFile().listFiles()!!.count { it.extension == "media" })
+            failBeforeCommit = false
+            val saved = store.save(slot, "job", command, listOf(input))
+            assertEquals(listOf(""), saved.data)
+            val path = dir.resolve("alice-${assertNotNull(saved.batch)}-0.media")
+            val reopened = PendingFeatureMedia(storage, "alice")
+            val file = reopened.files(assertNotNull(reopened.read(slot, "job"))).single().file
+            repeat(2) { assertContentEquals(bytes, file.openInput.open().use { it.readByteArray() }) }
+            reopened.remove(slot, "other")
+            assertEquals(bytes.size.toLong(), Files.size(path))
+            Files.write(path, byteArrayOf(1))
+            assertFailsWith<IllegalStateException> { file.openInput.open() }
+            reopened.remove(slot, "job")
+            assertEquals(false, Files.exists(path))
+            assertNull(reopened.read(slot))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun transferReceiptCacheRequiresDecodableAttachmentAndLocation() {
+        for (invalid in listOf(
+            "{", "{}", """{"attachment":{}}""",
+            """{"attachment":{"type":"image","url":" "}}""",
+            """{"attachment":{"type":"","object_name":"clip"}}""",
+            """{"attachment":{"type":"image","url":"/media/file","size_bytes":[]}}""",
+        )) assertNull(transferredAttachment(invalid))
+        assertEquals("clip", transferredAttachment(
+            """{"attachment":{"type":"voice","object_name":"clip","future":1}}"""
+        )?.objectName)
+        assertEquals("/media/file", transferredAttachment(
+            """{"attachment":{"type":"video","url":"/media/file"}}"""
+        )?.url)
+    }
+
     @Test
     fun duplicateTransferCallbacksAndCancelledWaitersAreIgnored() {
         val statuses = mutableListOf<Int>()

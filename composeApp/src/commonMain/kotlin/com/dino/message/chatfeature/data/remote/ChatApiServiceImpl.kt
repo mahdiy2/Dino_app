@@ -91,10 +91,15 @@ class ChatApiServiceImpl constructor(
             callRefreshTokenAPI = this::getToken
         )
 
-    override suspend fun getReceiverPublicKey(username: String): Resource<ReceiverPublicKey> =
+    override suspend fun getReceiverPublicKey(username: String) = lookupKey(username, history = false)
+
+    override suspend fun getConversationKey(username: String) = lookupKey(username, history = true)
+
+    private suspend fun lookupKey(username: String, history: Boolean): Resource<ReceiverPublicKey> =
         httpAPIUtil.callAPIWithErrorHandling<ReceiverPublicKey, ReceiverPublicKeyResponse>(
             callAPI = {
-                httpClient.get(ChatRoute.GetReceiverPublicKey(username).url){
+                httpClient.get(ChatRoute.GetReceiverPublicKey(username).url) {
+                    if (history) parameter("history_floor", 1)
                     contentType(ContentType.Application.Json)
                     appendTokenToHeader(sPrefManager.getToken())
                 }

@@ -68,6 +68,9 @@ class MainScreenViewModel constructor(
     private val openedDuringPage = mutableSetOf<String>()
     private var pageGeneration = 0L
     private var groupGeneration = 0L
+    private val groupRefresh = com.dino.message.mainpage.presentation.GroupSummaryRefresh(viewModelScope) {
+        loadGroups().join()
+    }
     private val groupChanges = mutableMapOf<Int, Boolean>()
 
     private val _isError = mutableStateOf(false)
@@ -242,6 +245,7 @@ class MainScreenViewModel constructor(
     }
 
     private fun registerSocketListeners() {
+        appSocketManager.registerListener(socketOwner, "groups_updated") { groupRefresh.request() }
         appSocketManager.registerListener(socketOwner, "contacts_updated") { args ->
             viewModelScope.launch {
                 try {

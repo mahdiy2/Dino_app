@@ -16,6 +16,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 internal class ForegroundMediaSubmissionOutbox(
     private val replay: ForegroundMediaReplay,
     private val executor: MediaSubmissionExecutor,
+    private val scheduleRecovery: () -> Unit = {},
     private val finish: suspend (MediaSubmissionCommand, String, String) -> Boolean = { _, _, _ -> true },
 ) : MediaSubmissionOutbox {
     override fun <T> submit(
@@ -27,7 +28,22 @@ internal class ForegroundMediaSubmissionOutbox(
         legacy: (() -> Flow<Resource<T>>)?,
     ): Flow<Resource<T>> = flow {
         emit(Resource.Loading())
+        val admitted = try {
+            replay.admitChat(command, media, operationId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emit(Resource.Error("Could not save this attachment for recovery.".asStringResourceContent()))
+            return@flow
+        }
+        if (admitted) {
+            scheduleRecovery()
+            onQueued(operationId)
+        }
         replay.exclusive {
+            // A background pass may already have handed off or the user may
+            // have discarded this operation. Never recreate the manifest here.
+            if (admitted && !replay.stillStaged(operationId)) return@exclusive
             val prepared = try {
                 replay.prepare(command to media.map { it.file.handle }, command, media, operationId)
             } catch (cancelled: CancellationException) {
@@ -40,7 +56,7 @@ internal class ForegroundMediaSubmissionOutbox(
                 emitAll(legacy())
                 return@exclusive
             }
-            prepared.stagedId?.let(onQueued)
+            if (!admitted) prepared.stagedId?.let(onQueued)
             val cached = prepared.stagedId?.let { replay.uploaded(it) }
             val result = if (cached != null) Resource.Success(cached)
                 else withContext(prepared.context) { executor.submit(command, prepared.files) }

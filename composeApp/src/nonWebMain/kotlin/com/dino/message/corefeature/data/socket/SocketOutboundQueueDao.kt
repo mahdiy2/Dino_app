@@ -60,8 +60,15 @@ interface SocketOutboundQueueDao : com.dino.message.corefeature.data.db.Projecti
     @Query("SELECT payloadBody FROM socket_outbound_queue WHERE ownerUsername=:owner AND queueId=:id AND nextAttemptAtMs<9223372036854775807")
     suspend fun loadDraft(owner: String, id: String): String?
 
-    @Query("UPDATE socket_outbound_queue SET payloadBody=:payload WHERE ownerUsername=:owner AND queueId=:id AND nextAttemptAtMs<9223372036854775807")
-    suspend fun saveDraft(owner: String, id: String, payload: String): Int
+    @Query("""SELECT q.payloadBody FROM socket_outbound_queue q
+        JOIN message_submissions s ON q.queueId=s.queueId AND q.ownerUsername=s.account
+        WHERE q.ownerUsername=:owner AND q.queueId=:id AND q.event='send_message'
+        AND q.nextAttemptAtMs=9223372036854775807 AND s.serverId IS NULL
+        AND s.failure IN ('recipient_changed','recipient_unverified')""")
+    suspend fun loadHeld(owner: String, id: String): String?
+
+    @Query("UPDATE socket_outbound_queue SET payloadBody=:payload WHERE payloadBody=:expected AND ownerUsername=:owner AND queueId=:id AND nextAttemptAtMs<9223372036854775807")
+    suspend fun saveDraft(owner: String, id: String, expected: String, payload: String): Int
 
     @Query(
         """
@@ -169,7 +176,7 @@ interface SocketOutboundQueueDao : com.dino.message.corefeature.data.db.Projecti
         """
         UPDATE socket_outbound_queue
         SET attempts = :attempts, nextAttemptAtMs = :nextAttemptAtMs
-        WHERE queueId = :queueId
+        WHERE queueId = :queueId AND nextAttemptAtMs < 9223372036854775807
         """
     )
     suspend fun updateRetryState(
@@ -359,6 +366,9 @@ interface SocketOutboundQueueDao : com.dino.message.corefeature.data.db.Projecti
     @Query("SELECT COUNT(*) FROM socket_outbound_queue WHERE queueId=:id AND ownerUsername=:account")
     suspend fun owned(account: String, id: String): Int
 
+    @Query("UPDATE socket_outbound_queue SET attempts=0, nextAttemptAtMs=0 WHERE ownerUsername=:account AND queueId=:id AND nextAttemptAtMs=9223372036854775807")
+    suspend fun resumeRejected(account: String, id: String): Int
+
     @Transaction
     suspend fun resolve(account: String, id: String, cancel: Boolean): Boolean {
         if (owned(account, id) == 0) return false
@@ -366,8 +376,8 @@ interface SocketOutboundQueueDao : com.dino.message.corefeature.data.db.Projecti
             forget(id)
             deleteByQueueId(id)
         } else {
+            if (resumeRejected(account, id) != 1) return false
             setFailure(id, null)
-            updateRetryState(id, 0, 0)
         }
         return true
     }

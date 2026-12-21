@@ -50,7 +50,7 @@ internal fun ConversationHistoryScreen(
     val holder = rememberStateHolder(ConversationHistoryStateHolder::class, route, parameters = listOf(route))
     val state by holder.state.collectAsState()
     var preview by remember(holder) { mutableStateOf<ConversationMediaPreview?>(null) }
-    var draft by remember(holder) { mutableStateOf("") }
+    val draft = rememberConversationDraft(holder, route, holder::composerActive)
     LaunchedEffect(holder, privateKey) { holder.load(privateKey, restore = true) }
     LaunchedEffect(holder) { holder.observeMessages(route) }
     LaunchedEffect(holder, privateKey) { holder.messageChanges.collect { holder.refreshFromRealtime(privateKey) } }
@@ -58,9 +58,9 @@ internal fun ConversationHistoryScreen(
     LaunchedEffect(holder, privateKey) {
         if (privateKey != null) holder.restoreAttachment(privateKey)
     }
-    LaunchedEffect(holder, state.connected, state.pendingAttachment, publicKey) {
-        if (state.connected && state.pendingAttachment && publicKey != null && !state.sending) {
-            holder.send("", publicKey) { draft = "" }
+    LaunchedEffect(holder, state.connected, state.pendingAttachment, state.recipientVerified, publicKey) {
+        if ((route !is AppRoute.Chat || state.recipientVerified) && state.connected && state.pendingAttachment && publicKey != null && !state.sending) {
+            holder.send("", publicKey) {}
         }
     }
 
@@ -159,6 +159,11 @@ internal fun ConversationHistoryScreen(
                 else -> Unit
             }
         }
+        holder.submissions?.let { submissions ->
+            if (route is AppRoute.Chat) SubmissionControls(submissions, holder::resolveSubmission) {
+                holder.reviewHeld(route.chatId, it)
+            } else SubmissionControls(submissions, holder::resolveSubmission)
+        }
         if (holder.canSend && publicKey != null) {
             state.attachmentName?.let { name ->
                 Text(name)
@@ -168,14 +173,21 @@ internal fun ConversationHistoryScreen(
                     else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                     TextButton(onClick = holder::cancelAttachmentUpload) { Text("Cancel upload") }
                 }
-                TextButton(onClick = holder::removeAttachment, enabled = !state.sending) {
-                    Text("Remove attachment")
-                }
+                var confirm by remember(holder, state.pendingAttachment) { mutableStateOf(false) }
+                TextButton(onClick = {
+                    if (state.pendingAttachment) confirm = true else holder.removeAttachment()
+                }, enabled = !state.sending) { Text("Remove attachment") }
+                if (confirm) ConfirmDiscardSubmission(
+                    dismiss = { confirm = false },
+                    discard = { confirm = false; holder.removeAttachment() },
+                )
             }
             ChatScreenBottomAppBar(
-                draftText = draft,
-                onInputTextChanged = { draft = it },
-                onSendClicked = { text -> holder.send(text, publicKey) { draft = "" } },
+                draftText = draft.text,
+                onInputTextChanged = { draft.edit(it) },
+                onSendClicked = {
+                    draft.submitCurrent { text, accepted -> holder.send(text, publicKey, accepted) }
+                },
                 onPickImage = { holder.pickAttachment(picker, UploadMediaCategory.Image) },
                 onPickVideo = { holder.pickAttachment(picker, UploadMediaCategory.Video) },
                 onPickAudio = { holder.pickAttachment(picker, UploadMediaCategory.Audio) },

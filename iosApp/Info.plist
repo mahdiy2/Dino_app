@@ -44,6 +44,10 @@
 	<string>Record audio messages and posts.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save post photos and videos to your photo library.</string>
+#if DINO_BACKGROUND_ATTACHMENTS
+	<key>DinoBackgroundAttachments</key>
+	<true/>
+#endif
 	<key>SecMessageBackendURL</key>
 	<string>$(APP_BASE_URL)</string>
 	<key>UILaunchScreen</key>

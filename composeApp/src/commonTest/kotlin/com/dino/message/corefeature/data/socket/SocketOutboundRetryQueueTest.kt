@@ -7,6 +7,23 @@ import kotlin.test.assertTrue
 import kotlin.test.Test
 
 class SocketOutboundRetryQueueTest {
+    @Test fun rollbackRetriesBoundAttemptsAndTemporaryProbesOnly() {
+        val queue = SocketOutboundRetryQueue(1, 1000, 15000, 10, { 0L }, queueIdProvider())
+        val wire = kotlinx.serialization.json.JsonObject(mapOf("recipient_binding" to kotlinx.serialization.json.JsonPrimitive("a".repeat(64))))
+        queue.notePrivateAttempt("id", wire)
+        assertTrue(queue.retryBoundRejection("id", "recipient_unverified"))
+        assertTrue(!queue.retryBoundRejection("id", "recipient_changed"))
+        assertTrue(!queue.retryBoundRejection("other", "recipient_unverified"))
+        queue.notePrivateAttempt("id", SocketRetryPolicy.privateWire("send_message", wire))
+        assertTrue(!queue.retryBoundRejection("id", "recipient_unverified"))
+        val probe = SocketRetryPolicy.privateWire("send_message", wire)
+        queue.notePrivateAttempt("id", probe, temporaryProbe = true)
+        assertTrue(queue.retryBoundRejection("id", "recipient_unverified"))
+        assertTrue(!queue.retryBoundRejection("id", "recipient_changed"))
+        queue.notePrivateAttempt("id", probe)
+        assertTrue(!queue.retryBoundRejection("id", "recipient_unverified"))
+    }
+
 
     @Test
     fun externalAdmissionPreservesClaimAndCompletionRetiresIt() {

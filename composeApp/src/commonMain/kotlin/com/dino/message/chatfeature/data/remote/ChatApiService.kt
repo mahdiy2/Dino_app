@@ -19,6 +19,7 @@ interface ChatApiService {
     ): Resource<PrivateHistoryPage>
 
     suspend fun getReceiverPublicKey(username: String): Resource<ReceiverPublicKey>
+    suspend fun getConversationKey(username: String): Resource<ReceiverPublicKey> = getReceiverPublicKey(username)
 
     suspend fun sendMessage(
         to: String,

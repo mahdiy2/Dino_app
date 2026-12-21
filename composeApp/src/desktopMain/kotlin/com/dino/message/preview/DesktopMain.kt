@@ -70,7 +70,11 @@ fun main(args: Array<String>) {
     val settings = DesktopAppSettingsStore()
     val picker = DesktopUploadMediaPicker()
     val keys = AccountKeyWorkflow(SecureStoreAccountKeyVault(store, Dispatchers.IO), session, ShellRegistrationApi(http), createPlatformMessageCrypto(), false)
-    val outboundQueue = RoomSocketOutboundQueueStore(database.socketOutboundQueueDao(), session::upgradedLogins)
+    val outboundQueue = RoomSocketOutboundQueueStore(
+        database.socketOutboundQueueDao(),
+        com.dino.message.corefeature.data.socket.FileStoryReplyClaims { messagingDirectory.resolve("reply-claims").toFile() },
+        session::upgradedLogins,
+    )
     val historyCache = RoomConversationHistoryCache(database.conversationHistoryDao())
     val attachmentStage = DesktopAttachmentStageStorage(messagingDirectory.resolve("attachment-outbox"))
     try {

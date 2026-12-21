@@ -28,6 +28,7 @@ interface RealtimeSocketGateway : RealtimeSocketSubscriptions {
     fun submissions(account: String, conversation: String):
         kotlinx.coroutines.flow.Flow<List<com.dino.message.corefeature.data.socket.PendingSubmission>> =
         kotlinx.coroutines.flow.flowOf(emptyList())
+    suspend fun reviewHeld(account: String, peer: String, item: com.dino.message.corefeature.data.socket.PendingSubmission): String? = null
     suspend fun resolveSubmission(account: String, id: String, cancel: Boolean) = Unit
 
     val queuedOutboundCount: StateFlow<Int>
@@ -49,6 +50,9 @@ internal class ConversationGateway(
     private val gateway: RealtimeSocketGateway,
     private val current: () -> Boolean,
 ) : RealtimeSocketGateway by gateway {
+    override suspend fun reviewHeld(account: String, peer: String, item: com.dino.message.corefeature.data.socket.PendingSubmission): String? =
+        if (current()) gateway.reviewHeld(account, peer, item)?.takeIf { current() } else null
+
     override fun connect(forceReconnect: Boolean) = current() && gateway.connect(forceReconnect)
     override fun isConnected() = current() && gateway.isConnected()
     override suspend fun awaitConnected(timeoutMs: Long) = current() && gateway.awaitConnected(timeoutMs) && current()

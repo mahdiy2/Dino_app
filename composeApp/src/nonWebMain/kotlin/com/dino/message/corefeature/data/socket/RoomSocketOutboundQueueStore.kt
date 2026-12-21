@@ -10,8 +10,12 @@ import kotlinx.serialization.json.contentOrNull
 
 class RoomSocketOutboundQueueStore(
     private val socketOutboundQueueDao: SocketOutboundQueueDao,
+    override val replyClaims: StoryReplyClaims? = null,
     private val upgradedLogins: (String) -> Set<String> = { emptySet() },
 ) : SocketOutboundQueueStore, MessageInboxStore, PreparedTextStore, InboxProjection, StoryReplyStore {
+    constructor(dao: SocketOutboundQueueDao, upgradedLogins: (String) -> Set<String>) :
+        this(dao, null, upgradedLogins)
+
     // Subscribe after restore, including the first snapshot. An older gateway can
     // finish a committed admission after its successor has already restored.
     override fun activeIds(account: String) = channelFlow {
@@ -61,9 +65,10 @@ class RoomSocketOutboundQueueStore(
     override suspend fun resetCursor(account: String, previous: String) =
         socketOutboundQueueDao.resetCursor(account, previous) == 1
 
+    override suspend fun loadHeld(owner: String, id: String) = socketOutboundQueueDao.loadHeld(owner, id)
     override suspend fun loadDraft(owner: String, id: String) = socketOutboundQueueDao.loadDraft(owner, id)
-    override suspend fun saveDraft(owner: String, id: String, payload: String) =
-        socketOutboundQueueDao.saveDraft(owner, id, payload) == 1
+    override suspend fun saveDraft(owner: String, id: String, expected: String, payload: String) =
+        socketOutboundQueueDao.saveDraft(owner, id, expected, payload) == 1
 
     override suspend fun cursor(account: String) = socketOutboundQueueDao.cursor(account)
 

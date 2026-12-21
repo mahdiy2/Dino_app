@@ -76,8 +76,12 @@ interface MessageDao : com.dino.message.corefeature.data.db.ProjectionWriter {
                 insertMessage(message)
             } else {
                 check(existing.chatId == message.chatId) { "Conflicting conversation" }
+                check(existing.peerBinding == null || message.peerBinding == null || existing.peerBinding == message.peerBinding) {
+                    "Conflicting peer identity"
+                }
                 updateMessage(
                     message.copy(
+                        peerBinding = message.peerBinding ?: existing.peerBinding,
                         id = existing.id,
                         content = if (
                             message.content.isBlank() ||

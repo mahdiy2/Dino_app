@@ -22,7 +22,7 @@ import com.dino.message.groupfeature.data.db.GroupMessageDao
 import com.dino.message.groupfeature.data.local.GroupMessageLocalEntity
 
 const val MESSAGE_DATABASE_NAME = "chat_db"
-const val MESSAGE_DATABASE_VERSION = 19
+const val MESSAGE_DATABASE_VERSION = 20
 
 @Database(
     entities = [
@@ -69,6 +69,7 @@ abstract class MessageDatabase : RoomDatabase() {
 
         val MIGRATION_17_18 = roomMigration(MessageDatabaseMigrationSql.MIGRATION_17_18)
 
+        val MIGRATION_19_20 = roomMigration(MessageDatabaseMigrationSql.MIGRATION_19_20)
         val MIGRATION_18_19 = roomMigration(MessageDatabaseMigrationSql.MIGRATION_18_19)
 
         val ALL_MIGRATIONS = arrayOf(
@@ -90,6 +91,7 @@ abstract class MessageDatabase : RoomDatabase() {
             MIGRATION_16_17,
             MIGRATION_17_18,
             MIGRATION_18_19,
+            MIGRATION_19_20,
         )
 
         fun configure(builder: Builder<MessageDatabase>): MessageDatabase = builder

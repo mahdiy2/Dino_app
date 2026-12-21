@@ -19,6 +19,17 @@ internal class ForegroundMediaReplay(
     suspend fun <T> exclusive(action: suspend () -> T): T =
         if (pending == null) action() else pending.exclusive(action)
 
+    // Native listable stores publish a unique manifest last, so admission can
+    // proceed while an earlier network transfer holds the recovery mutex.
+    suspend fun admitChat(command: MediaSubmissionCommand, files: List<CreatePostMedia>, id: String): Boolean {
+        if (pending?.independentFiles != true || (command !is MediaSubmissionCommand.PrivateAttachment &&
+                command !is MediaSubmissionCommand.GroupAttachment)) return false
+        pending.save(slot, id, command, files)
+        return true
+    }
+
+    suspend fun stillStaged(id: String) = pending?.read(slot, id) != null
+
     data class Prepared(
         val context: CoroutineContext,
         val files: List<CreatePostMedia>,
@@ -29,6 +40,10 @@ internal class ForegroundMediaReplay(
         draft: Any, command: MediaSubmissionCommand, files: List<CreatePostMedia>,
         initialOperationId: String? = null,
     ): Prepared {
+        // Persist chat sends before any network probe, including during server rollback.
+        val chat = command is MediaSubmissionCommand.PrivateAttachment || command is MediaSubmissionCommand.GroupAttachment
+        val admitted = if (chat && pending != null && initialOperationId != null)
+            pending.save(slot, initialOperationId, command, files) else null
         val replay = supportsReplay ?: capability()?.also { if (it) supportsReplay = true }
         val retryId = initialOperationId ?: operationId?.takeIf { draft == previousDraft }
         if (replay == false) {
@@ -42,7 +57,7 @@ internal class ForegroundMediaReplay(
             operationId = initialOperationId ?: CommonUuid.randomUuidString()
         }
         val id = checkNotNull(operationId)
-        val entry = pending?.save(slot, id, command, files)
+        val entry = admitted ?: pending?.save(slot, id, command, files)
         check(replay == true) {
             if (entry == null) "Could not check upload support. Check your connection and retry."
             else "Upload saved. Retry here or from the feed when connected."

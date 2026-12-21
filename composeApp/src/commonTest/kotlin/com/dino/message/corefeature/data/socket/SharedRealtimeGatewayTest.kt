@@ -19,6 +19,21 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class SharedRealtimeGatewayTest {
     @Test
+    fun transientAndAmbiguousErrorsKeepPrivateAckCorrelation() {
+        fun failed(code: String) = SocketRetryPolicy.definitivePrivateFailure(
+            kotlinx.serialization.json.buildJsonObject {
+                put("client_message_id", kotlinx.serialization.json.JsonPrimitive("op"))
+                put("code", kotlinx.serialization.json.JsonPrimitive(code))
+            })
+        for (code in listOf("bound_messaging_unavailable", "recipient_unverified", "stale_recipient_key",
+                "database_unavailable", "receipts_busy", "unknown")) {
+            assertEquals(false, failed(code), code)
+        }
+        assertTrue(failed("recipient_changed"))
+        assertTrue(failed("invalid_content"))
+    }
+
+    @Test
     fun mapsSocketIoEventsAndRoundTripsDurablePayloads() {
         val payload = Json.parseToJsonElement("""{"list":[1,null,true],"text":"quoted"}""")
         assertEquals("""40{"token":"a\"b"}""", SocketIoPacketCodec.connectPacket("a\"b"))
@@ -30,6 +45,39 @@ class SharedRealtimeGatewayTest {
             val encoded = SocketOutboundPayloadCodec.encodeValue(value)
             assertEquals(value, SocketOutboundPayloadCodec.decodeValue(encoded.payloadType, encoded.payloadBody))
         }
+    }
+
+    @Test
+    fun boundTransportPreservesOriginalAckScope() = runTest {
+        val store = MemoryStore()
+        val connection = FakeConnection()
+        val gateway = SharedRealtimeGateway({ "alice" }, { "token" }, store, backgroundScope,
+            { testScheduler.currentTime }) { connection }
+        val payload = Json.parseToJsonElement("""{"to":"bob","client_message_id":"id","reconcile_only":true}""")
+        assertEquals(SendResult.STORAGE_FAILED, gateway.send("send_bound_message", payload))
+        assertTrue(!gateway.sendWithoutRetry("send_bound_message", payload))
+        assertEquals(SendResult.QUEUED, gateway.send("send_message", payload))
+        gateway.connect()
+        runCurrent()
+        connection.packets.send(IncomingPacket.Connected)
+        runCurrent()
+        assertEquals("send_bound_message", connection.sent.single().first)
+        val ack = Json.parseToJsonElement("""{"to":"bob","client_message_id":"id","message_id":"saved"}""")
+        connection.packets.send(IncomingPacket.Event("message_sent", listOf(ack)))
+        runCurrent()
+        assertTrue(store.rows.isEmpty())
+    }
+
+    @Test
+    fun legacyAttachmentAndMalformedBindingsNeverLeaveTheQueueInAProbe() {
+        val raw = Json.parseToJsonElement("""{"to":"bob","client_message_id":"id","message":"sealed","attachment":{"url":"fixture"},"recipient_binding":"bad","recipient_public_key":"key"}""") as kotlinx.serialization.json.JsonObject
+        val probe = SocketRetryPolicy.privateWire("send_message", raw)
+        assertEquals(setOf("to", "client_message_id", "reconcile_only"), probe.keys)
+        assertEquals("send_bound_message", SocketRetryPolicy.wireEvent("send_message", probe))
+        val bound = kotlinx.serialization.json.JsonObject(raw +
+            ("recipient_binding" to kotlinx.serialization.json.JsonPrimitive("a".repeat(64))))
+        assertEquals(bound, SocketRetryPolicy.privateWire("send_message", bound))
+        assertEquals(raw, SocketRetryPolicy.privateWire("send_group_message", raw))
     }
 
     @Test
@@ -65,11 +113,12 @@ class SharedRealtimeGatewayTest {
         active.packets.send(IncomingPacket.Event("new_message", listOf(payload)))
         runCurrent()
         assertEquals(listOf<List<Any?>>(listOf(payload)), received)
-        assertEquals(listOf<Pair<String, Any?>>("send_message" to payload), active.sent)
+        val probe = Json.parseToJsonElement("""{"to":"bob","client_message_id":"id","reconcile_only":true}""")
+        assertEquals(listOf<Pair<String, Any?>>("send_bound_message" to probe), active.sent)
         assertEquals(1, store.rows.size)
         advanceTimeBy(7_000)
         runCurrent()
-        assertEquals(listOf<Pair<String, Any?>>("send_message" to payload, "send_message" to payload), active.sent)
+        assertEquals(listOf<Pair<String, Any?>>("send_bound_message" to probe, "send_bound_message" to probe), active.sent)
         val wrongAck = Json.parseToJsonElement("""{"to":"carol","client_message_id":"id","message_id":"saved"}""")
         active.packets.send(IncomingPacket.Event("message_sent", listOf(wrongAck)))
         runCurrent()
@@ -105,7 +154,8 @@ class SharedRealtimeGatewayTest {
         connection.packets.send(IncomingPacket.Event("message_error", listOf(error)))
         runCurrent()
         assertEquals(1, gateway.queuedOutboundCount.value)
-        assertEquals(listOf<Pair<String, Any?>>("send_message" to message), connection.sent)
+        val probe = Json.parseToJsonElement("""{"to":"bob","client_message_id":"id","reconcile_only":true}""")
+        assertEquals(listOf<Pair<String, Any?>>("send_bound_message" to probe), connection.sent)
     }
 
     @Test

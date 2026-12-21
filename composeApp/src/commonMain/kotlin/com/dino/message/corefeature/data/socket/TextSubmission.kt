@@ -12,6 +12,9 @@ import kotlinx.serialization.json.*
 
 /** Only this account's private key can reopen an unfinished draft. Local fields never go on the wire. */
 object TextSubmission {
+    private val bindingPattern = Regex("[0-9a-f]{64}")
+    fun validBinding(value: String?) = value?.takeIf(bindingPattern::matches)
+
     const val DRAFT = "_local_ciphertext"
 
     /** Re-seal the caption before an uploaded attachment enters the outgoing queue.
@@ -49,6 +52,7 @@ object TextSubmission {
         crypto: MessageCrypto, session: AuthSessionStore, account: String, id: String,
         recipient: String?, groupId: Int?, body: String, replyId: String?, replySender: String?, preview: String?,
         attachment: Boolean = false, publicRoom: Boolean = false, messageType: String = "text",
+        recipientBinding: String? = null,
     ): JsonObject {
         require((recipient == null) != (groupId == null))
         require(!publicRoom || groupId != null)
@@ -60,6 +64,11 @@ object TextSubmission {
         val key = checkNotNull(session.getPublicKey())
         val plain = buildJsonObject {
             put("body", body)
+            if (recipient != null) {
+                put("to", recipient)
+                put("client_message_id", id)
+                validBinding(recipientBinding)?.let { put("recipient_binding", it) }
+            }
             if (publicRoom) put("public_room", true)
             if (!preview.isNullOrBlank()) put("preview", preview.take(100))
         }
@@ -71,10 +80,14 @@ object TextSubmission {
             session.getUsername() == account && session.getPublicKey() == key &&
             session.getPrivateKey() == privateKey && session.canSendEncryptedMessages())
         return buildJsonObject {
-            recipient?.let { put("to", it) }
+            recipient?.let {
+                put("to", it)
+                validBinding(recipientBinding)?.let { binding -> put("_local_recipient", binding) }
+            }
             groupId?.let { put("group_id", it) }
             put("client_message_id", id)
             if (!attachment) put("type", messageType)
+            else if (body.isNotBlank()) put("type", "mixed")
             put("sender_public_key", key)
             put("_local_owner", partition)
             put(DRAFT, sealed.encryptedMessage)
@@ -100,7 +113,49 @@ class TextPreparer(
         (draft["_local_owner"] as? JsonPrimitive)?.content?.startsWith("acct:") == true
 
 
-    suspend fun prepare(draft: JsonObject, store: SocketOutboundQueueStore, id: String): JsonObject? = try {
+    /** Owner-only, read-only recovery. No recipient lookup, queue mutation or network send. */
+    suspend fun reviewHeld(
+        store: SocketOutboundQueueStore, account: String, peer: String, item: PendingSubmission,
+    ): String? {
+        val cache = store as? PreparedTextStore ?: return null
+        if (item.failure !in setOf("recipient_changed", "recipient_unverified")) return null
+        val login = session.loginIdentity()
+        val key = session.getPublicKey() ?: return null
+        val privateKey = session.getPrivateKey() ?: return null
+        fun current() = login === session.loginIdentity() && account == session.messagingAccount() &&
+            key == session.getPublicKey() && privateKey == session.getPrivateKey() && session.canSendEncryptedMessages()
+        if (!current()) return null
+        return try {
+            val snapshot = cache.loadHeld(account, item.queueId) ?: return null
+            val draft = Json.parseToJsonElement(snapshot).jsonObject
+            if (draft["to"] != JsonPrimitive(peer) || draft["client_message_id"] != JsonPrimitive(item.clientId) ||
+                draft["_local_owner"] != JsonPrimitive(account) || !current()) return null
+            val original = SocketRetryPolicy.senderMessagingKey(draft) ?: return null
+            val opening = if (original == key) privateKey else {
+                if (!supportsRotation(draft)) return null
+                previousDraftKey?.invoke(account, original) ?: return null
+            }
+            if (!current()) return null
+            val plain = Json.parseToJsonElement(crypto.decryptMessage(
+                draft.getValue(TextSubmission.DRAFT).jsonPrimitive.content,
+                draft.getValue("_local_key").jsonPrimitive.content, crypto.decodePrivateKey(opening),
+            )).jsonObject
+            // Pre-binding sealed drafts contained only body and optional preview.
+            if (listOf("to", "client_message_id").any { it in plain && plain[it] != draft[it] } ||
+                plain["recipient_binding"] != draft["_local_recipient"]) return null
+            if (!current() || cache.loadHeld(account, item.queueId) != snapshot || !current()) return null
+            plain["body"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun prepare(
+        draft: JsonObject, store: SocketOutboundQueueStore, id: String,
+        onTemporaryProbe: () -> Unit = {},
+    ): JsonObject? = try {
         withTimeoutOrNull(12_000) {
             val owner = draft.getValue("_local_owner").jsonPrimitive.content
             val login = session.loginIdentity()
@@ -112,22 +167,25 @@ class TextPreparer(
                 session.canSendEncryptedMessages()
             if (!owned()) return@withTimeoutOrNull null
             val cache = store as? PreparedTextStore
-            val stored = cache?.loadDraft(owner, id)?.let { Json.parseToJsonElement(it).jsonObject }
-            if (rotated && stored == null) return@withTimeoutOrNull null
+            val snapshot = cache?.loadDraft(owner, id)
+            val stored = snapshot?.let { Json.parseToJsonElement(it).jsonObject }
+            if ((rotated || "to" in draft) && stored == null) return@withTimeoutOrNull null
             if (cache != null && (stored == null || stored - "_local_wire" != draft - "_local_wire"))
                 return@withTimeoutOrNull null
             // Group membership can change on each attempt. Refresh the audience before encryption.
             val cached = if ("to" in draft) stored?.get("_local_wire") as? JsonObject else null
-            if (cached != null && "recipient_public_key" in cached && owned() && cached.keys.none { it.startsWith("_local_") } &&
+            val binding = TextSubmission.validBinding((draft["_local_recipient"] as? JsonPrimitive)?.contentOrNull)
+            if (cached != null && binding != null && cached["recipient_binding"] == JsonPrimitive(binding) &&
+                "wire_id" in cached && "recipient_public_key" in cached && owned() && cached.keys.none { it.startsWith("_local_") } &&
                 cached["sender_public_key"] == JsonPrimitive(key) &&
                 listOf("to", "client_message_id").all { cached[it] == draft[it] })
                 return@withTimeoutOrNull cached
             val openingKey = (if (rotated) previousDraftKey?.invoke(owner, original) else session.getPrivateKey())
                 ?: return@withTimeoutOrNull null
             if (!owned()) return@withTimeoutOrNull null
-            val wire = open(draft, key, openingKey, ::owned) ?: return@withTimeoutOrNull null
+            val wire = open(draft, key, openingKey, ::owned, onTemporaryProbe) ?: return@withTimeoutOrNull null
             if (!owned()) return@withTimeoutOrNull null
-            if (cache != null && "to" in draft && !cache.saveDraft(owner, id,
+            if (cache != null && "to" in draft && "reconcile_only" !in wire && !cache.saveDraft(owner, id, checkNotNull(snapshot),
                     JsonObject(draft + ("_local_wire" to wire)).toString())) return@withTimeoutOrNull null
             wire.takeIf { owned() }
         }
@@ -139,6 +197,7 @@ class TextPreparer(
 
     private suspend fun open(
         draft: JsonObject, publicKey: String, privateKey: String, owned: () -> Boolean,
+        onTemporaryProbe: () -> Unit,
     ): JsonObject? {
         val account = session.getUsername() ?: return null
         if (!owned()) return null
@@ -151,9 +210,38 @@ class TextPreparer(
         val preview = plain["preview"]?.jsonPrimitive?.content
         val wire = draft.filterKeys { !it.startsWith("_local_") }.toMutableMap()
         wire["sender_public_key"] = JsonPrimitive(publicKey)
+        // Older sealed media jobs defaulted to the upload type even with a caption.
+        if (wire["attachment"] is JsonObject && body.isNotBlank()) wire["type"] = JsonPrimitive("mixed")
         val to = draft["to"]?.jsonPrimitive?.content
         if (to != null) {
-            val result = chats.getReceiverPublicKey(to) as? Resource.Success ?: return null
+            // Older sealed operations cannot prove who owned the username. A probe
+            // can reconcile an earlier commit but contains no body or attachment.
+            fun probe() = buildJsonObject {
+                put("to", to)
+                put("client_message_id", draft.getValue("client_message_id"))
+                put("sender_public_key", publicKey)
+                put("reconcile_only", true)
+            }
+            val binding = TextSubmission.validBinding((draft["_local_recipient"] as? JsonPrimitive)?.contentOrNull)
+                ?: return probe()
+            if (plain["to"] != draft["to"] || plain["client_message_id"] != draft["client_message_id"] ||
+                plain["recipient_binding"] != JsonPrimitive(binding)) return null
+            val result = chats.getReceiverPublicKey(to)
+            if (result !is Resource.Success) {
+                // Even a retired peer may have a committed message with a lost ACK.
+                if (result is Resource.Error && result.httpStatus in setOf(403, 404)) return probe()
+                return null
+            }
+            val currentBinding = TextSubmission.validBinding(result.data.recipient_binding)
+            if (currentBinding == null) {
+                // A legacy key endpoint cannot adjudicate a previously sealed
+                // identity. Reconcile any commit but keep retrying on a negative ACK.
+                onTemporaryProbe()
+                return probe()
+            }
+            if (currentBinding != binding) return probe()
+            wire["recipient_binding"] = JsonPrimitive(binding)
+            wire["wire_id"] = JsonPrimitive(com.dino.message.corefeature.data.remote.util.CommonUuid.randomUuidString())
             if (!owned()) return null
             val key = crypto.decodePublicKeyOrNull(result.data.public_key) ?: return null
             // The server compares this public value under the recipient row lock.
@@ -210,12 +298,17 @@ class TextPreparer(
 }
 
 interface PreparedTextStore {
-    suspend fun invalidateWire(owner: String, id: String): Boolean {
-        val saved = loadDraft(owner, id)?.let { Json.parseToJsonElement(it).jsonObject } ?: return false
+    suspend fun loadHeld(owner: String, id: String): String? = null
+
+    suspend fun invalidateWire(owner: String, id: String, wireId: String): Boolean {
+        val expected = loadDraft(owner, id) ?: return false
+        val saved = Json.parseToJsonElement(expected).jsonObject
+        val wire = saved["_local_wire"] as? JsonObject ?: return false
+        if (wireId.isBlank() || wire["wire_id"] != JsonPrimitive(wireId)) return false
         if (saved["_local_owner"]?.jsonPrimitive?.content != owner || TextSubmission.DRAFT !in saved) return false
-        return saveDraft(owner, id, JsonObject(saved - "_local_wire").toString())
+        return saveDraft(owner, id, expected, JsonObject(saved - "_local_wire").toString())
     }
 
     suspend fun loadDraft(owner: String, id: String): String?
-    suspend fun saveDraft(owner: String, id: String, payload: String): Boolean
+    suspend fun saveDraft(owner: String, id: String, expected: String, payload: String): Boolean
 }

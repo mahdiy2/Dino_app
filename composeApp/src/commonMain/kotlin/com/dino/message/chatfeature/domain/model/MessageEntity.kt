@@ -18,4 +18,5 @@ data class MessageEntity(
     val replyToSender: String? = null,
     val replyPreview: String? = null,
     val reactionsJson: String? = null,
+    val peerBinding: String? = null,
 )

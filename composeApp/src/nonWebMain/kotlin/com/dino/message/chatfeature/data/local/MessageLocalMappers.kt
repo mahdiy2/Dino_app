@@ -20,6 +20,7 @@ fun MessageEntity.toLocalEntity(): MessageLocalEntity = MessageLocalEntity(
     replyToSender = replyToSender,
     replyPreview = replyPreview,
     reactionsJson = reactionsJson,
+    peerBinding = peerBinding,
 )
 
 fun MessageLocalEntity.toDomainEntity(): MessageEntity = MessageEntity(
@@ -40,4 +41,5 @@ fun MessageLocalEntity.toDomainEntity(): MessageEntity = MessageEntity(
     replyToSender = replyToSender,
     replyPreview = replyPreview,
     reactionsJson = reactionsJson,
+    peerBinding = peerBinding,
 )

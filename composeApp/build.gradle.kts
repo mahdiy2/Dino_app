@@ -80,6 +80,7 @@ kotlin {
 
         getByName("androidMain").apply {
             dependsOn(nonWebMain)
+            kotlin.srcDir("src/jvmShared/kotlin")
             dependencies {
                 implementation(libs.androidx.activity.compose)
                 // Supply the icon runtime used by Glasmio without importing its Compose BOM.
@@ -126,6 +127,7 @@ kotlin {
 
         getByName("desktopMain").apply {
             dependsOn(nonWebMain)
+            kotlin.srcDir("src/jvmShared/kotlin")
             dependencies {
                 implementation(compose.desktop.currentOs)
                 implementation(libs.kotlinx.coroutines.swing)

@@ -3,6 +3,7 @@ package com.dino.message.preview
 import com.dino.message.corefeature.data.upload.AttachmentTransferResult
 import com.dino.message.corefeature.data.upload.AttachmentTransport
 import com.dino.message.corefeature.data.upload.AttachmentWaiter
+import com.dino.message.corefeature.data.upload.transferredAttachment
 import com.dino.message.corefeature.domain.upload.ReadableMediaFile
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
@@ -14,6 +15,10 @@ import kotlinx.io.readAtMostTo
 import platform.Foundation.NSData
 import platform.Foundation.create
 import kotlin.coroutines.resume
+
+class IosAttachmentReceiptValidator {
+    fun isValid(body: String): Boolean = transferredAttachment(body) != null
+}
 
 interface IosAttachmentUploader {
     fun enqueue(upload: IosAttachmentUpload)

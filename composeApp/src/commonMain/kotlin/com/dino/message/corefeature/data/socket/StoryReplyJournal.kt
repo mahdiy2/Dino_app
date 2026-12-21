@@ -30,7 +30,13 @@ data class SavedReply(val operationId: String, val story: Long, val paused: Bool
     }
 }
 
+interface StoryReplyClaims {
+    /** Null when another process owns this stripe. Never wait on network work. */
+    suspend fun <T> claim(key: String, action: suspend () -> T): T?
+}
+
 interface StoryReplyStore {
+    val replyClaims: StoryReplyClaims? get() = null
     fun savedReplies(account: String, after: String = ""): kotlinx.coroutines.flow.Flow<List<SavedReply>>
     suspend fun recoveryIds(account: String, after: String, end: String): List<String>
     suspend fun pauseReply(account: String, id: String)
@@ -47,12 +53,21 @@ class StoryReplyJournal(
     private val crypto: MessageCrypto,
     private val previousDraftKey: (suspend (String, String) -> String?)? = null,
 ) {
-    private val lock = Mutex()
+    private companion object {
+        // Foreground, worker and renewed feature graphs may each open a Room handle.
+        // Local exclusion also protects stores without a platform process lock.
+        val lock = Mutex()
+        val active = mutableSetOf<Pair<String, String>>()
+        val admission = Array(32) { Mutex() }
+    }
     private val recovering = Mutex()
-    private val active = mutableSetOf<String>()
 
     fun saved(account: String, after: String) = store.savedReplies(account, after)
     fun isDurable(id: String) = automaticReplyId.matches(id)
+    fun automaticAt(id: String, now: Long): Boolean {
+        val created = automaticReplyId.matchEntire(id)?.groupValues?.get(1)?.toLongOrNull() ?: return false
+        return created in (now - REPLY_WINDOW_MS)..now
+    }
 
     suspend fun pendingRecovery(account: String, now: Long): Boolean {
         var after = "v2-${now - REPLY_WINDOW_MS}-"
@@ -66,6 +81,18 @@ class StoryReplyJournal(
 
     suspend fun pause(account: String, id: String) = store.pauseReply(account, id)
 
+    private suspend fun <T> claimed(account: String, id: String, action: suspend () -> T): T? {
+        if (!lock.withLock { active.add(account to id) }) return null
+        try {
+            val claims = store.replyClaims ?: return action()
+            return claims.claim("operation:$id", action)
+        } finally {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                lock.withLock { active.remove(account to id) }
+            }
+        }
+    }
+
     // Claim before reading. A stale page cannot resend a cancelled or completed operation.
     suspend fun <T> attempt(
         session: AuthSessionStore, account: String, id: String, manual: Boolean,
@@ -78,32 +105,32 @@ class StoryReplyJournal(
             publicKey == session.getPublicKey() && privateKey == session.getPrivateKey() &&
             session.canSendEncryptedMessages()
         if (id.startsWith("v2-") && !isDurable(id)) return null
-        if (!current() || !lock.withLock { active.add(id) }) return null
-        try {
+        if (!current()) return null
+        return claimed(account, id) {
             val archived = previousDraftKey != null && account.startsWith("acct:") && isDurable(id)
-            val row = store.findReply(account, publicKey.takeUnless { archived }, id, manual) ?: return null
+            val row = store.findReply(account, publicKey.takeUnless { archived }, id, manual) ?: return@claimed null
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            if (!current()) return null
+            if (!current()) return@claimed null
             val openingKey = if (row.publicKey == publicKey) privateKey
-                else if (archived) previousDraftKey?.invoke(account, row.publicKey) ?: return null
-                else return null
-            if (!current()) return null
+                else if (archived) previousDraftKey?.invoke(account, row.publicKey) ?: return@claimed null
+                else return@claimed null
+            if (!current()) return@claimed null
             val text = crypto.decryptMessage(row.ciphertext, row.wrappedKey, crypto.decodePrivateKey(openingKey))
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            if (!current() || text.isNullOrBlank()) return null
-            return send(row.story, text, id)
-        } finally {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                lock.withLock { active.remove(id) }
-            }
+            if (!current() || text.isNullOrBlank()) return@claimed null
+            // Decryption and archive access may have suspended while another
+            // database connection deleted, confirmed or paused the operation.
+            if (store.findReply(account, row.publicKey, id, manual) != row) return@claimed null
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (!current()) return@claimed null
+            send(row.story, text, id)
         }
     }
 
-    suspend fun cancel(account: String, id: String): Boolean = lock.withLock {
-        if (id in active) return@withLock false
+    suspend fun cancel(account: String, id: String): Boolean = claimed(account, id) {
         store.finishReply(account, id)
         true
-    }
+    } ?: false
 
     suspend fun begin(
         session: AuthSessionStore, account: String, story: Long, text: String, durableAt: Long? = null,
@@ -116,7 +143,8 @@ class StoryReplyJournal(
         fun checkOwner() = check(session.messagingAccount() == partition && session.loginIdentity() === identity && session.getUsername() == account &&
             session.getPublicKey() == publicKey && session.getPrivateKey() == privateKey &&
             session.canSendEncryptedMessages())
-        return lock.withLock {
+        val stripe = (partition.hashCode() xor story.hashCode()) and (admission.size - 1)
+        suspend fun admit(): String {
             checkOwner()
             val key = crypto.decodePrivateKey(privateKey)
             val body = text.trim()
@@ -125,7 +153,7 @@ class StoryReplyJournal(
                 if (crypto.decryptMessage(row.ciphertext, row.wrappedKey, key) == body) {
                     checkOwner()
                     check(!row.operationId.startsWith("v2-") || isDurable(row.operationId))
-                    return@withLock row.operationId
+                    return row.operationId
                 }
             }
             val sealed = crypto.encryptMessage(body, crypto.decodePublicKey(publicKey))
@@ -136,7 +164,11 @@ class StoryReplyJournal(
             val id = (durableAt?.takeIf { partition.startsWith("acct:") }?.let { "v2-$it-" } ?: "") + CommonUuid.randomUuidString()
             store.remember(partition, story, publicKey, SealedStoryReply(id, sealed.encryptedMessage, sealed.encryptedKey))
             checkOwner()
-            id
+            return id
+        }
+        return admission[stripe].withLock {
+            val claims = store.replyClaims ?: return@withLock admit()
+            checkNotNull(claims.claim("admit:$partition:$story", ::admit)) { "Reply admission busy" }
         }
     }
 
@@ -162,9 +194,8 @@ class StoryReplyJournal(
                 for (row in rows) {
                     if (!current()) return
                     after = row.operationId
-                    val created = automaticReplyId.matchEntire(after)?.groupValues?.get(1)?.toLongOrNull() ?: continue
                     // Older drafts stay sealed for manual recovery. Never silently purge them.
-                    if (created !in (now - REPLY_WINDOW_MS)..now) continue
+                    if (!automaticAt(after, now)) continue
                     try {
                         attempt(session, account, row.operationId, manual = false) { story, text, id ->
                             if (current() && send(story, text, id) && current()) accepted(account, id)

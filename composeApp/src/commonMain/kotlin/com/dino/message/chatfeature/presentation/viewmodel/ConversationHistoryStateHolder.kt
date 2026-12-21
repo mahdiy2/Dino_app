@@ -2,6 +2,9 @@ package com.dino.message.chatfeature.presentation.viewmodel
 
 import com.dino.message.corefeature.data.upload.MediaUploadProgress
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
+import com.dino.message.corefeature.data.socket.TextSubmission
+import com.dino.message.chatfeature.domain.model.ReceiverPublicKey
 import com.dino.message.chatfeature.domain.model.MessageAttachment
 import com.dino.message.chatfeature.domain.model.MessageDeliveryStatus
 import com.dino.message.chatfeature.domain.model.MessageReaction
@@ -36,12 +39,18 @@ internal class ConversationHistoryStateHolder(
     private val fetch: suspend (String?) -> Resource<Page>,
     private val crypto: MessageCrypto,
     private val events: UiEventBus,
-    private val readCache: (suspend () -> Page?)? = null,
-    private val writeCache: (suspend (Page) -> Unit)? = null,
+    private val currentLogin: () -> Boolean,
+    private val account: String = "",
+    val submissions: kotlinx.coroutines.flow.Flow<List<com.dino.message.corefeature.data.socket.PendingSubmission>>? = null,
+    private val verifyRecipient: (suspend () -> Resource<ReceiverPublicKey>)?,
+    private val cachedRecipient: String? = null,
+    private val recordRecipient: (String?) -> Unit = {},
+    private val readCache: (suspend (String) -> Page?)? = null,
+    private val writeCache: (suspend (String, Page) -> Unit)? = null,
     private val receipts: ConversationReceipts? = null,
     private val gateway: SharedRealtimeGateway? = null,
     private val attachmentStage: ConversationAttachmentStage? = null,
-    private val sendMessage: (suspend (String, String, String, ReadableMediaFile?) -> SharedRealtimeGateway.SendResult)? = null,
+    private val sendMessage: (suspend (String, String, String, ReadableMediaFile?, String?) -> SharedRealtimeGateway.SendResult)? = null,
 ) : ScopedStateHolder() {
     @Serializable
     data class Row(
@@ -57,7 +66,7 @@ internal class ConversationHistoryStateHolder(
     )
 
     @Serializable
-    data class Page(val rows: List<Row>, val nextCursor: String?)
+    data class Page(val rows: List<Row>, val nextCursor: String?, val recipientBinding: String? = null)
     data class DisplayRow(val row: Row, val text: String?)
     data class State(
         val rows: List<DisplayRow> = emptyList(),
@@ -69,6 +78,7 @@ internal class ConversationHistoryStateHolder(
         val connected: Boolean = false,
         val delivery: Map<String, MessageDeliveryStatus> = emptyMap(),
         val pendingAttachment: Boolean = false,
+        val recipientVerified: Boolean = false,
         val attachmentName: String? = null,
         val sending: Boolean = false,
         val uploadProgress: Float? = null,
@@ -78,9 +88,29 @@ internal class ConversationHistoryStateHolder(
     private val mutableState = MutableStateFlow(State())
     val state = mutableState.asStateFlow()
 
+    suspend fun reviewHeld(peer: String, item: com.dino.message.corefeature.data.socket.PendingSubmission) =
+        if (disposed || !currentLogin()) null
+        else gateway?.reviewHeld(account, peer, item)?.takeIf { !disposed && currentLogin() }
+
+    fun resolveSubmission(item: com.dino.message.corefeature.data.socket.PendingSubmission, cancel: Boolean) {
+        scope.launch {
+            if (!disposed && currentLogin()) gateway?.resolveSubmission(account, item.queueId, cancel)
+        }
+    }
+
     val canSend = sendMessage != null
     private var attachment: ReadableMediaFile? = null
     private var stagedAttachment: StagedAttachment? = null
+    // Pin the first verified peer for this screen. A refresh must never retarget an open composer.
+    private var recipientBinding = TextSubmission.validBinding(cachedRecipient)
+    // Revocation must also invalidate the in-memory proof for subsequent offline refreshes.
+    private var offlineRecipient = recipientBinding
+    private fun revokeRecipient() {
+        offlineRecipient = null
+        recordRecipient(null)
+        mutableState.update { it.copy(rows = emptyList(), cursor = null, showingCachedHistory = false,
+            delivery = emptyMap(), recipientVerified = false, sendStatus = "Cannot verify this conversation. Refresh or reopen it.") }
+    }
     private var disposed = false
     private var historyLoad: Job? = null
     private var historyKey: String? = null
@@ -188,7 +218,7 @@ internal class ConversationHistoryStateHolder(
         mutableState.update { it.copy(pickingAttachment = true) }
         try {
             val saved = runSafely { storage.restore(privateKey) } ?: return
-            if (disposed) {
+            if (disposed || !currentLogin()) {
                 saved.file.release()
                 return
             }
@@ -204,6 +234,8 @@ internal class ConversationHistoryStateHolder(
 
     private var sendJob: Job? = null
 
+    internal fun composerActive() = !disposed && currentLogin()
+
     fun cancelAttachmentUpload() {
         if (attachment != null) sendJob?.cancel()
     }
@@ -215,32 +247,44 @@ internal class ConversationHistoryStateHolder(
         val text = pending?.caption ?: body.trim()
         val file = attachment
         if ((text.isEmpty() && file == null) || state.value.sending || state.value.pickingAttachment) return
+        if (disposed || !currentLogin()) return
+        val binding = if (pending == null) recipientBinding else pending.recipientBinding
+        if (verifyRecipient != null && (!state.value.recipientVerified || binding == null || binding != recipientBinding)) {
+            mutableState.update { it.copy(sendStatus = "Cannot verify the original recipient. Nothing was sent.") }
+            return
+        }
         val id = pending?.id ?: Uuid.random().toString()
         mutableState.update { it.copy(sending = true, sendStatus = null, uploadProgress = null) }
-        sendJob = scope.launch {
+        sendJob = com.dino.message.corefeature.data.upload.AttachmentAdmission.start {
             try {
+                val staged = file != null && attachmentStage != null
                 if (pending == null && file != null && attachmentStage != null) {
-                    attachmentStage.save(id, text, file, publicKey)
-                    stagedAttachment = StagedAttachment(id, text, file)
-                    mutableState.update { it.copy(pendingAttachment = true) }
-                    onAccepted()
+                    attachmentStage.save(id, text, file, publicKey, binding)
+                    if (!currentLogin()) return@start
+                    if (!disposed) {
+                        stagedAttachment = StagedAttachment(id, text, file, binding)
+                        mutableState.update { it.copy(pendingAttachment = true) }
+                        onAccepted()
+                    }
                 }
-                if (stagedAttachment != null && !state.value.connected) {
+                if (staged && !disposed && !state.value.connected) {
                     mutableState.update { it.copy(sendStatus = "Attachment saved for retry when connected.") }
-                    return@launch
+                    return@start
                 }
                 val result = withContext(MediaUploadProgress { progress ->
                     mutableState.update { it.copy(uploadProgress = progress) }
-                }) { operation(id, text, publicKey, file) }
+                }) { operation(id, text, publicKey, file, binding) }
+                if (!currentLogin()) return@start
                 val accepted = result in listOf(
                     SharedRealtimeGateway.SendResult.QUEUED, SharedRealtimeGateway.SendResult.SENT,
                     SharedRealtimeGateway.SendResult.ALREADY_QUEUED,
                 )
+                if (accepted && staged) runSafely { attachmentStage?.remove(id) }
+                if (disposed || !currentLogin()) return@start
                 if (accepted) {
-                    if (stagedAttachment != null) runSafely { attachmentStage?.remove(id) }
                     stagedAttachment = null
                     releaseAttachment()
-                    onAccepted()
+                    if (file == null || attachmentStage == null) onAccepted()
                 }
                 mutableState.update {
                     it.copy(
@@ -281,6 +325,7 @@ internal class ConversationHistoryStateHolder(
     }
 
     fun load(privateKey: String?, older: Boolean = false, restore: Boolean = false) {
+        if (disposed || !currentLogin()) return
         val previous = state.value
         val keyChanged = historyKey != privateKey
         if ((previous.loading && !keyChanged) || (older && previous.cursor == null)) return
@@ -292,6 +337,39 @@ internal class ConversationHistoryStateHolder(
         )
         historyLoad = scope.launch {
             try {
+                suspend fun active(): Boolean {
+                    currentCoroutineContext().ensureActive()
+                    return !disposed && currentLogin()
+                }
+                var offline = false
+                suspend fun verify(allowCached: Boolean = false): Boolean {
+                    val lookup = verifyRecipient ?: return active()
+                    val response = runSafely { lookup() }
+                    val peer = TextSubmission.validBinding((response as? Resource.Success)?.data?.recipient_binding)
+                    val offlineFailure = response == null || (response is Resource.Success && peer == null) ||
+                        (response is Resource.Error &&
+                        (response.httpStatus == null || response.httpStatus in setOf(408, 429) || response.httpStatus >= 500))
+                    if (!active()) return false
+                    if (offlineFailure && recipientBinding != null && recipientBinding == offlineRecipient) {
+                        offline = true
+                        mutableState.update { it.copy(recipientVerified = true) }
+                        // A failed post-fetch check must never authorize the new page.
+                        return allowCached
+                    }
+                    if (peer == null || (recipientBinding != null && recipientBinding != peer)) {
+                        if (!offlineFailure) revokeRecipient()
+                        else mutableState.update { it.copy(recipientVerified = false,
+                            sendStatus = "Cannot verify this conversation. Refresh or reopen it.") }
+                        return false
+                    }
+                    offlineRecipient = peer
+                    recordRecipient(peer)
+                    recipientBinding = peer
+                    mutableState.update { it.copy(recipientVerified = true) }
+                    return true
+                }
+                if (!verify(allowCached = restore)) return@launch
+                val suffix = recipientBinding?.let { ":recipient:$it" }.orEmpty()
                 var key: RsaPrivateKey? = null
                 suspend fun display(rows: List<Row>): List<DisplayRow> {
                     if (privateKey != null && key == null) {
@@ -301,27 +379,42 @@ internal class ConversationHistoryStateHolder(
                 }
 
                 if (restore && readCache != null) {
-                    val cached = runSafely { readCache.invoke() }
+                    val cached = runSafely { readCache.invoke(suffix) }
                     if (cached != null && cached.rows.isNotEmpty()) {
                         val rows = display(cached.rows)
+                        if (!active()) return@launch
                         mutableState.update {
                             it.copy(rows = rows, cursor = cached.nextCursor, showingCachedHistory = true)
                         }
                     }
                 }
-                when (val result = fetch(previous.cursor.takeIf { older })) {
+                if (offline || !active()) return@launch
+                val result = fetch(previous.cursor.takeIf { older })
+                if (!active()) return@launch
+                when (result) {
                     is Resource.Success -> {
+                        if (verifyRecipient != null && result.data.recipientBinding != null &&
+                            result.data.recipientBinding != recipientBinding) {
+                            revokeRecipient()
+                            return@launch
+                        }
+                        // Only cache a page bracketed by the same verified identity.
+                        if (!verify()) return@launch
                         val rows = display(result.data.rows)
+                        if (!active()) return@launch
                         val merged = (if (older) rows + previous.rows else rows).distinctBy { it.row.id ?: it.row }
                         val nextCursor = result.data.nextCursor
                         mutableState.update {
                             it.copy(rows = merged, cursor = nextCursor, showingCachedHistory = false)
                         }
                         if (writeCache != null) runSafely {
-                            writeCache.invoke(Page(merged.map { it.row }, nextCursor))
+                            writeCache.invoke(suffix, Page(merged.map { it.row }, nextCursor))
                         }
                     }
-                    is Resource.Error -> mutableState.update { it.copy(error = result.message) }
+                    is Resource.Error -> {
+                        if (verifyRecipient != null && result.httpStatus in setOf(401, 403, 404)) revokeRecipient()
+                        mutableState.update { it.copy(error = result.message) }
+                    }
                     is Resource.Loading -> Unit
                 }
             } finally {

@@ -10,6 +10,10 @@ import com.dino.message.corefeature.domain.upload.UploadInputProvider
 import com.dino.message.threadfeature.domain.model.CreatePostMedia
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.io.files.SystemFileSystem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.io.Buffer
 import kotlinx.io.readByteArray
 import kotlinx.io.RawSource
@@ -35,6 +39,7 @@ internal class PendingFeatureMedia(
         val id: String,
         val submission: StoredMediaSubmission,
         val data: List<String>,
+        val batch: String? = null,
     )
 
     @Serializable
@@ -66,6 +71,8 @@ internal class PendingFeatureMedia(
     private val lock = Mutex()
     private val listing = storage as? ListableAttachmentStageStorage
 
+    val independentFiles get() = listing != null && storage is ProtectedMediaStorage
+
     suspend fun <T> exclusive(action: suspend () -> T): T =
         if (listing == null) action() else lock.withLock { action() }
 
@@ -96,60 +103,99 @@ internal class PendingFeatureMedia(
             check(read(slot) == null) { "Retry or discard the pending ${slot.label.lowercase()} upload first." }
         }
 
-        var remaining = 100L * 1024 * 1024
-        val metadata = mutableListOf<StagedMedia>()
-        val payload = files.map { media ->
-            // Keep the existing JSON format. Full blocks are a multiple of
-            // three bytes, so only the final Base64 block can include padding.
-            val encoded = StringBuilder()
-            var measured = 0L
-            media.file.openInput.open().use { source ->
-                val buffer = Buffer()
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val limit = minOf(48L * 1024, remaining + 1)
-                    while (buffer.size < limit) {
-                        val count = source.readAtMostTo(buffer, limit - buffer.size)
-                        if (count < 0) break
-                        check(count > 0) { "Media source stopped responding" }
+        val protectedStorage = storage as? ProtectedMediaStorage
+        val batch = protectedStorage?.let { com.dino.message.corefeature.data.remote.util.CommonUuid.randomUuidString() }
+        val created = mutableListOf<kotlinx.io.files.Path>()
+        var committing = false
+        try {
+            var remaining = 100L * 1024 * 1024
+            val metadata = mutableListOf<StagedMedia>()
+            val payload = withContext(if (batch != null) Dispatchers.Default else kotlin.coroutines.EmptyCoroutineContext) {
+                files.mapIndexed { index, media ->
+                    // The legacy JSON reader stays available for pre-upgrade manifests.
+                    val path = if (batch == null) null else checkNotNull(protectedStorage).mediaPath(account, batch, index, true)
+                    if (path != null) created.add(path)
+                    val encoded = StringBuilder()
+                    var measured = 0L
+                    path?.let { SystemFileSystem.sink(it) }.use { output ->
+                        media.file.openInput.open().use { source ->
+                            val buffer = Buffer()
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                val limit = minOf(48L * 1024, remaining + 1)
+                                while (buffer.size < limit) {
+                                    val count = source.readAtMostTo(buffer, limit - buffer.size)
+                                    if (count < 0) break
+                                    check(count > 0) { "Media source stopped responding" }
+                                }
+                                if (buffer.size == 0L) break
+                                require(buffer.size <= remaining) { "The selected media exceeds the upload size limit." }
+                                if (output != null) {
+                                    val count = buffer.size
+                                    output.write(buffer, count)
+                                    remaining -= count
+                                    measured += count
+                                    if (count < limit) break
+                                    continue
+                                }
+                                val bytes = buffer.readByteArray()
+                                try {
+                                    encoded.append(codec.encodeNoWrap(bytes))
+                                    remaining -= bytes.size
+                                    measured += bytes.size
+                                } finally {
+                                    bytes.fill(0)
+                                }
+                                if (bytes.size < limit) break
+                            }
+                        }
                     }
-                    if (buffer.size == 0L) break
-                    require(buffer.size <= remaining) { "The selected media exceeds the upload size limit." }
-                    val bytes = buffer.readByteArray()
-                    try {
-                        encoded.append(codec.encodeNoWrap(bytes))
-                        remaining -= bytes.size
-                        measured += bytes.size
-                    } finally {
-                        bytes.fill(0)
-                    }
-                    if (bytes.size < limit) break
+                    require(measured > 0) { "The selected media is empty." }
+                    metadata += StagedMedia(
+                        media.fileName, media.mimeType, measured, media.file.metadata?.durationMs,
+                        media.trackTitle, media.trackArtist,
+                    )
+                    encoded.toString()
                 }
             }
-            require(measured > 0) { "The selected media is empty." }
-            metadata += StagedMedia(
-                media.fileName, media.mimeType, measured, media.file.metadata?.durationMs,
-                media.trackTitle, media.trackArtist,
-            )
-            encoded.toString()
+            val entry = Entry(id, StoredMediaSubmission(command, metadata), payload, batch)
+            // Once the manifest write starts its outcome may be ambiguous. Never
+            // remove possibly committed files on cancellation or a lost response.
+            committing = true
+            try {
+                storage.write(account, key, Json.encodeToString(entry))
+            } catch (error: Exception) {
+                // Allocation is unique per attempt. Keep the files on an unreadable
+                // manifest or a matching commit, even if cancellation raced the write.
+                val saved = withContext(NonCancellable) { readKey(key) }
+                if (batch != null && saved?.batch != batch) committing = false
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                if (saved != entry) throw IllegalStateException("Could not save the upload for restart recovery.", error)
+            }
+            return entry
+        } finally {
+            if (!committing) withContext(NonCancellable + Dispatchers.Default) {
+                created.forEach { runCatching { SystemFileSystem.delete(it, mustExist = false) } }
+            }
         }
-        val entry = Entry(id, StoredMediaSubmission(command, metadata), payload)
-        try {
-            storage.write(account, key, Json.encodeToString(entry))
-        } catch (error: kotlinx.coroutines.CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            if (read(slot, id) != entry) throw IllegalStateException("Could not save the upload for restart recovery.", error)
-        }
-        return entry
     }
 
-    fun files(entry: Entry): List<CreatePostMedia> {
+    suspend fun files(entry: Entry): List<CreatePostMedia> {
         check(entry.submission.files.size == entry.data.size)
         return entry.submission.files.mapIndexed { index, metadata ->
+            val path = entry.batch?.let {
+                check(entry.data[index].isEmpty())
+                (storage as ProtectedMediaStorage).mediaPath(account, it, index, false)
+            }
             val file = ReadableMediaFile(
                 MediaFileHandle("${entry.id}:$index", metadata.displayName, metadata.mimeType, metadata.sizeBytes),
-                UploadInputProvider { StagedSource(entry.data[index], metadata.sizeBytes).buffered() },
+                UploadInputProvider {
+                    if (path == null) StagedSource(entry.data[index], metadata.sizeBytes).buffered()
+                    else {
+                        check(SystemFileSystem.metadataOrNull(path)?.size == metadata.sizeBytes) { "Incomplete staged file" }
+                        SystemFileSystem.source(path).buffered()
+                    }
+                },
                 PlatformMediaMetadata(durationMs = metadata.durationMs),
             )
             CreatePostMedia(file, metadata.trackTitle, metadata.trackArtist)
@@ -193,8 +239,16 @@ internal class PendingFeatureMedia(
     }
 
     suspend fun remove(slot: Slot, id: String) {
+        val saved = if (storage is ProtectedMediaStorage) read(slot, id) else null
         if (listing != null) storage.remove(account, jobKey(slot, id), id)
         storage.remove(account, slot.storageKey, id)
+        saved?.batch?.let { batch ->
+            // The manifest is the commit marker. Remove bytes only after retiring it.
+            if (read(slot, id) == null) for (index in saved.submission.files.indices) {
+                val path = (storage as ProtectedMediaStorage).mediaPath(account, batch, index, false)
+                SystemFileSystem.delete(path, mustExist = false)
+            }
+        }
         storage.remove(account, uploadKey(slot, id), id)
     }
 }

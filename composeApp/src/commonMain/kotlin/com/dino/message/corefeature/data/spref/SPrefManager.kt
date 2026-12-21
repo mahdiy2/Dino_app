@@ -13,11 +13,13 @@ import com.dino.message.corefeature.domain.session.AuthSessionStore
  */
 class SPrefManager constructor(
     private val secureStore: SecureKeyValueStore
-) : AuthSessionStore {
+) : AuthSessionStore, com.dino.message.corefeature.domain.session.LoginChangeSource {
+    override val verifiedPeers = VerifiedPeers(secureStore)
+
     // Process-local identity changes even when a new login reuses the same name and token.
     private val login = kotlinx.coroutines.flow.MutableStateFlow(Any())
     override fun loginIdentity(): Any = login.value
-    val loginChanges: kotlinx.coroutines.flow.Flow<Any> get() = login
+    override val loginChanges: kotlinx.coroutines.flow.Flow<Any> get() = login
 
     init {
         // Upgrade an already signed-in old-server session once, before concurrent recovery starts.

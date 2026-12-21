@@ -31,7 +31,7 @@ class IndexedDbAttachmentStageStorageTest {
 
         val first = IndexedDbAttachmentStageStorage(database)
         EncryptedConversationAttachmentStage(first, "alice", "private:bob")
-            .save("stable-id", "private caption", file, keys.publicKeyBase64)
+            .save("stable-id", "private caption", file, keys.publicKeyBase64, "a".repeat(64))
         val persisted = assertNotNull(first.read("alice", "private:bob"))
         assertFalse(persisted.contains("private.png"))
         assertFalse(persisted.contains("private caption"))
@@ -44,6 +44,7 @@ class IndexedDbAttachmentStageStorageTest {
         val restored = assertNotNull(sameStage.restore(keys.privateKeyBase64))
         try {
             assertEquals("stable-id", restored.id)
+            assertEquals("a".repeat(64), restored.recipientBinding)
             assertEquals("private caption", restored.caption)
             assertEquals("private.png", restored.file.handle.displayName)
             assertContentEquals(bytes, restored.file.openInput.open().use { it.readByteArray() })

@@ -18,6 +18,7 @@ import com.dino.message.corefeature.data.socket.SealedStoryReply
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -164,30 +165,77 @@ class ChatStorageRegressionTest {
         assertIndexExists(tableName = "group_messages", expectedIndex = "index_group_messages_groupId_timestamp_id")
     }
 
+    private fun installSchema(old: android.database.sqlite.SQLiteDatabase, version: Int) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val schema = instrumentation.context.assets
+            .open("${MessageDatabase::class.java.name}/$version.json")
+            .bufferedReader().use { JSONObject(it.readText()).getJSONObject("database") }
+
+        val entities = schema.getJSONArray("entities")
+        for (index in 0 until entities.length()) {
+            val entity = entities.getJSONObject(index)
+            val table = entity.getString("tableName")
+            old.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+            val indices = entity.optJSONArray("indices") ?: continue
+            for (indexPosition in 0 until indices.length()) {
+                old.execSQL(indices.getJSONObject(indexPosition).getString("createSql").replace("\${TABLE_NAME}", table))
+            }
+        }
+        val setup = schema.getJSONArray("setupQueries")
+        for (index in 0 until setup.length()) old.execSQL(setup.getString(index))
+        old.version = schema.getInt("version")
+    }
+
+    @Test
+    fun upgradeFrom19_preservesPendingReadAndBindsHistoryOnlyAfterProof() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "peer-upgrade-${UUID.randomUUID()}.db"
+        val owner = "acct:fixture:alice"
+        val peer = "a".repeat(64)
+        fun open() = MessageDatabase.configure(Room.databaseBuilder(context, MessageDatabase::class.java, name))
+        try {
+            context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { old ->
+                installSchema(old, 19)
+                old.execSQL("""
+                    INSERT INTO messages (account, messageId, chatId, senderOrReceiver, content, timestamp, messageType, isSeen)
+                    VALUES (?, 'm19', 'bob', 'bob', 'fixture', '2099-01-01T00:00:00Z', 'text', 1)
+                """.trimIndent(), arrayOf(owner))
+                old.execSQL("""
+                    INSERT INTO encrypted_inbox (account,messageId,conversation,ciphertext,pending,projected)
+                    VALUES (?, 'm19', 'private:bob', '{}', 2, 1)
+                """.trimIndent(), arrayOf(owner))
+            }
+            val migrated = open()
+            try {
+                val dao = migrated.messageDao()
+                val original = checkNotNull(dao.getMessageByMessageId("m19", owner))
+                assertNull(original.peerBinding)
+                assertNull(dao.getMessageByMessageId("m19", "acct:other:alice"))
+                dao.upsertMessagesByMessageId(listOf(original.copy(peerBinding = peer)))
+                dao.upsertMessagesByMessageId(listOf(original))
+                val conflict = runCatching {
+                    dao.upsertMessagesByMessageId(listOf(original.copy(peerBinding = "b".repeat(64))))
+                }.exceptionOrNull()
+                assertTrue(conflict is IllegalStateException)
+            } finally { migrated.close() }
+            val reopened = open()
+            try {
+                assertEquals(peer, reopened.messageDao().getMessageByMessageId("m19", owner)?.peerBinding)
+                val receipt = reopened.socketOutboundQueueDao().pending(owner).single()
+                assertEquals("m19", receipt.messageId)
+                assertEquals(2, receipt.pending)
+            } finally { reopened.close() }
+        } finally { context.deleteDatabase(name) }
+    }
+
     @Test
     fun upgradeFromVersion13_preservesMessagesAndQueues() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val name = "migration-${UUID.randomUUID()}.db"
-        val schema = instrumentation.context.assets
-            .open("${MessageDatabase::class.java.name}/13.json")
-            .bufferedReader().use { JSONObject(it.readText()).getJSONObject("database") }
-
         try {
             context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { old ->
-                val entities = schema.getJSONArray("entities")
-                for (index in 0 until entities.length()) {
-                    val entity = entities.getJSONObject(index)
-                    val table = entity.getString("tableName")
-                    old.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
-                    val indices = entity.getJSONArray("indices")
-                    for (indexPosition in 0 until indices.length()) {
-                        old.execSQL(indices.getJSONObject(indexPosition).getString("createSql").replace("\${TABLE_NAME}", table))
-                    }
-                }
-                val setup = schema.getJSONArray("setupQueries")
-                for (index in 0 until setup.length()) old.execSQL(setup.getString(index))
-                old.version = schema.getInt("version")
+                installSchema(old, 13)
                 old.execSQL("""
                     INSERT INTO messages (messageId, chatId, senderOrReceiver, content, timestamp, messageType, isSeen)
                     VALUES ('private-13', 'chat-a', 'alice', 'private payload', '2025-01-01T00:00:00Z', 'text', 0)

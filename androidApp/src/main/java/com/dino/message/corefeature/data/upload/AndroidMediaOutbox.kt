@@ -126,7 +126,7 @@ class AndroidMediaOutbox(
 
     // An orphan scan must not run between another process's mkdir and Room
     // commit. A process death releases the OS lock without removing any row.
-    private suspend fun <T> withStageFiles(action: suspend () -> T): T = staging.withLock {
+    private suspend inline fun <T> withStageFiles(action: suspend () -> T): T = staging.withLock {
         fileAccess.withLock {
             check(files.isDirectory || files.mkdirs() || files.isDirectory)
             java.io.RandomAccessFile(File(files, ".staging.lock"), "rw").use { file ->
@@ -146,6 +146,9 @@ class AndroidMediaOutbox(
 
     private companion object {
         val fileAccess = Mutex()
+        // A second descriptor for the same inode can release a process's POSIX
+        // lock on close. Serialize each stripe before opening its descriptor.
+        val transferClaims = Array(256) { Mutex() }
     }
 
     private fun recoverOwned(replace: Boolean) {
@@ -216,7 +219,12 @@ class AndroidMediaOutbox(
         }
         if (login !== session.loginIdentity() || account != session.messagingAccount()) return@flow
         onQueued(operationId)
-        val result = dao.observe(operationId).first {
+        if (kotlin.coroutines.coroutineContext[ReturnAfterStaging.Key] != null &&
+            (command is MediaSubmissionCommand.PrivateAttachment || command is MediaSubmissionCommand.GroupAttachment)
+        ) return@flow
+        val result = kotlinx.coroutines.flow.combine(session.loginChanges, dao.observe(operationId)) { active, row ->
+            row.takeIf { active === login && login === session.loginIdentity() }
+        }.first {
             it == null || !it.sameAdmission(admitted) || it.state != "pending"
         }
         if (login !== session.loginIdentity() || account != session.messagingAccount() ||
@@ -238,14 +246,22 @@ class AndroidMediaOutbox(
         }
     }
 
-    suspend fun retry(id: String) = staging.withLock {
-        val row = dao.get(id) ?: return@withLock
-        if (owns(row) && dao.reopenFailed(id) == 1) schedule(id, replace = true)
+    internal fun controlLogin() = session.loginIdentity()
+
+    suspend fun retry(row: MediaSubmissionRow, login: Any) = staging.withLock {
+        if (login === session.loginIdentity() && owns(row) && dao.resolve(row, discard = false)) {
+            schedule(row.id, replace = true)
+        }
     }
 
-    suspend fun remove(id: String) = staging.withLock {
-        val row = dao.get(id) ?: return@withLock
-        if (owns(row)) purge(row)
+    suspend fun remove(row: MediaSubmissionRow, login: Any) = withContext(io) {
+        withStageFiles {
+            if (login !== session.loginIdentity() || !owns(row)) return@withStageFiles
+            if (dao.resolve(row, discard = true)) {
+                work.cancel(row.id)
+                deleteFiles(row.id)
+            }
+        }
     }
 
     private suspend fun stage(id: String, command: MediaSubmissionCommand, media: List<CreatePostMedia>, sessionId: String, login: Any) =
@@ -301,7 +317,28 @@ class AndroidMediaOutbox(
     suspend fun process(id: String, attempt: Int): MediaWorkOutcome {
         if (!running.add(id)) return MediaWorkOutcome.Retry
         return try {
-            transfers.withPermit { processOwned(id, attempt) }
+            transfers.withPermit {
+                withContext(io) {
+                    val stripe = id.hashCode() and 255
+                    val local = transferClaims[stripe]
+                    if (!local.tryLock()) return@withContext MediaWorkOutcome.Retry
+                    try {
+                        check(files.isDirectory || files.mkdirs() || files.isDirectory)
+                        java.io.RandomAccessFile(File(files, ".transfer-$stripe.lock"), "rw").use { file ->
+                            val claim = file.channel.tryLock() ?: return@withContext MediaWorkOutcome.Retry
+                            try {
+                                processOwned(id, attempt)
+                            } finally {
+                                claim.release()
+                            }
+                        }
+                    } finally {
+                        local.unlock()
+                    }
+                }
+            }
+        } catch (_: java.io.IOException) {
+            MediaWorkOutcome.Retry
         } finally {
             running.remove(id)
         }
@@ -350,7 +387,9 @@ class AndroidMediaOutbox(
             if (tokenFor(row) == null) return MediaWorkOutcome.Retry
             when (replayCapability()) {
                 null -> return retryOrFail(row, attempt, "Upload service is temporarily unavailable".asStringResourceContent())
-                false -> return fail(row, "This server does not support resumable media submissions".asStringResourceContent())
+                false -> return if (stored.command is MediaSubmissionCommand.PrivateAttachment ||
+                    stored.command is MediaSubmissionCommand.GroupAttachment) MediaWorkOutcome.Retry
+                    else fail(row, "This server does not support resumable media submissions".asStringResourceContent())
                 true -> Unit
             }
 
@@ -419,7 +458,7 @@ class AndroidMediaOutbox(
                 "client_message_id" to JsonPrimitive(row.id),
                 "attachment" to attachmentFields,
             )).toString()
-            val handedOff = staging.withLock {
+            val handedOff = withStageFiles {
                 currentCoroutineContext().ensureActive()
                 if (!current()) throw MediaReplayAccountChanged()
                 if (!stillPending(row)) return MediaWorkOutcome.Complete
@@ -430,9 +469,11 @@ class AndroidMediaOutbox(
                 return retryOrFail(row, attempt, "Could not queue the uploaded message".asStringResourceContent())
             }
         }
-        if (finish(row, "complete") == 1) {
-            if (stored.command is MediaSubmissionCommand.Post && owns(row)) session.markThreadRefreshAfterPost()
-            deleteFiles(row.id)
+        withStageFiles {
+            if (finish(row, "complete") == 1) {
+                if (stored.command is MediaSubmissionCommand.Post && owns(row)) session.markThreadRefreshAfterPost()
+                deleteFiles(row.id)
+            }
         }
         return MediaWorkOutcome.Complete
     }
@@ -527,12 +568,6 @@ class AndroidMediaOutbox(
     private suspend fun fail(row: MediaSubmissionRow, reason: StringResourceContent): MediaWorkOutcome {
         finish(row, "retryable", Json.encodeToString(reason))
         return MediaWorkOutcome.Complete
-    }
-
-    private suspend fun purge(row: MediaSubmissionRow) {
-        work.cancel(row.id)
-        dao.delete(row.id)
-        deleteFiles(row.id)
     }
 
     private fun directory(id: String): File = File(files, UUID.fromString(id).toString())

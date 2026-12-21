@@ -7,6 +7,19 @@ import kotlin.test.assertTrue
 import kotlin.test.Test
 
 class ContactsDeltaReducerTest {
+    @Test
+    fun readingAnOlderConversationDoesNotChangeRecencyDuringRefresh() {
+        val recent = MessageList("alice", "Alice", time = "2026-04-20T12:00:00+01:00")
+        val old = MessageList("bob", "Bob", time = "2026-04-20T10:00:00Z", newMessage = true)
+        val read = ContactsDeltaReducer.apply(listOf(recent, old), "bob", false, old.time, "text")
+        assertEquals(listOf("alice", "bob"), read.contacts.map { it?.username })
+        assertFalse(read.contacts.last()!!.newMessage)
+        val refreshed = ContactsDeltaReducer.mergePage(
+            read.contacts, listOf(recent, old), true, setOf("bob"), emptySet(),
+        )
+        assertEquals(read.contacts, refreshed)
+    }
+
 
     @Test
     fun overlappingOffsetPageCannotDuplicateOrRewindLiveContacts() {

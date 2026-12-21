@@ -1,6 +1,7 @@
 package com.dino.message.threadfeature.data.remote
 
 import kotlinx.coroutines.ensureActive
+import com.dino.message.corefeature.domain.session.visibleWhileLoggedIn
 import com.dino.message.corefeature.data.upload.currentMediaReplayRequest
 import com.dino.message.corefeature.data.upload.currentMediaUploadProgress
 import com.dino.message.corefeature.data.upload.trackMediaUpload
@@ -688,8 +689,9 @@ class ThreadApiServiceImpl constructor(
     ) {
         journal.recover(sPrefManager, appClock.currentTimeMillis()) { story, text, id ->
             val key = sPrefManager.getPublicKey()
-            if (!current()) return@recover false
-            val result = postReply(story, text, id) {
+            fun eligible() = journal.automaticAt(id, appClock.currentTimeMillis())
+            if (!current() || !eligible()) return@recover false
+            val result = postReply(story, text, id, eligible = ::eligible) {
                 current() && key == sPrefManager.getPublicKey() && sPrefManager.canSendEncryptedMessages()
             }
             if (current() && result.permanent()) journal.pause(account, id)
@@ -737,11 +739,7 @@ class ThreadApiServiceImpl constructor(
         val account = sPrefManager.messagingAccount() ?: return kotlinx.coroutines.flow.flowOf(emptyList())
         val login = sPrefManager.loginIdentity()
         val rows = storyReplies?.saved(account, after) ?: return kotlinx.coroutines.flow.flowOf(emptyList())
-        return kotlinx.coroutines.flow.flow {
-            rows.collect {
-                emit(if (login === sPrefManager.loginIdentity() && account == sPrefManager.messagingAccount()) it else emptyList())
-            }
-        }
+        return sPrefManager.visibleWhileLoggedIn(login, account, rows)
     }
 
     override suspend fun resolveReply(id: String, cancel: Boolean): Boolean {
@@ -766,7 +764,7 @@ class ThreadApiServiceImpl constructor(
             key == sPrefManager.getPublicKey() && sPrefManager.canSendEncryptedMessages()
         if (!current()) return Resource.Error("Session changed.".asStringResourceContent())
         return journal.attempt(sPrefManager, account, id, manual = true) { story, body, operation ->
-            val result = postReply(story, body, operation, ::current)
+            val result = postReply(story, body, operation, current = ::current)
             if (current()) {
                 if (result is Resource.Success) journal.accepted(account, operation)
                 else if (result.permanent()) journal.pause(account, operation)
@@ -815,7 +813,7 @@ class ThreadApiServiceImpl constructor(
             if (!current()) return Resource.Error("Session changed.".asStringResourceContent())
             onSaved()
         }
-        if (journal == null) return postReply(storyId, replyText, operationId, ::current)
+        if (journal == null) return postReply(storyId, replyText, operationId, current = ::current)
         return try {
             submitSaved(checkNotNull(partition), operationId, identity, key)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -826,13 +824,16 @@ class ThreadApiServiceImpl constructor(
     }
 
     private suspend fun postReply(
-        storyId: Long, replyText: String, operationId: String, current: () -> Boolean,
+        storyId: Long, replyText: String, operationId: String,
+        eligible: () -> Boolean = { true }, current: () -> Boolean,
     ): Resource<StoryReplyResult> {
         val result = httpAPIUtil.callAPIWithErrorHandling<StoryReplyResult, StoryReplyResponse>(
             callAPI = {
                 val token = sPrefManager.getToken()
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                check(current())
+                // Recheck the window on each HTTP attempt. A matching late ACK
+                // still settles a request which was eligible when it started.
+                check(current() && eligible())
                 val route = if (operationId.startsWith("v2-")) ThreadRoute.DurableStoryReply else ThreadRoute.StoryReply
                 httpClient.post(route.url) {
                     contentType(ContentType.Application.Json)

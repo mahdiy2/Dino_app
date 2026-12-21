@@ -258,7 +258,15 @@ val coreModule = module {
             appLogger = get(),
         )
     }
-    single { RoomSocketOutboundQueueStore(get(), get<SPrefManager>()::upgradedLogins) }
+    single {
+        RoomSocketOutboundQueueStore(
+            get(),
+            com.dino.message.corefeature.data.socket.FileStoryReplyClaims {
+                File(androidContext().noBackupFilesDir, "reply-claims")
+            },
+            get<SPrefManager>()::upgradedLogins,
+        )
+    }
     single<SocketOutboundQueueStore> { get<RoomSocketOutboundQueueStore>() }
     single { com.dino.message.corefeature.data.socket.StoryReplyJournal(get<RoomSocketOutboundQueueStore>(), get(), { owner, key -> get<StoredAccountKeyRecovery>().previousDraftKey(owner, key) }) }
     single {

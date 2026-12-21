@@ -325,6 +325,7 @@ private final class BackgroundAttachments: NSObject, IosAttachmentUploader, URLS
     private var bodies: [Int: Data] = [:]
     private var rejectedResponses = Set<Int>()
     private let responseLimit = 1024 * 1024
+    private let receiptValidator = IosAttachmentReceiptValidator()
     private var finishEvents: [() -> Void] = []
     private var lastCleanup = Date.distantPast
     private lazy var session: URLSession = {
@@ -486,9 +487,9 @@ private final class BackgroundAttachments: NSObject, IosAttachmentUploader, URLS
 
     private func attachmentBody(_ data: Data) -> String? {
         guard data.count <= responseLimit,
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              object["attachment"] is [String: Any] else { return nil }
-        return String(data: data, encoding: .utf8)
+              let body = String(data: data, encoding: .utf8),
+              receiptValidator.isValid(body: body) else { return nil }
+        return body
     }
 
     private func resolve(_ key: String, status: Int, body: String?) {

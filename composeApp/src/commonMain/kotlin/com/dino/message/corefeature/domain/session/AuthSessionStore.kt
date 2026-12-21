@@ -1,6 +1,25 @@
 package com.dino.message.corefeature.domain.session
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+
+interface LoginChangeSource {
+    val loginChanges: Flow<Any>
+}
+
+/** An idle database need not emit again when its screen loses the login. */
+fun <T> AuthSessionStore.visibleWhileLoggedIn(
+    login: Any, account: String, rows: Flow<List<T>>,
+): Flow<List<T>> {
+    val changes = (this as? LoginChangeSource)?.loginChanges ?: flowOf(login)
+    return combine(changes, rows) { active, items ->
+        if (active === login && loginIdentity() === login && messagingAccount() == account) items else emptyList()
+    }
+}
+
 interface AuthSessionStore {
+    val verifiedPeers: com.dino.message.corefeature.data.spref.VerifiedPeers? get() = null
     fun messagingAccount(): String? = getUsername()
     fun loginIdentity(): Any = this
     fun setToken(token: String)

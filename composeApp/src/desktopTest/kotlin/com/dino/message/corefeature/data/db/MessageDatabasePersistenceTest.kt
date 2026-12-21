@@ -334,6 +334,23 @@ class MessageDatabasePersistenceTest {
 
 
     @Test
+    fun peerProofSurvivesLegacyUpdatesAndRejectsConflictingReassignment() = runTest {
+        withDatabase { db ->
+            val owner = "acct:${"a".repeat(64)}:alice"
+            val chat = com.dino.message.chatfeature.data.repository.RoomChatMessageStore(db.messageDao(), owner)
+            val row = privateMessage("mid", "content", "1").toDomainEntity()
+            val stamped = row.copy(peerBinding = "b".repeat(64))
+            chat.upsertMessagesByMessageId(listOf(row))
+            chat.upsertMessagesByMessageId(listOf(stamped))
+            chat.upsertMessagesByMessageId(listOf(row))
+            kotlin.test.assertFailsWith<IllegalStateException> {
+                chat.upsertMessagesByMessageId(listOf(row.copy(peerBinding = "c".repeat(64))))
+            }
+            assertEquals(stamped.peerBinding, chat.getMessages(row.chatId, 5, 0).single().peerBinding)
+        }
+    }
+
+    @Test
     fun retiredProjectionCannotCommitOrHideReplayAfterLogout() = runTest {
         withDatabase { db ->
             val owner = "acct:${"a".repeat(64)}:alice"
@@ -429,6 +446,43 @@ class MessageDatabasePersistenceTest {
             assertEquals(original, store.unprojected("alice", "private:bob").first().single())
             store.stage("alice", listOf(original.copy(id = "earlier")))
             assertEquals(setOf("earlier", "mid"), store.pending("alice")?.ids?.toSet())
+        }
+    }
+
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun arrivalsDuringReceiptWaitDoNotReplayTheHeadBeforeConfirmation() = runTest {
+        withDatabase { db ->
+            val store = RoomSocketOutboundQueueStore(db.socketOutboundQueueDao())
+            var batch = ReceiptBatch(false, listOf("first"))
+            val probe = object : com.dino.message.corefeature.data.socket.MessageInboxStore by store {
+                override suspend fun pending(account: String) = batch
+                override suspend fun confirm(account: String, batch: ReceiptBatch) = Unit
+                override suspend fun stage(account: String, arrivals: List<EncryptedArrival>) = Unit
+                override fun hasPendingReceipts(account: String) = kotlinx.coroutines.flow.emptyFlow<Boolean>()
+            }
+            val emitted = mutableListOf<String>()
+            val inbox = MessageInbox(probe, backgroundScope) { _, event, payload ->
+                check(event == "receipts_v2")
+                emitted.add(payload["message_ids"].toString())
+                true
+            }
+            inbox.receive("alice", "connected", Json.parseToJsonElement(
+                """{"username":"alice","messaging_version":2}""").jsonObject)
+            testScheduler.advanceTimeBy(100)
+            repeat(10) { i ->
+                inbox.receive("alice", "new_message", Json.parseToJsonElement(
+                    """{"from":"bob","message_id":"next$i","message":"fixture","encrypted_key":"fixture"}""").jsonObject)
+                testScheduler.advanceTimeBy(100)
+            }
+            assertEquals(listOf("""["first"]"""), emitted)
+            batch = ReceiptBatch(true, listOf("next"))
+            inbox.receive("alice", "receipts_confirmed_v2", Json.parseToJsonElement(
+                """{"username":"alice","message_ids":["first"],"read":false}""").jsonObject)
+            testScheduler.advanceTimeBy(100)
+            assertEquals(listOf("""["first"]""", """["next"]"""), emitted)
+            testScheduler.advanceTimeBy(7100)
+            assertEquals(3, emitted.size)
         }
     }
 
@@ -691,6 +745,7 @@ class MessageDatabasePersistenceTest {
             assertEquals("private content", privateMessage.content)
             assertEquals("group content", groupMessage.content)
             assertNull(privateMessage.reactionsJson)
+            assertNull(privateMessage.peerBinding)
             assertNull(groupMessage.reactionsJson)
             assertEquals("queue-v12", database.socketOutboundQueueDao().getAll().single().queueId)
             assertEquals("crash-v12", database.crashLogDao().getOldestPending(1).single().eventId)

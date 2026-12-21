@@ -12,9 +12,12 @@ import java.lang.reflect.Proxy
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
+import com.dino.message.corefeature.domain.session.visibleWhileLoggedIn
 import com.dino.message.corefeature.data.remote.createAppHttpClient
 import com.dino.message.corefeature.data.remote.CommonNetworkExceptionClassifier
 import com.dino.message.corefeature.data.remote.util.HttpAPIUtil
@@ -31,6 +34,56 @@ import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class TextSubmissionTest {
+    @Test fun verifiedDestinationsSurviveRestartOnlyForTheOriginalOwner() {
+        val dir = Files.createTempDirectory("peer-directory")
+        try {
+            fun reopen() = com.dino.message.corefeature.data.spref.VerifiedPeers(
+                com.dino.message.corefeature.data.spref.DesktopEncryptedSecureKeyValueStore(dir.resolve("session")))
+            val owner = "acct:${"a".repeat(64)}:alice"
+            val peer = "b".repeat(64)
+            reopen().record(owner, "bob", peer)
+            assertEquals(peer, reopen().read(owner, "bob"))
+            assertNull(reopen().read(owner, "other"))
+            assertNull(reopen().read("acct:${"c".repeat(64)}:alice", "bob"))
+            reopen().record("alice", "bob", peer)
+            assertNull(reopen().read("alice", "bob"))
+            reopen().record(owner, "bob", null)
+            assertNull(reopen().read(owner, "bob"))
+        } finally { dir.toFile().deleteRecursively() }
+    }
+
+    @Test
+    fun idleSavedControlsClearOnRetirementEvenWhenTheSameAccountImmediatelyReturns() = runBlocking {
+        val dir = Files.createTempDirectory("idle-reply-controls")
+        try {
+            val store = com.dino.message.corefeature.data.spref.DesktopEncryptedSecureKeyValueStore(dir.resolve("session"))
+            val session = com.dino.message.corefeature.data.spref.SPrefManager(store)
+            fun signIn() {
+                session.setUsername("alice")
+                session.setToken("fixture")
+                session.setUserLogIn(true)
+            }
+            signIn()
+            val login = session.loginIdentity()
+            val account = checkNotNull(session.messagingAccount())
+            val rows = kotlinx.coroutines.flow.MutableStateFlow(listOf(SavedReply("local", 9, false)))
+            val visible = session.visibleWhileLoggedIn(login, account, rows)
+            val shown = CompletableDeferred<Unit>()
+            val cleared = async {
+                visible.first { if (it.isNotEmpty()) shown.complete(Unit); it.isEmpty() }
+            }
+            withTimeout(5_000) { shown.await() }
+            session.clearAuthSession()
+            signIn()
+            assertTrue(withTimeout(5_000) { cleared.await() }.isEmpty())
+            assertTrue(visible.first().isEmpty())
+            assertEquals(1, rows.value.size)
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+        Unit
+    }
+
     @Test
     fun savedReplyControlsRespectAutomaticWindowAndOperationFormat() {
         val now = 1_800_000_000_000L
@@ -126,16 +179,18 @@ class TextSubmissionTest {
             val legacy = journal.begin(session, "alice", 10, "held fixture")
             val caption = TextSubmission.stage(crypto, session, "alice", "attachment", null, 7,
                 "caption fixture", null, null, null, attachment = true)
+            val privateCaption = TextSubmission.stage(crypto, session, "alice", "private-media", "bob", null,
+                "caption fixture", null, null, null, attachment = true, recipientBinding = "a".repeat(64))
             val recipient = crypto.generateRsaKeyPair()
             val draft = TextSubmission.stage(crypto, session, "alice", "retained", "bob", null,
-                "rotated fixture", null, null, null)
+                "rotated fixture", null, null, null, recipientBinding = "a".repeat(64))
             assertTrue(rows.insert(SocketOutboundQueueRecord("retained", "send_message", account,
                 "json_object", draft.toString(), "retained", 0, 0, 1)))
             var lookups = 0
             val chats = stub<ChatApiService> {
                 check(it == "getReceiverPublicKey")
                 lookups++
-                Resource.Success(ReceiverPublicKey(recipient.publicKeyBase64))
+                Resource.Success(ReceiverPublicKey(recipient.publicKeyBase64, "a".repeat(64)))
             }
             val preparer = TextPreparer(session, crypto, chats, stub { error(it) }, recovery::previousDraftKey)
             val first = assertNotNull(preparer.prepare(draft, rows, "retained"))
@@ -147,8 +202,16 @@ class TextSubmissionTest {
             assertNull(preparer.renewAttachment(caption))
             journal.recover(session, now) { _, _, _ -> error("wrong owner") }
             activate('a', active)
+            val media = assertNotNull(preparer.renewAttachment(privateCaption))
+            assertEquals(JsonPrimitive("mixed"), media["type"])
+            val voiceOnly = TextSubmission.stage(crypto, session, "alice", "voice-only", null, 7,
+                "", null, null, null, attachment = true)
+            assertFalse("type" in voiceOnly)
+            assertEquals(privateCaption["_local_recipient"], media["_local_recipient"])
+            assertEquals(privateCaption["client_message_id"], media["client_message_id"])
             val renewed = assertNotNull(preparer.renewAttachment(caption))
             assertTrue(renewed["sender_public_key"] == JsonPrimitive(active.publicKeyBase64))
+            assertEquals(JsonPrimitive("mixed"), renewed["type"])
             assertEquals(JsonPrimitive("attachment"), renewed["client_message_id"])
             assertEquals(JsonPrimitive(7), renewed["group_id"])
             assertFalse("caption fixture" in renewed.toString())
@@ -168,6 +231,9 @@ class TextSubmissionTest {
                 wire.getValue("encrypted_key").jsonPrimitive.content,
                 crypto.decodePrivateKey(recipient.privateKeyBase64)) == "rotated fixture")
             assertTrue(wire == preparer.prepare(draft, rows, "retained"))
+            rows.reject(account, "retained", "recipient_changed")
+            val held = rows.observe(account, "private:bob").first().single()
+            assertEquals("rotated fixture", preparer.reviewHeld(rows, account, "bob", held))
             assertEquals(2, lookups)
             val sent = mutableListOf<String>()
             journal.recover(session, now) { story, body, operation ->
@@ -328,8 +394,9 @@ class TextSubmissionTest {
             val logger = stub<AppLogger> { Unit }
             val util = HttpAPIUtil(session, CommonNetworkExceptionClassifier, logger, UiEventBus(),
                 appConfig = stub { false })
+            var clock: () -> Long = { now }
             val api = ThreadApiServiceImpl(http, session, util, stub { Unit }, stub { "" },
-                appClock = stub { now }, appLogger = logger, base64Codec = codec, storyReplies = journal)
+                appClock = stub { clock() }, appLogger = logger, base64Codec = codec, storyReplies = journal)
             ready = false
             assertFalse(api.recoverSavedReplies())
             val job = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
@@ -365,6 +432,17 @@ class TextSubmissionTest {
                 assertTrue(api.recoverSavedReplies())
                 assertEquals(4, requests.size)
                 assertEquals(2, store.savedReplies(account).first().size)
+
+                // The scan and claim are eligible. Cross the deadline immediately before HTTP.
+                val boundary = journal.begin(session, "alice", 9, "deadline", now - 86_400_000)
+                var calls = 0
+                clock = { if (++calls <= 3) now else now + 1 }
+                assertTrue(api.recoverSavedReplies())
+                assertEquals(4, requests.size)
+                assertTrue(store.savedReplies(account).first().any { it.operationId == boundary })
+                assertTrue(api.resolveReply(boundary, cancel = false))
+                assertEquals(boundary, requests.last())
+                assertEquals(5, requests.size)
             } finally {
                 job.cancelAndJoin()
             }
@@ -423,7 +501,27 @@ class TextSubmissionTest {
             assertFalse(sent)
             cancelRead = false
             assertEquals(operation, journal.attempt(session, account, operation, true) { _, _, id -> id })
-            assertTrue(journal.cancel(account, operation))
+            val second = buildMessageDatabase(dir.resolve("messages.db").toString())
+            try {
+                val competing = StoryReplyJournal(RoomSocketOutboundQueueStore(second.socketOutboundQueueDao()), crypto)
+                journal.attempt(session, account, operation, false) { _, _, id ->
+                    assertFalse(competing.cancel(account, id))
+                    assertNull(competing.attempt(session, account, id, true) { _, _, _ -> true })
+                    competing.recover(session, now) { _, _, _ -> sent = true; true }
+                }
+                assertFalse(sent)
+                val stale = StoryReplyJournal(object : StoryReplyStore by store {
+                    override suspend fun findReply(account: String, key: String?, id: String, manual: Boolean): PendingStoryReply? {
+                        val row = store.findReply(account, key, id, manual)
+                        competing.pause(account, id)
+                        return row
+                    }
+                }, crypto)
+                assertNull(stale.attempt(session, account, operation, false) { _, _, _ -> true })
+                assertTrue(competing.cancel(account, operation))
+            } finally {
+                second.close()
+            }
             assertFalse(journal.pendingRecovery(account, now))
             assertEquals(55, store.unfinished(account, 10, pair.publicKeyBase64).size)
         } finally {
@@ -455,12 +553,13 @@ class TextSubmissionTest {
             }
         }
         var available = false
+        var binding: String? = "a".repeat(64)
         var recipient = bob
         var calls = 0
         val chats = stub<ChatApiService> {
             check(it == "getReceiverPublicKey")
             calls++
-            if (available) Resource.Success(ReceiverPublicKey(recipient.publicKeyBase64))
+            if (available) Resource.Success(ReceiverPublicKey(recipient.publicKeyBase64, binding))
             else Resource.Loading<ReceiverPublicKey>()
         }
         var isPublic = false
@@ -473,7 +572,7 @@ class TextSubmissionTest {
         val preparer = TextPreparer(session, crypto, chats, groups)
         suspend fun stage(group: Boolean) = TextSubmission.stage(crypto, session, "alice",
             if (group) "g" else "p", if (group) null else "bob", if (group) 9 else null,
-            "private draft", "parent", "bob", "reply preview")
+            "private draft", "parent", "bob", "reply preview", recipientBinding = "a".repeat(64))
         privateKey = null
         assertFails { stage(false) }
         privateKey = alice.privateKeyBase64
@@ -651,18 +750,77 @@ class TextSubmissionTest {
                 assertEquals("post", publicWire.field("type"))
                 assertTrue(publicWire.keys.none { it.startsWith("_local_") })
                 assertNull(preparer.prepare(Json.parseToJsonElement(store.loadDraft("alice", "g")!!).jsonObject, store, "g"))
-                assertFalse(store.invalidateWire("eve", "p"))
-                assertTrue(store.invalidateWire("alice", "p"))
+                assertFalse(store.invalidateWire("eve", "p", original!!.field("wire_id")))
+                assertTrue(store.invalidateWire("alice", "p", original!!.field("wire_id")))
                 assertNull(preparer.prepare(saved, store, "p"))
                 available = true
                 recipient = crypto.generateRsaKeyPair()
+                val snapshot = assertNotNull(store.loadDraft("alice", "p"))
+                for (other in listOf("b".repeat(64), null)) {
+                    binding = other
+                    var retryable = false
+                    val probe = assertNotNull(preparer.prepare(saved, store, "p") { retryable = true })
+                    assertEquals(other == null, retryable)
+                    assertEquals(setOf("to", "client_message_id", "sender_public_key", "reconcile_only"), probe.keys)
+                    assertEquals(snapshot, store.loadDraft("alice", "p"))
+                }
+                binding = "a".repeat(64)
+                val arrived = CompletableDeferred<Unit>()
+                val resume = CompletableDeferred<Unit>()
+                val contender = object : SocketOutboundQueueStore by store, PreparedTextStore by store {
+                    override suspend fun saveDraft(owner: String, id: String, expected: String, payload: String): Boolean {
+                        arrived.complete(Unit)
+                        resume.await()
+                        return store.saveDraft(owner, id, expected, payload)
+                    }
+                }
+                val late = async { preparer.prepare(saved, contender, "p") }
+                withTimeout(10_000) { arrived.await() }
                 val refreshed = assertNotNull(preparer.prepare(saved, store, "p"))
+                resume.complete(Unit)
+                assertNull(late.await())
+                assertEquals(binding, refreshed.field("recipient_binding"))
+                assertFalse(store.saveDraft("alice", "p", snapshot, saved.toString()))
+                assertFalse(store.invalidateWire("alice", "p", original!!.field("wire_id")))
+                assertEquals(refreshed, preparer.prepare(saved, store, "p"))
                 assertEquals("p", refreshed.field("client_message_id"))
                 assertEquals(recipient.publicKeyBase64, refreshed.field("recipient_public_key"))
                 assertEquals("private draft", crypto.decryptMessage(refreshed.field("message"),
                     refreshed.field("encrypted_key"), crypto.decodePrivateKey(recipient.privateKeyBase64)))
+                store.reject("alice", "p", "recipient_changed")
+                store.updateRetryState("p", 8, 1)
+                assertNull(store.loadDraft("alice", "p"))
+                val held = store.observe("alice", "private:bob").first().single()
+                assertEquals("recipient_changed", held.failure)
+                val beforeReview = calls
+                assertNull(preparer.reviewHeld(store, "eve", "bob", held))
+                assertNull(preparer.reviewHeld(store, "alice", "other", held))
+                assertEquals("private draft", preparer.reviewHeld(store, "alice", "bob", held))
+                assertEquals(beforeReview, calls)
+                assertNull(store.loadDraft("alice", "p"))
+                assertFalse(store.saveDraft("alice", "p", snapshot, saved.toString()))
+                assertTrue(store.resolve("alice", "p", false))
+                assertNull(preparer.reviewHeld(store, "alice", "bob", held))
+                assertEquals(refreshed, preparer.prepare(saved, store, "p"))
                 store.resolve("alice", "p", true)
                 assertNull(preparer.prepare(saved, store, "p"))
+                val unbound = JsonObject(saved - "_local_recipient")
+                assertTrue(store.insert(SocketOutboundQueueRecord("legacy", "send_message", "alice",
+                    "json_object", unbound.toString(), "legacy", 0, 0, 3)))
+                val probe = assertNotNull(preparer.prepare(unbound, store, "legacy"))
+                assertEquals(JsonPrimitive(true), probe["reconcile_only"])
+                assertFalse("message" in probe || "attachment" in probe)
+                store.reject("alice", "legacy", "recipient_unverified")
+                val tampered = store.observe("alice", "private:bob").first().single()
+                assertNull(preparer.reviewHeld(store, "alice", "bob", tampered))
+                val offline = TextSubmission.stage(crypto, session, "alice", "offline", "bob", null,
+                    "offline fixture", null, null, null)
+                assertTrue(store.insert(SocketOutboundQueueRecord("offline", "send_message", "alice",
+                    "json_object", offline.toString(), "offline", 0, 0, 4)))
+                store.reject("alice", "offline", "recipient_unverified")
+                val local = store.observe("alice", "private:bob").first().single { it.queueId == "offline" }
+                assertEquals("offline fixture", preparer.reviewHeld(store, "alice", "bob", local))
+                assertNull(store.loadDraft("alice", "offline"))
             }
         } finally {
             path.parent.toFile().deleteRecursively()

@@ -6,6 +6,7 @@ import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.RoomDatabase
 import kotlinx.coroutines.flow.Flow
 
@@ -48,6 +49,16 @@ interface MediaSubmissionDao {
         AND createdAt = :created AND command = :command AND owner = :owner""")
     suspend fun finish(id: String, owner: String, session: String, created: Long, command: String,
                        state: String, failure: String? = null): Int
+
+    // A result checkpoint or replacement after the dialog opened invalidates
+    // consent. Read and mutate in the same Room write transaction.
+    @Transaction
+    suspend fun resolve(expected: MediaSubmissionRow, discard: Boolean): Boolean {
+        if (get(expected.id) != expected) return false
+        if (!discard) return reopenFailed(expected.id) == 1
+        delete(expected.id)
+        return true
+    }
 
     @Query("UPDATE media_submissions SET state = 'pending', failure = NULL WHERE id = :id AND state = 'retryable'")
     suspend fun reopenFailed(id: String): Int

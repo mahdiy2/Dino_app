@@ -199,6 +199,10 @@ internal object MessageDatabaseMigrationSql {
             "CREATE INDEX IF NOT EXISTS index_story_reply_operations_account_story ON story_reply_operations (account, story)",
         ),
     )
+    val MIGRATION_19_20 = SqlMigrationSpec(19, 20, listOf(
+        "ALTER TABLE messages ADD COLUMN peerBinding TEXT",
+    ))
+
     val MIGRATION_18_19 = SqlMigrationSpec(18, 19, listOf(
         "ALTER TABLE story_reply_operations ADD COLUMN paused INTEGER NOT NULL DEFAULT 0",
     ))

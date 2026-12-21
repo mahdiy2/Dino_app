@@ -141,6 +141,9 @@ class AppSocketManager constructor(
         restored
     }
 
+    override suspend fun reviewHeld(account: String, peer: String, item: com.dino.message.corefeature.data.socket.PendingSubmission): String? =
+        preparer?.reviewHeld(socketOutboundQueueStore, account, peer, item)
+
     override suspend fun resolveSubmission(account: String, id: String, cancel: Boolean) {
         val login = recoveryIdentity()
         persistence.withLock {
@@ -277,13 +280,16 @@ class AppSocketManager constructor(
                         ?: awaitingAcceptance.keys.singleOrNull { it.substringAfter(':').substringAfter(':') == cid }
                         ?: return@RealtimeSocketListener
                     val id = awaitingAcceptance[key] ?: return@RealtimeSocketListener
+                    if (outboundRetryQueue.retryBoundRejection(id, reason)) return@RealtimeSocketListener
                     outboundScope.launch {
                         try {
                             persistence.withLock {
                                 if (synchronized(lock) { !currentSocket() ||
                                         awaitingAcceptance[key] != id || loadedOwner != currentQueueOwner() }) return@launch
                                 if (reason == "stale_recipient_key" && socketOutboundQueueStore is PreparedTextStore &&
-                                    socketOutboundQueueStore.invalidateWire(socketOwner, id)) {
+                                    "wire_id" in data) {
+                                    socketOutboundQueueStore.invalidateWire(socketOwner, id,
+                                        (data["wire_id"] as? JsonPrimitive)?.content.orEmpty())
                                     synchronized(lock) {
                                         if (currentSocket() && awaitingAcceptance[key] == id) {
                                             awaitingAcceptance.remove(key)
@@ -761,8 +767,9 @@ class AppSocketManager constructor(
             }
         }
 
+        var temporaryProbe = false
         val prepared = if (payload?.containsKey(TextSubmission.DRAFT) == true) {
-            preparer?.prepare(payload, socketOutboundQueueStore, readyItem.queueId) ?: run {
+            preparer?.prepare(payload, socketOutboundQueueStore, readyItem.queueId) { temporaryProbe = true } ?: run {
                 handleOutboundFailure(readyItem, "awaiting encryption dependencies")
                 null
             }
@@ -779,11 +786,12 @@ class AppSocketManager constructor(
             stillQueued && loadedOwner == currentQueueOwner() && belongsToCurrentMediaSession(readyItem.dedupeKey) &&
                 authToken == requestedSocketToken() &&
                 if (isEncrypted) {
-                    val json = checkNotNull(prepared)
+                    val json = SocketRetryPolicy.privateWire(readyItem.event, checkNotNull(prepared))
+                    outboundRetryQueue.notePrivateAttempt(readyItem.queueId, json, temporaryProbe)
                     val key = sprefManager.getPublicKey()
                     sprefManager.canSendEncryptedMessages() &&
                         SocketRetryPolicy.canReplayWithKey(json, key, sprefManager.allowsLegacyEncryptedQueue()) &&
-                        emitImmediate(readyItem.event, SocketRetryPolicy.bindMessagingKey(json, checkNotNull(key)))
+                        emitImmediate(SocketRetryPolicy.wireEvent(readyItem.event, json), SocketRetryPolicy.bindMessagingKey(json, checkNotNull(key)))
                 } else emitImmediate(readyItem.event, readyItem.payload)
         }
         if (emitted && SocketRetryPolicy.requiresRetry(readyItem.event)) {

@@ -135,6 +135,55 @@ class AndroidMediaOutboxTest {
     }
 
     @Test
+    fun competingOutboxesCannotTransferAnOperationTogetherAndCancellationReleasesClaim() = runTest {
+        val db = MemoryDao()
+        val session = authenticatedSession()
+        val work = TestWork()
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var attempts = 0
+        val executor = MediaSubmissionExecutor { _, _ ->
+            attempts++
+            if (attempts == 1) {
+                started.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            }
+            Resource.Error("Offline".asStringResourceContent())
+        }
+        val first = outbox(db, session, work, this, executor) { true }
+        val second = outbox(db, session, work, this, executor) { true }
+        kotlinx.coroutines.withContext(ReturnAfterStaging) {
+            first.submit(MediaSubmissionCommand.PrivateAttachment("bob", """{"to":"bob"}"""),
+                listOf(source()), StoryUploadResult.serializer(), operationId = OPERATION).collect {}
+        }
+        val upload = launch { first.process(OPERATION, 0) }
+        started.await()
+        assertEquals(MediaWorkOutcome.Retry, second.process(OPERATION, 1))
+        assertEquals(1, attempts)
+        upload.cancelAndJoin()
+        assertEquals(MediaWorkOutcome.Retry, second.process(OPERATION, 2))
+        assertEquals(2, attempts)
+        assertEquals("pending", db.get(OPERATION)?.state)
+    }
+
+    @Test
+    fun chatAdmissionReturnsAfterCommitWithoutWaitingForNetworkOrWorker() = runTest {
+        val db = MemoryDao()
+        val work = TestWork()
+        val box = outbox(db, authenticatedSession(), work, this,
+            MediaSubmissionExecutor { _, _ -> error("Worker has not started") }) { error("No capability probe before staging") }
+        var queued = false
+        kotlinx.coroutines.withContext(ReturnAfterStaging) {
+            box.submit(MediaSubmissionCommand.PrivateAttachment("bob", """{"to":"bob"}"""),
+                listOf(source()), StoryUploadResult.serializer(), operationId = OPERATION,
+                onQueued = { queued = true }).collect { assertTrue(it is Resource.Loading) }
+        }
+        advanceUntilIdle()
+        assertTrue(queued)
+        assertEquals("pending", db.get(OPERATION)?.state)
+        assertEquals(listOf(OPERATION), work.scheduled)
+    }
+
+    @Test
     fun attachmentReceiptSurvivesHandoffFailureAndLogoutRetainsPendingWork() = runTest {
         val db = MemoryDao()
         val session = authenticatedSession()
@@ -262,7 +311,7 @@ class AndroidMediaOutboxTest {
         restarted.restore()
         advanceUntilIdle()
         assertTrue(work.scheduled.isEmpty())
-        restarted.remove(OPERATION)
+        restarted.remove(checkNotNull(db.get(OPERATION)), session.loginIdentity())
         assertEquals(MediaWorkOutcome.Complete, restarted.process(OPERATION, 0))
         assertEquals(0, uploads)
         assertTrue(File(folder.root, OPERATION).exists())
@@ -291,9 +340,42 @@ class AndroidMediaOutboxTest {
         session.clearAuthSession()
         advanceUntilIdle()
         assertTrue(pages.last().isEmpty())
+        assertTrue(observer.isCompleted)
         assertNotNull(db.get(OPERATION))
         observer.cancelAndJoin()
         display.cancelAndJoin()
+    }
+
+    @Test
+    fun discardAndRetryCannotAffectAChangedAdmissionOrLateCheckpoint() = runTest {
+        val db = MemoryDao()
+        val session = authenticatedSession()
+        val work = TestWork()
+        val box = outbox(db, session, work, this, MediaSubmissionExecutor { _, _ -> error("No transfer") }) { true }
+        val observer = launch {
+            box.submit(MediaSubmissionCommand.Story(emptyList()), listOf(source()),
+                StoryUploadResult.serializer(), operationId = OPERATION).collect {}
+        }
+        advanceUntilIdle()
+        val login = session.loginIdentity()
+        val initial = checkNotNull(db.get(OPERATION))
+        val failed = initial.copy(state = "retryable")
+        val replacement = failed.copy(createdAt = failed.createdAt + 1)
+        db.insert(replacement)
+        box.retry(failed, login)
+        box.remove(failed, login)
+        assertEquals(replacement, db.get(OPERATION))
+        val uploaded = initial.copy(result = "checkpoint")
+        db.insert(uploaded)
+        box.remove(initial, login)
+        box.remove(uploaded, Any())
+        assertEquals(uploaded, db.get(OPERATION))
+        assertTrue(work.cancelled.isEmpty())
+        assertTrue(File(folder.root, OPERATION).exists())
+        box.remove(uploaded, login)
+        assertNull(db.get(OPERATION))
+        assertFalse(File(folder.root, OPERATION).exists())
+        observer.cancelAndJoin()
     }
 
     @Test
@@ -638,7 +720,7 @@ class AndroidMediaOutboxTest {
         assertEquals(listOf(OPERATION), work.scheduled)
         assertEquals(MediaWorkOutcome.Retry, box.process(OPERATION, 0))
         assertEquals(2, File(folder.root, OPERATION).listFiles()?.size)
-        box.remove(OPERATION)
+        box.remove(checkNotNull(db.get(OPERATION)), session.loginIdentity())
         observer.join()
         assertFalse(File(folder.root, OPERATION).exists())
         assertNull(db.get(OPERATION))

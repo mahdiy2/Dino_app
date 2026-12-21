@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 public object SocketRetryPolicy {
+    const val BOUND_WIRE_EVENT = "send_bound_message"
     private const val PRIVATE_SEND_EVENT = "send_message"
     private const val GROUP_SEND_EVENT = "send_group_message"
     private const val PRIVATE_DELETE_EVENT = "delete_message"
@@ -13,6 +14,7 @@ public object SocketRetryPolicy {
     private const val UNKNOWN_SCOPE = "unknown"
     private val retryRequiredEvents = setOf(
         PRIVATE_SEND_EVENT,
+        BOUND_WIRE_EVENT,
         GROUP_SEND_EVENT,
         PRIVATE_DELETE_EVENT,
         PRIVATE_DELETE_FOR_ME_EVENT,
@@ -64,6 +66,15 @@ public object SocketRetryPolicy {
         return autoDedupeKey(event, payload)
     }
 
+    // A negative verification probe may belong to a retryable bound operation.
+    // Only the queue knows its wire attempt and can place it on hold. Keep
+    // pending UI correlation until the queue settles an ambiguous response.
+    fun definitivePrivateFailure(payload: JsonObject): Boolean {
+        if ("operation" in payload || "group_id" in payload) return false
+        val reason = rejection(payload)?.second ?: return false
+        return reason != "recipient_unverified" && reason != "stale_recipient_key"
+    }
+
     fun rejection(payload: JsonObject): Pair<String, String>? {
         if ("operation" in payload) {
             val code = payload.string("code", "")
@@ -74,12 +85,27 @@ public object SocketRetryPolicy {
         val id = payload.string("client_message_id", "").takeIf { it.isNotBlank() } ?: return null
         val code = payload.string("code", "")
         return when (code) {
-            "blocked", "stale_sender_key", "stale_recipient_key", "invalid_content", "invalid_message_type",
+            "recipient_changed", "recipient_unverified", "blocked", "stale_sender_key", "stale_recipient_key", "invalid_content", "invalid_message_type",
             "missing_group_id", "not_group_member", "missing_message_or_attachment",
             "invalid_attachment_payload", "missing_group_key_material" -> id to code
             else -> null
         }
     }
+
+    // A pre-binding queue record can prove a previous acceptance, but cannot prove
+    // who owns the destination now. Keep the original encrypted record until ACK.
+    fun privateWire(event: String, payload: JsonObject): JsonObject {
+        if (event != PRIVATE_SEND_EVENT) return payload
+        if (TextSubmission.validBinding(payload.string("recipient_binding", "")) != null &&
+            payload.string("recipient_public_key", "").isNotBlank() && "reconcile_only" !in payload) return payload
+        return JsonObject(payload.filterKeys { it == "to" || it == "client_message_id" || it == "sender_public_key" } +
+            ("reconcile_only" to JsonPrimitive(true)))
+    }
+
+    // Queue identity remains send_message. Only the transport event is versioned.
+    fun wireEvent(event: String, payload: Any?): String =
+        if (event == PRIVATE_SEND_EVENT && payload is JsonObject &&
+            ("recipient_binding" in payload || "reconcile_only" in payload)) BOUND_WIRE_EVENT else event
 
     fun isSubmission(event: String) = event == PRIVATE_SEND_EVENT || event == GROUP_SEND_EVENT
 

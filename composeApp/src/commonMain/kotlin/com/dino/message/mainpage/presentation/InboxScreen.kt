@@ -47,6 +47,7 @@ fun InboxScreen(onBack: () -> Unit) {
                 badge = contact.badge,
                 time = contact.lastMessage?.timestamp.orEmpty(),
                 newMessage = contact.hasMessage,
+                lastMessageType = contact.lastMessage?.type,
                 profileImageUrl = contact.profileImageUrl,
                 profileImageShape = contact.profileImageShape,
                 profileVideoUrl = contact.profileVideoUrl,

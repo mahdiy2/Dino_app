@@ -45,6 +45,7 @@ internal class NativeShellSession(
 
     override fun keyOwner(username: String) = messagingAccount(username) ?: throw ShellSessionExpiredException()
     override fun keyLogin() = featureLogin() ?: throw ShellSessionExpiredException()
+    override val verifiedPeers = com.dino.message.corefeature.data.spref.VerifiedPeers(store)
     override fun featureLogin() = identity.value?.login
     override fun messagingAccount(username: String) = identity.value?.takeIf { it.account == username }?.partition
 

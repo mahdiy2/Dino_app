@@ -1,5 +1,6 @@
 package com.dino.message.chatfeature.data
 
+import com.dino.message.chatfeature.presentation.viewmodel.EncryptedAttachmentFiles
 import com.dino.message.chatfeature.presentation.viewmodel.AttachmentStageStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -19,7 +20,20 @@ import java.security.MessageDigest
 import java.util.HexFormat
 
 /** Stores one encrypted pending attachment per account and conversation. */
-internal class DesktopAttachmentStageStorage(private val directory: Path) : AttachmentStageStorage {
+internal class DesktopAttachmentStageStorage(private val directory: Path) : AttachmentStageStorage, EncryptedAttachmentFiles {
+    override suspend fun encryptedPath(account: String, conversation: String, batch: String, create: Boolean) =
+        withContext(Dispatchers.IO) {
+            require(Regex("[a-f0-9-]{36}").matches(batch))
+            val scope = "chat:${account.length}:$account$conversation:$batch"
+            val name = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(scope.encodeToByteArray()))
+            val file = directory.resolve("$name.media")
+            if (create) {
+                Files.createDirectories(directory)
+                Files.createFile(file)
+            }
+            kotlinx.io.files.Path(file.toString())
+        }
+
     override suspend fun read(account: String, conversation: String): String? =
         access(account, conversation) { file -> if (Files.exists(file)) Files.readString(file) else null }
 

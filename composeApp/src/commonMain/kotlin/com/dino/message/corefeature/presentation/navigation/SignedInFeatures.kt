@@ -45,6 +45,7 @@ import com.dino.message.chatfeature.presentation.viewmodel.ConversationReceipts
 import com.dino.message.corefeature.data.socket.SocketRetryPolicy
 import com.dino.message.corefeature.data.socket.SharedRealtimeGateway
 import com.dino.message.corefeature.data.socket.SocketOutboundQueueStore
+import com.dino.message.corefeature.data.upload.ChatMediaRecovery
 import com.dino.message.corefeature.data.upload.ForegroundMediaReplay
 import com.dino.message.corefeature.data.upload.ForegroundMediaSubmissionOutbox
 import com.dino.message.corefeature.data.upload.ApiMediaSubmissionExecutor
@@ -88,6 +89,7 @@ import com.dino.message.corefeature.domain.resource.StringResolver
 import com.dino.message.corefeature.domain.socket.RealtimeSocketPayloadReader
 import com.dino.message.corefeature.data.socket.SharedSocketGatewayAdapter
 import com.dino.message.corefeature.domain.session.AuthSessionStore
+import com.dino.message.corefeature.domain.session.visibleWhileLoggedIn
 import com.dino.message.corefeature.domain.settings.AppSettingsStore
 import com.dino.message.corefeature.domain.system.AppClock
 import com.dino.message.corefeature.presentation.util.UiEventBus
@@ -170,10 +172,13 @@ internal class SignedInFeatures(
     private val groupMessageStore = conversationServices?.groupMessages ?: groupMessageStore
     private val login = session.featureLogin()
     private val partition = checkNotNull(session.messagingAccount(username))
-    private fun currentLogin() = session.featureLogin() === login && session.messagingAccount(username) == partition &&
+    private fun currentLogin() = featureIdentity.value === (login ?: sessionValues) && session.featureLogin() === login && session.messagingAccount(username) == partition &&
         session.ownsFeatureSession(username)
     private val sessionValues = SPrefManager(FeatureMemoryStore()).apply { setUsername(username) }
-    private val auth = object : AuthSessionStore by sessionValues {
+    private val featureIdentity = kotlinx.coroutines.flow.MutableStateFlow(login ?: sessionValues)
+    private val auth = object : AuthSessionStore by sessionValues, com.dino.message.corefeature.domain.session.LoginChangeSource {
+        override val verifiedPeers get() = session.verifiedPeers
+        override val loginChanges get() = featureIdentity
         override fun loginIdentity(): Any = login ?: sessionValues
         override fun messagingAccount() = partition.takeIf { currentLogin() }
         override fun getUsername() = username.takeIf { currentLogin() }
@@ -230,7 +235,8 @@ internal class SignedInFeatures(
         ForegroundMediaReplay({ http.mediaReplayCapability() }, pendingMedia, slot, ::createMediaReplay)
 
     private fun mobileMediaOutbox(slot: PendingFeatureMedia.Slot) =
-        ForegroundMediaSubmissionOutbox(foregroundReplay(slot), mediaExecutor, ::finishMediaSubmission)
+        ForegroundMediaSubmissionOutbox(foregroundReplay(slot), mediaExecutor,
+            scheduleRecovery = { chatMediaRecovery?.request() }, finish = ::finishMediaSubmission)
 
     private suspend fun finishMediaSubmission(command: MediaSubmissionCommand, id: String, result: String): Boolean {
         if (!currentLogin()) return false
@@ -383,6 +389,26 @@ internal class SignedInFeatures(
     private val contacts = MainRepositoryImpl(MainApiServiceImpl(http, auth, api))
     private val groups = GroupApiServiceImpl(http, auth, api, strings, clock, logger, codec)
     private val messagingScope = MainScope()
+    private val chatMediaRecovery by lazy {
+        pendingMedia?.takeIf { it.independentFiles }?.let { storage ->
+            ChatMediaRecovery(messagingScope, ::currentLogin) {
+                var complete = true
+                for (slot in listOf(PendingFeatureMedia.Slot.PrivateAttachment, PendingFeatureMedia.Slot.GroupAttachment)) {
+                    for (id in storage.listIds(slot)) {
+                        if (!currentLogin() || networkStatus?.isConnected() != true) return@ChatMediaRecovery false
+                        try {
+                            if (retryMedia(slot, id) != null) complete = false
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            complete = false
+                        }
+                    }
+                }
+                complete
+            }
+        }
+    }
     private val realtime = outboundQueue?.let {
         createSharedRealtimeGateway(
             baseUrl, auth, it, messagingScope, currentTimeMillis, session.usesBrowserCookie,
@@ -401,6 +427,7 @@ internal class SignedInFeatures(
 
     fun startMessaging() {
         val gateway = realtime ?: return
+        chatMediaRecovery?.request()
         messagingScope.launch {
             onAccountKeyChanged?.let { refresh ->
                 gateway.registerListener("phone-key", "account_public_key_updated") { refresh() }
@@ -419,8 +446,10 @@ internal class SignedInFeatures(
             }
             gateway.connect()
             gateway.connectionState.collect { state ->
-                if (state == SharedRealtimeGateway.State.CONNECTED) onAccountKeyChanged?.invoke()
-                else storyRecovery?.cancel()
+                if (state == SharedRealtimeGateway.State.CONNECTED) {
+                    chatMediaRecovery?.request()
+                    onAccountKeyChanged?.invoke()
+                } else storyRecovery?.cancel()
                 if (state == SharedRealtimeGateway.State.AUTH_REJECTED) {
                     if (!currentLogin()) return@collect
                     val previous = session.featureAccessToken(username)
@@ -433,6 +462,7 @@ internal class SignedInFeatures(
     }
 
     fun close() {
+        featureIdentity.value = Any()
         messagingScope.cancel()
         conversationServices?.close?.invoke()
     }
@@ -444,6 +474,7 @@ internal class SignedInFeatures(
     }
 
     private suspend fun clearMessagingSession() {
+        featureIdentity.value = Any()
         try {
             realtime?.disconnect(clearListeners = true)
         } catch (cancelled: CancellationException) {
@@ -529,7 +560,7 @@ internal class SignedInFeatures(
                     isPublicRoom = parameters[2] as Boolean,
                 )
             }
-            InboxStateHolder::class -> InboxStateHolder(contacts, groups::listGroups, events)
+            InboxStateHolder::class -> InboxStateHolder(contacts, groups::listGroups, events, socketAdapter, ::currentLogin)
             MainScreenViewModel::class -> MainScreenViewModel(
                 events, AddContactUseCase(contacts), GetContactsUseCase(contacts),
                 GetContactsDeltaUseCase(contacts), GetDetailedContactsUseCase(contacts),
@@ -720,7 +751,7 @@ internal class SignedInFeatures(
                                 row.messageId, row.from, row.timestamp, row.message, row.encryptedKey,
                                 isPlaintextStoryMessage(row.attachment?.type, row.encryptedKey), row.attachment, row.type, row.reactions,
                             )
-                        }, page.nextBefore.takeIf { page.hasMore })
+                        }, page.nextBefore.takeIf { page.hasMore }, page.recipientBinding)
                     }
                     is AppRoute.GroupChat -> groups.getGroupHistory(route.groupId, 50, before).mapPage { page ->
                         ConversationHistoryStateHolder.Page(page.messages.map { row ->
@@ -736,18 +767,30 @@ internal class SignedInFeatures(
             },
             crypto = createPlatformMessageCrypto(),
             events = events,
-            readCache = if (historyCache == null) null else ({ historyCache.read(partition, conversation) }),
-            writeCache = if (historyCache == null) null else ({ page -> historyCache.write(partition, conversation, page) }),
+            currentLogin = ::currentLogin,
+            account = partition,
+            submissions = realtime?.let {
+                auth.visibleWhileLoggedIn(auth.loginIdentity(), partition, it.submissions(partition, conversation))
+            },
+            cachedRecipient = (route as? AppRoute.Chat)?.let { auth.verifiedPeers?.read(partition, it.chatId) },
+            recordRecipient = { binding ->
+                if (route is AppRoute.Chat && currentLogin()) auth.verifiedPeers?.record(partition, route.chatId, binding)
+            },
+            verifyRecipient = if (route !is AppRoute.Chat) null else ({
+                chats.getReceiverPublicKey(route.chatId)
+            }),
+            readCache = if (historyCache == null) null else ({ suffix -> historyCache.read(partition, conversation + suffix) }),
+            writeCache = if (historyCache == null) null else ({ suffix, page -> historyCache.write(partition, conversation + suffix, page) }),
             attachmentStage = attachmentStage?.let { EncryptedConversationAttachmentStage(it, partition, conversation) },
             receipts = realtime?.let { ConversationReceipts(route, username, it) },
             gateway = realtime,
             sendMessage = realtime?.let { gateway ->
                 val sender = ConversationSender(
-                    chats, groups, createPlatformMessageCrypto(), gateway,
+                    chats, groups, createPlatformMessageCrypto(), gateway, auth,
                     attachmentReplay = attachmentStage?.let { ::createMediaReplay },
                 )
-                val send: suspend (String, String, String, ReadableMediaFile?) -> SharedRealtimeGateway.SendResult =
-                    { id, body, key, file -> sender.send(route, id, body, key, file) }
+                val send: suspend (String, String, String, ReadableMediaFile?, String?) -> SharedRealtimeGateway.SendResult =
+                    { id, body, key, file, binding -> sender.send(route, id, body, key, file, binding) }
                 send
             },
         )
@@ -762,7 +805,7 @@ private fun isPlaintextStoryMessage(attachmentType: String?, encryptedKey: Strin
 
 private inline fun <T, R> Resource<T>.mapPage(transform: (T) -> R): Resource<R> = when (this) {
     is Resource.Success -> Resource.Success(transform(data))
-    is Resource.Error -> Resource.Error(message)
+    is Resource.Error -> Resource.Error(message, httpStatus = httpStatus)
     is Resource.Loading -> Resource.Loading()
 }
 

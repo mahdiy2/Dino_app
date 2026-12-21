@@ -126,6 +126,8 @@ class AppSocketManagerTest {
                 transport.capture("test_event").onEvent(emptyArray())
                 assertEquals(2, callbacks)
                 manager.unregisterOwner("screen")
+                assertFalse(manager.emit("send_bound_message", payload))
+                assertEquals(EmitWithRetryResult.FAILED, manager.queueWithRetry("send_bound_message", payload))
                 assertFalse(manager.emit("send_message", payload))
                 assertFalse(manager.emitNonRetryable("send_message", payload, "test"))
                 assertEquals(EmitWithRetryResult.FAILED, manager.queueWithRetry("send_message", payload))
@@ -137,7 +139,11 @@ class AppSocketManagerTest {
                 assertTrue(transport.events.tryReceive().isFailure)
                 store.commit.complete(Unit)
                 assertEquals(EmitWithRetryResult.QUEUED, queued.await())
-                val wire = transport.events.receive()
+                val wire = transport.bound.receive()
+                assertTrue(wire.getBoolean("reconcile_only"))
+                assertFalse(wire.has("message"))
+                assertFalse(wire.has("encrypted_key"))
+                assertTrue(transport.events.tryReceive().isFailure)
                 assertEquals("sender-key", wire.getString("sender_public_key"))
                 assertEquals("op", wire.getString("client_message_id"))
                 assertEquals(1, store.getAll().size)
@@ -151,6 +157,15 @@ class AppSocketManagerTest {
                 transport.ack("bob")
                 manager.queuedOutboundCount.first { it == 0 }
                 assertTrue(store.getAll().isEmpty())
+                val probe = buildJsonObject {
+                    put("to", "bob")
+                    put("client_message_id", "op")
+                    put("reconcile_only", true)
+                }
+                assertEquals(EmitWithRetryResult.QUEUED, manager.queueWithRetry("send_message", probe))
+                assertTrue(transport.bound.receive().getBoolean("reconcile_only"))
+                transport.ack("bob")
+                manager.queuedOutboundCount.first { it == 0 }
                 val deletion = buildJsonObject { put("chat_id", "bob"); put("message_id", "mid") }
                 assertEquals(EmitWithRetryResult.QUEUED, manager.queueWithRetry("delete_message", deletion))
                 assertEquals("mid", transport.events.receive().getString("message_id"))
@@ -209,7 +224,10 @@ class AppSocketManagerTest {
                 assertTrue(transport.events.tryReceive().isFailure)
                 login("alice")
                 assertTrue(second.prepareRecovery())
-                assertEquals("op", transport.events.receive().getString("client_message_id"))
+                val restored = transport.bound.receive()
+                assertEquals("op", restored.getString("client_message_id"))
+                assertTrue(restored.getBoolean("reconcile_only"))
+                assertFalse(restored.has("message"))
                 transport.ack("bob")
                 second.queuedOutboundCount.first { it == 0 }
                 assertTrue(store.getAll().isEmpty())
@@ -299,6 +317,7 @@ class AppSocketManagerTest {
 
     private class Transport : RealtimeSocketTransport, RealtimeSocketTransportFactory {
         private val listeners = ConcurrentHashMap<String, RealtimeSocketListener>()
+        val bound = Channel<JSONObject>(Channel.UNLIMITED)
         val events = Channel<JSONObject>(Channel.UNLIMITED)
         @Volatile private var connected = false
         override fun create(token: String) = this
@@ -312,6 +331,7 @@ class AppSocketManagerTest {
         override fun on(event: String, listener: RealtimeSocketListener) { listeners[event] = listener }
         override fun off(event: String, listener: RealtimeSocketListener) { listeners.remove(event, listener) }
         override fun emit(event: String, payload: Any?) {
+            if (event == "send_bound_message") bound.trySend(payload as JSONObject)
             if (event == "send_message" || event == "delete_message") events.trySend(payload as JSONObject)
         }
         fun capture(event: String) = listeners.getValue(event)

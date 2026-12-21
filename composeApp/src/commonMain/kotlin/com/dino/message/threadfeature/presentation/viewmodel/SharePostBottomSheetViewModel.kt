@@ -132,7 +132,7 @@ class SharePostBottomSheetViewModel constructor(
         if (login !== sPrefManager.loginIdentity()) return
         val account = sPrefManager.getUsername().orEmpty()
         _isSending.value = true
-        viewModelScope.launch {
+        com.dino.message.corefeature.data.upload.AttachmentAdmission.start {
             _error.value = null
 
             connectSocket()
@@ -143,11 +143,8 @@ class SharePostBottomSheetViewModel constructor(
             val failedTargets = mutableListOf<String>()
 
             targetsContacts.forEach { username ->
-                val result = if (useDurableDrafts) stageShare(account, message, username, null)
-                    else sendPrivateSharedMessage(
-                    username = username,
-                    message = message,
-                )
+                if (login !== sPrefManager.loginIdentity()) return@start
+                val result = stageShare(account, message, username, null)
                 when (result.status) {
                     ShareDispatchStatus.SENT -> {
                         sentCount++
@@ -168,6 +165,7 @@ class SharePostBottomSheetViewModel constructor(
             }
 
             targetGroups.forEach { groupId ->
+                if (login !== sPrefManager.loginIdentity()) return@start
                 val group = groups.firstOrNull { it.id == groupId }
                 val result = if (useDurableDrafts) stageShare(account, message, null, groupId)
                     else sendGroupSharedMessage(
@@ -296,10 +294,16 @@ class SharePostBottomSheetViewModel constructor(
         val id = Uuid.random().toString()
         val publicRoom = groupId != null && groups.any { it.id == groupId && it.isPublicRoom }
         return try {
+            val binding = recipient?.let { peer ->
+                val owner = checkNotNull(sPrefManager.messagingAccount())
+                sPrefManager.verifiedPeers?.read(owner, peer)
+                    ?: (loadRecipientKey(peer) as? Resource.Success)?.data?.recipient_binding
+            }
+            check(login === sPrefManager.loginIdentity())
             val payload = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 com.dino.message.corefeature.data.socket.TextSubmission.stage(
                     messageCrypto, sPrefManager, account, id, recipient, groupId, message,
-                    null, null, null, publicRoom = publicRoom, messageType = "post",
+                    null, null, null, publicRoom = publicRoom, messageType = "post", recipientBinding = binding,
                 )
             }
             check(login === sPrefManager.loginIdentity())
@@ -315,81 +319,6 @@ class SharePostBottomSheetViewModel constructor(
             throw cancelled
         } catch (_: Exception) {
             ShareDispatchResult(ShareDispatchStatus.FAILED, str(AppStringKey.LoginKeyRecoveryFailed))
-        }
-    }
-
-    private suspend fun sendPrivateSharedMessage(
-        username: String,
-        message: String,
-    ): ShareDispatchResult {
-        if (!sPrefManager.canSendEncryptedMessages()) {
-            return ShareDispatchResult(ShareDispatchStatus.FAILED, str(AppStringKey.LoginKeyRecoveryFailed))
-        }
-        val senderKey = ownPublicKey()
-        val receiverPublicKey = fetchReceiverPublicKey(username)
-            ?: return ShareDispatchResult(
-                status = ShareDispatchStatus.FAILED,
-                error = str(AppStringKey.ShareErrorFetchKey),
-            )
-        return try {
-            val clientMessageId = Uuid.random().toString()
-            val encryptedPayload = messageCrypto.encryptMessage(
-                message = message,
-                receiverPublicKey = messageCrypto.decodePublicKey(receiverPublicKey)
-            )
-            val senderEncrypted = runCatching {
-                val selfPublicKey = senderKey.orEmpty()
-                if (selfPublicKey.isBlank()) {
-                    null
-                } else {
-                    val selfPayload = messageCrypto.encryptMessage(
-                        message = message,
-                        receiverPublicKey = messageCrypto.decodePublicKey(selfPublicKey)
-                    )
-                    selfPayload.encryptedMessage to selfPayload.encryptedKey
-                }
-            }.getOrNull()
-            val payload = buildJsonObject {
-                put("to", username)
-                senderKey?.takeIf { it.isNotBlank() }?.let { put("sender_public_key", it) }
-                put("message", encryptedPayload.encryptedMessage)
-                put("encrypted_key", encryptedPayload.encryptedKey)
-                if (senderEncrypted != null) {
-                    put("sender_encrypted_message", senderEncrypted.first)
-                    put("sender_encrypted_key", senderEncrypted.second)
-                }
-                put("type", "post")
-                put("client_message_id", clientMessageId)
-            }
-            val dispatchResult = send(
-                "send_message",
-                payload,
-                "share-private:$username:$clientMessageId",
-            )
-            when (dispatchResult) {
-                SendResult.SENT ->
-                    ShareDispatchResult(status = ShareDispatchStatus.SENT)
-                SendResult.QUEUED,
-                SendResult.ALREADY_QUEUED -> {
-                    ShareDispatchResult(status = ShareDispatchStatus.QUEUED)
-                }
-                SendResult.DISCONNECTED, SendResult.STORAGE_FAILED ->
-                    ShareDispatchResult(ShareDispatchStatus.FAILED, str(AppStringKey.UnknownErrorOccurred))
-                SendResult.QUEUE_FULL -> {
-                    ShareDispatchResult(
-                        status = ShareDispatchStatus.FAILED,
-                        error = str(AppStringKey.ShareErrorQueueFull),
-                    )
-                }
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (e: Exception) {
-            val detail = e.message?.takeIf { it.isNotBlank() } ?: str(AppStringKey.ShareErrorInvalidPublicKey)
-            ShareDispatchResult(
-                status = ShareDispatchStatus.FAILED,
-                error = str(AppStringKey.ShareErrorEncryptionFailed, detail),
-            )
         }
     }
 
@@ -465,16 +394,6 @@ class SharePostBottomSheetViewModel constructor(
             })
         }
     }
-
-    private suspend fun fetchReceiverPublicKey(username: String): String? =
-        when (val result = loadRecipientKey(username)) {
-            is Resource.Loading -> null
-            is Resource.Success -> result.data.public_key.takeIf { it.isNotBlank() }
-            is Resource.Error -> {
-                _error.value = result.message.resolveWith(stringResolver)
-                null
-            }
-        }
 
     private suspend fun fetchGroupMemberKeys(groupId: Int): Map<String, RsaPublicKey> {
         var keys: Map<String, RsaPublicKey> = emptyMap()

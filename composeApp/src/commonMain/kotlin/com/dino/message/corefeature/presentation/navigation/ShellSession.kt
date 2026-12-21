@@ -12,6 +12,7 @@ import io.ktor.http.isSuccess
 import kotlinx.serialization.Serializable
 
 interface ShellSession {
+    val verifiedPeers: com.dino.message.corefeature.data.spref.VerifiedPeers? get() = null
     val attachmentTransport: com.dino.message.corefeature.data.upload.AttachmentTransport? get() = null
     suspend fun restore(): String?
     suspend fun signIn(username: String, password: String): String

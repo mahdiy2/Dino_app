@@ -2,6 +2,9 @@
 
 package com.dino.message.groupfeature.presentation.viewmodel
 
+import com.dino.message.corefeature.data.upload.AttachmentAdmission
+import com.dino.message.corefeature.domain.session.visibleWhileLoggedIn
+import kotlinx.coroutines.flow.stateIn
 import com.dino.message.groupfeature.data.remote.dto.GroupHistoryMessageDto
 import com.dino.message.groupfeature.data.remote.dto.toDomain
 import com.dino.message.corefeature.data.socket.projectInbox
@@ -122,11 +125,14 @@ class GroupChatViewModel constructor(
 
     private val login = spref.loginIdentity()
     private val partition = spref.messagingAccount().orEmpty()
+    internal fun composerActive() = currentPartition() == partition
     private fun currentPartition() = spref.messagingAccount()?.takeIf { login === spref.loginIdentity() }
     private val appSocketManager = com.dino.message.corefeature.domain.socket.ConversationGateway(appSocketManager) {
         currentPartition() == partition
     }
-    val submissions by lazy { appSocketManager.submissions(partition, "group:$groupId") }
+    val submissions by lazy {
+        spref.visibleWhileLoggedIn(login, partition, appSocketManager.submissions(partition, "group:$groupId"))
+    }
 
     fun resolveSubmission(item: com.dino.message.corefeature.data.socket.PendingSubmission, cancel: Boolean) {
         viewModelScope.launch {
@@ -135,7 +141,8 @@ class GroupChatViewModel constructor(
     }
 
     private val _messages = MutableStateFlow<List<GroupMessageEntity>>(emptyList())
-    val messages: StateFlow<List<GroupMessageEntity>> = _messages.asStateFlow()
+    val messages: StateFlow<List<GroupMessageEntity>> = spref.visibleWhileLoggedIn(login, partition, _messages)
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptyList())
 
     private val _messageDeliveryStatuses = MutableStateFlow<Map<String, MessageDeliveryStatus>>(emptyMap())
     val messageDeliveryStatuses: StateFlow<Map<String, MessageDeliveryStatus>> = _messageDeliveryStatuses.asStateFlow()
@@ -1113,7 +1120,7 @@ class GroupChatViewModel constructor(
                 if (destination > 0 && destination != groupId) return@launch
                 val errorMsg = payload?.optString("error", "Unknown error") ?: "Unknown error"
                 val errorCode = payload?.optString("code", "").orEmpty()
-                if (errorCode in setOf("database_unavailable", "group_keys_changed")) return@launch
+                if (errorCode in setOf("database_unavailable", "group_keys_changed", "receipts_busy")) return@launch
                 val uiError = mapGroupMessageErrorToUiMessage(errorCode, errorMsg)
 
                 if (
@@ -1254,17 +1261,31 @@ class GroupChatViewModel constructor(
     }
 
     fun sendAttachment(media: ReadableMediaFile, mediaType: String) {
-        viewModelScope.launch { uploadAttachment({ media }, mediaType) }
+        admitAttachment(mediaType) { media }
     }
 
-    private suspend fun uploadAttachment(resolveFile: () -> ReadableMediaFile, mediaType: String) {
-        if (!isPublicRoom && !spref.canSendEncryptedMessages()) return
-        if (currentPartition() != partition) return
-        val uploadFile = resolveFile()
+    private fun admitAttachment(mediaType: String, open: suspend () -> ReadableMediaFile?) {
+        val replyTo = _replyingTo.value
+        AttachmentAdmission.start {
+            val file = try {
+                open()
+            } catch (_: Exception) {
+                _uploadError.value = "Could not finish the recording. Please retry."
+                null
+            } ?: return@start
+            uploadAttachment(file, mediaType, replyTo)
+        }
+    }
+
+    private suspend fun uploadAttachment(
+        uploadFile: ReadableMediaFile,
+        mediaType: String,
+        replyTo: GroupMessageEntity?,
+    ) {
         try {
+            if (currentPartition() != partition || (!isPublicRoom && !spref.canSendEncryptedMessages())) return
             stopTypingNow()
             val clientMessageId = Uuid.random().toString()
-            val replyTo = _replyingTo.value
             val prepared = if (isPublicRoom && !spref.canSendEncryptedMessages()) {
                 buildJsonObject {
                     put("group_id", groupId)
@@ -1295,7 +1316,6 @@ class GroupChatViewModel constructor(
                     queued = true
                     if (_replyingTo.value == replyTo) clearReply()
                 },
-                legacy = { uploadGroupAttachmentUseCase.execute(groupId, uploadFile) },
             ).collect { res ->
                 when (res) {
                     is Resource.Loading -> _isUploading.value = true
@@ -1380,10 +1400,7 @@ class GroupChatViewModel constructor(
         recordingTimerJob?.cancel()
         _isRecording.value = false
         voiceRecorder = null
-        viewModelScope.launch {
-            val recording = recorder.stopRecording() ?: return@launch
-            uploadAttachment({ recording.file }, "voice")
-        }
+        admitAttachment("voice") { recorder.stopRecording()?.file }
     }
 
     fun cancelRecording() {
@@ -1799,10 +1816,8 @@ class GroupChatViewModel constructor(
 
     private fun mapGroupMessageErrorToUiMessage(errorCode: String, fallback: String): String {
         return when (errorCode) {
-            "group_side_effects_unavailable" ->
-                "Server is busy right now. Your message was not sent. Please try again."
-            "group_send_failed" ->
-                "Could not send this group message. Please retry."
+            "group_side_effects_unavailable", "group_send_failed" ->
+                "Waiting for group message confirmation. Pending messages retry automatically."
             "invalid_client_message_id" ->
                 "Message id was invalid. Please send again."
             "missing_group_id",

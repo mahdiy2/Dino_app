@@ -1,5 +1,6 @@
 package com.dino.message.chatfeature.presentation.screen
 
+import com.dino.message.chatfeature.presentation.component.rememberConversationDraft
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -217,8 +218,7 @@ fun ChatScreen(
 
     var mediaViewerUrl by remember { mutableStateOf<String?>(null) }
     var mediaViewerIsVideo by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
-    var savingDraft by remember { mutableStateOf(false) }
+    val draft = rememberConversationDraft(viewModel, chatId, viewModel::composerActive)
     // The full-size conversation is recorded independently of popup and dialog windows.
     val toolbarHaze = rememberDinoGlassButtonBackdrop()
     var selectedMessage by remember { mutableStateOf<MessageEntity?>(null) }
@@ -732,21 +732,17 @@ fun ChatScreen(
             bottomBar = {
                 DinoConversationComposerBackdrop(toolbarHaze) {
                     Column {
-                        com.dino.message.chatfeature.presentation.component.SubmissionControls(viewModel.submissions, viewModel::resolveSubmission)
+                        com.dino.message.chatfeature.presentation.component.SubmissionControls(
+                            viewModel.submissions, viewModel::resolveSubmission, viewModel::reviewHeld,
+                        )
                         if (!encryptedMessagingReady) {
                             PhoneMessagingUnavailableBar(viewModel::openPrivateKeyResetDialog, glass = true)
                         } else ChatScreenBottomAppBar(
-                            draftText = draft,
-                            onInputTextChanged = { draft = it },
+                            draftText = draft.text,
+                            onInputTextChanged = { draft.edit(it) },
                             textDirection = { rememberSharedLayoutDirection(it) },
                             onSendClicked = { message ->
-                                if (!savingDraft && message.isNotBlank()) {
-                                    savingDraft = true
-                                    viewModel.sendMessage(message) { saved ->
-                                        if (saved && draft == message) draft = ""
-                                        savingDraft = false
-                                    }
-                                }
+                                draft.submit(message, viewModel::sendMessage)
                             },
                             onPickImage = { chooseAttachment(UploadMediaCategory.Image) },
                             onPickVideo = { chooseAttachment(UploadMediaCategory.Video) },

@@ -1,6 +1,9 @@
 package com.dino.message.chatfeature.data
 
+import com.dino.message.chatfeature.presentation.viewmodel.EncryptedAttachmentFiles
 import com.dino.message.chatfeature.presentation.viewmodel.ListableAttachmentStageStorage
+import com.dino.message.corefeature.data.upload.ProtectedMediaStorage
+import kotlinx.io.files.Path
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.SHA256
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -23,9 +26,27 @@ import platform.posix.memcpy
 
 /** Stores encrypted chat and feature drafts in the iOS app sandbox. */
 @OptIn(ExperimentalForeignApi::class)
-internal class IosAttachmentStageStorage(private val directory: String) : ListableAttachmentStageStorage {
+internal class IosAttachmentStageStorage(private val directory: String) : ListableAttachmentStageStorage, ProtectedMediaStorage, EncryptedAttachmentFiles {
+    override suspend fun encryptedPath(account: String, conversation: String, batch: String, create: Boolean): Path =
+        mediaPath("chat:${account.length}:$account$conversation", batch, 0, create)
+
     private val manager = NSFileManager.defaultManager
     private val lock = Mutex()
+
+    override suspend fun mediaPath(account: String, batch: String, index: Int, create: Boolean): Path =
+        withContext(Dispatchers.Default) {
+            require(operationId.matches(batch) && index >= 0)
+            val path = "$directory/${digest(account, "media:$batch:$index")}.media"
+            if (create) lock.withLock {
+                check(manager.createDirectoryAtPath(directory, true, null, null))
+                check(!manager.fileExistsAtPath(path))
+                val protection = mapOf<Any?, Any?>(
+                    NSFileProtectionKey to NSFileProtectionCompleteUntilFirstUserAuthentication,
+                )
+                check(manager.createFileAtPath(path, null, protection)) { "Unable to protect staged media" }
+            }
+            Path(path)
+        }
 
     override suspend fun read(account: String, conversation: String): String? =
         access(account, conversation, ::readFile)

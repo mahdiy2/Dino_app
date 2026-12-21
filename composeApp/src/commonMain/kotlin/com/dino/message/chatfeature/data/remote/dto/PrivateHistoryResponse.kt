@@ -13,10 +13,12 @@ data class PrivateHistoryResponse(
     val messages: List<PrivateHistoryMessageDto> = emptyList(),
     @SerialName("has_more") val hasMore: Boolean = false,
     @SerialName("next_before") val nextBefore: String? = null,
+    @SerialName("recipient_binding") val recipientBinding: String? = null,
     @SerialName("next_cursor") val nextCursor: String? = null,
 ) : ResponseToResultMapper<PrivateHistoryPage> {
     override fun mapResponseToResult(): PrivateHistoryPage = PrivateHistoryPage(
         chatId = chatId,
+        recipientBinding = recipientBinding,
         messages = messages.map { it.toDomain() },
         hasMore = hasMore,
         nextBefore = nextCursor?.let { "v2:$it" } ?: nextBefore,

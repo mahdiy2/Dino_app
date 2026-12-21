@@ -2,6 +2,9 @@
 
 package com.dino.message.chatfeature.presentation.viewmodel
 
+import com.dino.message.corefeature.data.upload.AttachmentAdmission
+import com.dino.message.corefeature.domain.session.visibleWhileLoggedIn
+import kotlinx.coroutines.flow.stateIn
 import com.dino.message.chatfeature.data.remote.dto.PrivateHistoryMessageDto
 import com.dino.message.chatfeature.data.remote.dto.toDomain
 import com.dino.message.corefeature.data.socket.projectInbox
@@ -30,6 +33,7 @@ import com.dino.message.profilefeature.domain.usecase.FollowUserUseCase
 import com.dino.message.corefeature.domain.result.Resource
 import com.dino.message.corefeature.domain.session.ActiveChatState
 import com.dino.message.corefeature.domain.session.AuthSessionStore
+import com.dino.message.corefeature.data.socket.SocketRetryPolicy
 import com.dino.message.corefeature.domain.socket.RealtimeSocketEvents
 import com.dino.message.corefeature.domain.socket.RealtimeSocketGateway
 import com.dino.message.corefeature.presentation.viewmodel.HaveUIEvent
@@ -117,16 +121,25 @@ class ChatViewModel constructor(
         val message: MessageEntity,
     )
 
+    private var recipientBinding: String? = null
+    private var keyRequest = 0L
+    private var historyWindow: PrivateHistoryWindow? = null
     private val receiverPublicKey = mutableStateOf<String?>(null)
     private var receiverEncryptionPublicKey: RsaPublicKey? = null
 
     private val login = spref.loginIdentity()
     private val partition = spref.messagingAccount().orEmpty()
+    internal fun composerActive() = currentPartition() == partition
     private fun currentPartition() = spref.messagingAccount()?.takeIf { login === spref.loginIdentity() }
     private val appSocketManager = com.dino.message.corefeature.domain.socket.ConversationGateway(appSocketManager) {
         currentPartition() == partition
     }
-    val submissions by lazy { appSocketManager.submissions(partition, "private:$chatId") }
+    val submissions by lazy {
+        spref.visibleWhileLoggedIn(login, partition, appSocketManager.submissions(partition, "private:$chatId"))
+    }
+
+    suspend fun reviewHeld(item: com.dino.message.corefeature.data.socket.PendingSubmission) =
+        appSocketManager.reviewHeld(partition, chatId, item)
 
     fun resolveSubmission(item: com.dino.message.corefeature.data.socket.PendingSubmission, cancel: Boolean) {
         viewModelScope.launch {
@@ -139,7 +152,8 @@ class ChatViewModel constructor(
     }
 
     private val _messages = MutableStateFlow<List<MessageEntity>>(emptyList())
-    val messages: StateFlow<List<MessageEntity>> = _messages.asStateFlow()
+    val messages: StateFlow<List<MessageEntity>> = spref.visibleWhileLoggedIn(login, partition, _messages)
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptyList())
 
     private val _messageDeliveryStatuses = MutableStateFlow<Map<String, MessageDeliveryStatus>>(emptyMap())
     val messageDeliveryStatuses: StateFlow<Map<String, MessageDeliveryStatus>> = _messageDeliveryStatuses.asStateFlow()
@@ -230,14 +244,15 @@ class ChatViewModel constructor(
                 chatRepository.deleteMessageByMessageId(row.id)
                 clearMessageStatus(row.id)
             } else {
-                val history = json.decodeFromString<PrivateHistoryMessageDto>(row.ciphertext).toDomain()
+                val snapshot = json.parseToJsonElement(row.ciphertext) as JsonObject
+                val history = json.decodeFromJsonElement(PrivateHistoryMessageDto.serializer(), snapshot).toDomain()
                 check(history.messageId == row.id)
                 val entity = withContext(Dispatchers.Default) { mapHistoryMessageToEntity(history) } ?: return@projectInbox false
                 if (currentPartition() != partition || entity.content == PRIVATE_DECRYPTION_FALLBACK || entity.content == SENT_MESSAGE_PLACEHOLDER) return@projectInbox false
-                chatRepository.upsertMessagesByMessageId(listOf(entity))
+                chatRepository.upsertMessagesByMessageId(listOf(entity.copy(peerBinding = snapshot.peerProof())))
                 resolvePendingMessagesFromHistory(listOf(history))
                 if (entity.senderOrReceiver == currentUsername) {
-                    val status = json.parseToJsonElement(row.ciphertext) as JsonObject
+                    val status = snapshot
                     when {
                         status["read"] == JsonPrimitive(true) -> markMessageAsSeen(row.id)
                         status["delivered"] == JsonPrimitive(true) -> markMessageAsDelivered(row.id)
@@ -250,11 +265,12 @@ class ChatViewModel constructor(
     }
 
     init {
-        observeInbox()
-        loadMessages(resetPaging = true)
-        viewModelScope.launch {
-            syncHistoryOnOpen()
+        recipientBinding = spref.verifiedPeers?.read(partition, chatId)
+        recipientBinding?.let {
+            historyWindow = PrivateHistoryWindow(it, null, cachedOnly = true)
+            loadMessages(resetPaging = true)
         }
+        observeInbox()
         prepareEncryptionSession()
         activeChatState.setActiveChat(chatId)
         appNotificationController.clearPrivateChat(chatId)
@@ -269,17 +285,52 @@ class ChatViewModel constructor(
     private fun prepareEncryptionSession() = viewModelScope.launch {
         pushSocketDebugLog("HTTP get public key")
         val publicKeyLoaded = getReceiverPublicKey()
-        if (publicKeyLoaded) {
+        if (publicKeyLoaded || (recipientBinding != null && historyWindow != null)) {
             connectSocketIfNeeded()
         }
     }
 
     private suspend fun getReceiverPublicKey(): Boolean {
+        val request = ++keyRequest
         var isPublicKeyLoaded = false
 
         getReceiverPublicKeyUseCase.execute(chatId).collect { res ->
+            if (request != keyRequest || currentPartition() != partition) return@collect
             when (res) {
                 is Resource.Success -> {
+                    val binding = com.dino.message.corefeature.data.socket.TextSubmission.validBinding(res.data.recipient_binding)
+                    if (recipientBinding != null && binding == null) {
+                        // An older key endpoint is not proof of account replacement.
+                        // Never re-enable a window that was already revoked.
+                        if (historyWindow != null) {
+                            historyWindow = PrivateHistoryWindow(recipientBinding, null, cachedOnly = true)
+                            latestDbMessages = latestDbMessages.filter { it.peerBinding == recipientBinding }
+                            refreshVisibleMessages()
+                            _socketError.value = "Waiting for recipient verification."
+                        } else {
+                            _publicKeyError.value = "Cannot verify this conversation. Refresh or reopen it."
+                        }
+                        receiverPublicKey.value = null
+                        receiverEncryptionPublicKey = null
+                        _isPublicKeyReady.value = false
+                        _isPublicKeyLoading.value = false
+                        getPublicKey = false
+                        showRefreshing()
+                        return@collect
+                    }
+                    if (recipientBinding != null && binding != recipientBinding) {
+                        spref.verifiedPeers?.record(partition, chatId, null)
+                        historyWindow = null
+                        latestDbMessages = emptyList()
+                        _messages.value = emptyList()
+                        _replyingTo.value = null
+                        _publicKeyError.value = "Recipient account changed. Reopen this chat to verify the recipient."
+                        _isPublicKeyReady.value = false
+                        _isPublicKeyLoading.value = false
+                        getPublicKey = false
+                        showRefreshing()
+                        return@collect
+                    }
                     val publicKey = res.data.public_key
                     if (publicKey.isNullOrBlank()) {
                         appLogger.error(TAG, "getReceiverPublicKey: empty public key")
@@ -305,6 +356,14 @@ class ChatViewModel constructor(
                         return@collect
                     }
 
+                    if (binding != null) spref.verifiedPeers?.record(partition, chatId, binding)
+                    recipientBinding = binding
+                    val window = PrivateHistoryWindow(binding, res.data.history_floor)
+                    historyWindow = window
+                    latestDbMessages = latestDbMessages.filter { window.visible(it.messageId, it.timestamp, it.peerBinding) }
+                    refreshVisibleMessages()
+                    loadMessages(resetPaging = true)
+                    viewModelScope.launch { syncHistoryOnOpen() }
                     receiverPublicKey.value = publicKey
                     receiverEncryptionPublicKey = resolvedPublicKey
                     _isPublicKeyReady.value = true
@@ -318,7 +377,7 @@ class ChatViewModel constructor(
                 }
 
                 is Resource.Loading -> {
-                    _isPublicKeyLoading.value = true
+                    _isPublicKeyLoading.value = historyWindow == null
                     _publicKeyError.value = null
                     getPublicKey = true
                     showRefreshing()
@@ -326,7 +385,22 @@ class ChatViewModel constructor(
 
                 is Resource.Error -> {
                     val errorMessage = res.message.resolveWith(stringResolver)
-                    if (errorMessage.contains("Not in your contacts", ignoreCase = true)) {
+                    val denied = res.httpStatus in setOf(401, 403, 404) ||
+                        errorMessage.contains("Not in your contacts", ignoreCase = true)
+                    if (denied) {
+                        if (res.httpStatus != 401) spref.verifiedPeers?.record(partition, chatId, null)
+                        historyWindow = null
+                        latestDbMessages = emptyList()
+                        _messages.value = emptyList()
+                        _replyingTo.value = null
+                        _isPublicKeyReady.value = false
+                    }
+                    if (!denied && recipientBinding != null && historyWindow != null) {
+                        // Keep the exact peer's cached rows usable during a network failure.
+                        _isPublicKeyLoading.value = false
+                        _publicKeyError.value = null
+                        _socketError.value = errorMessage
+                    } else if (errorMessage.contains("Not in your contacts", ignoreCase = true)) {
                         _showFollowRequired.value = true
                         _publicKeyError.value = null
                         _isPublicKeyLoading.value = false
@@ -436,6 +510,8 @@ class ChatViewModel constructor(
     }
 
     private suspend fun fetchPrivateHistoryPage(before: String?) {
+        val window = historyWindow ?: return
+        if (window.cachedOnly) return
         when (
             val result = chatRepository.getPrivateHistory(
                 chatId = chatId,
@@ -445,18 +521,42 @@ class ChatViewModel constructor(
         ) {
             is Resource.Success -> {
                 val page = result.data
+                if (window !== historyWindow || currentPartition() != partition || page.chatId != chatId) return
+                if (page.recipientBinding != null && page.recipientBinding != recipientBinding) {
+                    // A replacement may occur between key lookup and history fetch.
+                    historyWindow = null
+                    latestDbMessages = emptyList()
+                    _messages.value = emptyList()
+                    _replyingTo.value = null
+                    _isPublicKeyReady.value = false
+                    spref.verifiedPeers?.record(partition, chatId, null)
+                    _publicKeyError.value = "Recipient account changed. Reopen this chat to verify the recipient."
+                    return
+                }
+                window.confirm(page.messages.mapNotNull { it.messageId })
                 resolvePendingMessagesFromHistory(page.messages)
                 val mappedMessages = page.messages.mapNotNull { historyMessage ->
-                    mapHistoryMessageToEntity(historyMessage)
+                    mapHistoryMessageToEntity(historyMessage)?.copy(peerBinding = page.recipientBinding)
                 }
-                if (currentPartition() != partition) return
+                if (window !== historyWindow || currentPartition() != partition) return
                 if (mappedMessages.isNotEmpty()) {
                     chatRepository.upsertMessagesByMessageId(mappedMessages)
                 }
+                if (window !== historyWindow || currentPartition() != partition) return
                 updatePrivateHistoryCursor(page.hasMore, page.nextBefore, mappedMessages)
                 loadMessages()
             }
             is Resource.Error -> {
+                if (window !== historyWindow || currentPartition() != partition) return
+                if (result.httpStatus in setOf(401, 403, 404)) {
+                    if (result.httpStatus != 401) spref.verifiedPeers?.record(partition, chatId, null)
+                    historyWindow = null
+                    latestDbMessages = emptyList()
+                    _messages.value = emptyList()
+                    _replyingTo.value = null
+                    _isPublicKeyReady.value = false
+                    _publicKeyError.value = "Cannot verify this conversation. Refresh or reopen it."
+                }
                 pushSocketDebugLog("History fetch failed")
             }
             is Resource.Loading -> Unit
@@ -469,7 +569,7 @@ class ChatViewModel constructor(
             privateHistoryHasMore = !oldestTimestamp.isNullOrBlank()
             privateHistoryCursorInitialized = true
         }
-        if (!oldestTimestamp.isNullOrBlank()) {
+        if (privateHistoryNextBefore == null && !oldestTimestamp.isNullOrBlank()) {
             privateHistoryNextBefore = oldestTimestamp
         }
         if (privateHistoryHasMore && privateHistoryNextBefore.isNullOrBlank()) {
@@ -503,6 +603,7 @@ class ChatViewModel constructor(
     }
 
     private suspend fun loadMessagesFromDb(resetPaging: Boolean): List<MessageEntity> {
+        val window = historyWindow ?: return emptyList()
         val previouslyLoadedCount = loadedLocalMessageCount
         val previousTotalCount = totalLocalMessageCount
         totalLocalMessageCount = chatRepository.getMessageCount(chatId)
@@ -516,9 +617,10 @@ class ChatViewModel constructor(
         var dbMessages: List<MessageEntity> = emptyList()
         if (queryLimit > 0) {
             getMessageFromDBUseCase.execute(chatId = chatId, limit = queryLimit, offset = 0).collect { loaded ->
-                dbMessages = loaded
+                dbMessages = loaded.filter { window.visible(it.messageId, it.timestamp, it.peerBinding) }
             }
         }
+        if (window !== historyWindow || currentPartition() != partition) return emptyList()
         loadedLocalMessageCount = queryLimit
         latestDbMessages = dbMessages
         resolvePendingVisibleMessagesFromDb(dbMessages)
@@ -892,10 +994,7 @@ class ChatViewModel constructor(
         recordingTimerJob?.cancel()
         _isRecording.value = false
         voiceRecorder = null
-        viewModelScope.launch {
-            val recording = recorder.stopRecording() ?: return@launch
-            uploadAttachment({ recording.file }, null)
-        }
+        admitAttachment(null) { recorder.stopRecording()?.file }
     }
 
     fun cancelVoiceRecording() {
@@ -1050,24 +1149,40 @@ class ChatViewModel constructor(
     }
 
     fun sendAttachment(media: ReadableMediaFile, caption: String? = null) {
-        viewModelScope.launch { uploadAttachment({ media }, caption) }
+        admitAttachment(caption) { media }
     }
 
-    private suspend fun uploadAttachment(resolveFile: () -> ReadableMediaFile, caption: String? = null) {
-        if (!spref.canSendEncryptedMessages()) return
-        if (currentPartition() != partition) return
-        val uploadFile = resolveFile()
+    private fun admitAttachment(caption: String? = null, open: suspend () -> ReadableMediaFile?) {
+        val replyTo = _replyingTo.value
+        val binding = recipientBinding
+        AttachmentAdmission.start {
+            val file = try {
+                open()
+            } catch (_: Exception) {
+                _uploadError.value = "Could not finish the recording. Please retry."
+                null
+            } ?: return@start
+            uploadAttachment(file, caption, replyTo, binding)
+        }
+    }
+
+    private suspend fun uploadAttachment(
+        uploadFile: ReadableMediaFile,
+        caption: String? = null,
+        replyTo: MessageEntity?,
+        binding: String?,
+    ) {
         try {
+            if (currentPartition() != partition || !spref.canSendEncryptedMessages()) return
             _isUploading.value = true
             _uploadError.value = null
             pushSocketDebugLog("Uploading attachment...")
 
             val clientMessageId = generateClientMessageId()
-            val replyTo = _replyingTo.value
             val prepared = withContext(Dispatchers.Default) {
                 com.dino.message.corefeature.data.socket.TextSubmission.stage(
                     messageCrypto, spref, currentUsername, clientMessageId, chatId, null, caption.orEmpty(),
-                    replyTo?.messageId, replyTo?.senderOrReceiver, replyTo?.content, attachment = true,
+                    replyTo?.messageId, replyTo?.senderOrReceiver, replyTo?.content, recipientBinding = binding, attachment = true,
                 )
             }
             var queued = false
@@ -1081,7 +1196,6 @@ class ChatViewModel constructor(
                     queued = true
                     if (_replyingTo.value == replyTo) _replyingTo.value = null
                 },
-                legacy = { uploadAttachmentUseCase.execute(uploadFile) },
             ).collect { result ->
                 when (result) {
                     is Resource.Loading -> {
@@ -1139,6 +1253,7 @@ class ChatViewModel constructor(
                 pendingMessage = MessageEntity(
                     senderOrReceiver = currentUsername,
                     chatId = chatId,
+                    peerBinding = prepared.optString("_local_recipient", "").ifBlank { null },
                     content = caption ?: "",
                     timestamp = "",
                     messageType = attachment.type,
@@ -1158,6 +1273,7 @@ class ChatViewModel constructor(
                     messageId = "pending:$clientMessageId",
                     senderOrReceiver = currentUsername,
                     chatId = chatId,
+                    peerBinding = prepared.optString("_local_recipient", "").ifBlank { null },
                     content = caption ?: "",
                     timestamp = nextPendingMessageTimestamp().toString(),
                     messageType = attachment.type,
@@ -1189,10 +1305,11 @@ class ChatViewModel constructor(
         clientMessageId: String = generateClientMessageId(),
     ): Boolean {
         try {
+            val binding = recipientBinding
             val payload = withContext(Dispatchers.Default) {
                 com.dino.message.corefeature.data.socket.TextSubmission.stage(
                     messageCrypto, spref, currentUsername, clientMessageId, chatId, null, message,
-                    replyTo?.messageId, replyTo?.senderOrReceiver, replyTo?.content,
+                    replyTo?.messageId, replyTo?.senderOrReceiver, replyTo?.content, recipientBinding = binding,
                 )
             }
             trackPendingSentMessage(
@@ -1200,6 +1317,7 @@ class ChatViewModel constructor(
                 pendingMessage = MessageEntity(
                     senderOrReceiver = currentUsername,
                     chatId = chatId,
+                    peerBinding = binding,
                     content = message,
                     timestamp = "",
                     messageType = "text",
@@ -1214,6 +1332,7 @@ class ChatViewModel constructor(
                     messageId = "pending:$clientMessageId",
                     senderOrReceiver = currentUsername,
                     chatId = chatId,
+                    peerBinding = binding,
                     content = message,
                     timestamp = nextPendingMessageTimestamp().toString(),
                     messageType = "text",
@@ -1373,6 +1492,7 @@ class ChatViewModel constructor(
         appSocketManager.registerListener(socketOwner, "connected") { args ->
             viewModelScope.launch {
                 pushSocketDebugLog("Socket authenticated")
+                if (!getPublicKey && recipientBinding != null) getReceiverPublicKey()
             }
         }
 
@@ -1417,6 +1537,7 @@ class ChatViewModel constructor(
                     }
                     processedIds
                 }
+                historyWindow?.confirm(ackedIds)
                 loadMessages()
                 if (ackedIds.isNotEmpty()) {
                     sendAck(ackedIds)
@@ -1440,6 +1561,7 @@ class ChatViewModel constructor(
                     currentlyActiveChatId = activeChatState.activeChatId.value,
                 )
                 if (msgId.isBlank() || !withContext(Dispatchers.Default) { handleIncomingMessage(payload) }) return@launch
+                if (ackableMessageId != null) historyWindow?.confirm(listOf(ackableMessageId))
                 loadMessages()
                 val messageFrom = payload.optString("from", "")
                 if (messageFrom != currentUsername && activeChatState.isChattingWith(chatId)) {
@@ -1462,11 +1584,13 @@ class ChatViewModel constructor(
                 if (serverMessageId.isBlank()) return@launch
                 if (to.isNotBlank() && to != chatId) return@launch
 
+                historyWindow?.confirm(listOf(serverMessageId))
                 val pending = consumePendingSentMessage(clientMessageId)
 
                 if (pending != null) {
                     val message = MessageEntity(
                         messageId = serverMessageId,
+                        peerBinding = pending.message.peerBinding,
                         senderOrReceiver = pending.message.senderOrReceiver,
                         chatId = pending.message.chatId,
                         content = pending.message.content,
@@ -1574,10 +1698,12 @@ class ChatViewModel constructor(
                         }
                     )
                 } else if (errorText.isNotBlank()) {
-                    if (clientMessageId != null) {
+                    if (clientMessageId != null && payload != null && SocketRetryPolicy.definitivePrivateFailure(payload)) {
                         markPendingMessageFailed(clientMessageId)
                     }
-                    _socketError.value = errorText
+                    _socketError.value = if (errorCode == "bound_messaging_unavailable") {
+                        "Message saved. Delivery will retry when the server supports recipient verification."
+                    } else errorText
                 }
             }
         }
@@ -1675,6 +1801,9 @@ class ChatViewModel constructor(
         }
     }
 
+    private fun JsonObject.peerProof() =
+        com.dino.message.corefeature.data.socket.TextSubmission.validBinding(optString("peer_binding", ""))
+
     private suspend fun handleIncomingMessage(payload: JsonObject): Boolean {
         val sender = payload.optString("from")
         val messageId = payload.optString("message_id", "").ifBlank { null }
@@ -1756,6 +1885,7 @@ class ChatViewModel constructor(
             saveMessageToDb(
                 MessageEntity(
                     messageId = messageId,
+                    peerBinding = payload.peerProof(),
                     senderOrReceiver = sender,
                     chatId = targetChatId,
                     content = decryptedCaption,
@@ -1780,6 +1910,7 @@ class ChatViewModel constructor(
             return decryptAndSaveMessage(
                 messageId = messageId,
                 sender = sender,
+                peerBinding = payload.peerProof(),
                 encryptedMessage = encryptedMessage,
                 encryptedKey = encryptedKey,
                 timestamp = timestamp,
@@ -1844,10 +1975,12 @@ class ChatViewModel constructor(
     }
 
     private fun mergeDbAndPendingMessages(dbMessages: List<MessageEntity>): List<MessageEntity> {
+        val window = historyWindow ?: return emptyList()
+        if (currentPartition() != partition) return emptyList()
         if (pendingVisibleMessagesByClientId.isEmpty()) {
             return dbMessages
         }
-        return (dbMessages + pendingVisibleMessagesByClientId.values)
+        return (dbMessages + pendingVisibleMessagesByClientId.values.filter { window.acceptsPending(it.peerBinding) })
             .sortedWith(
                 compareByDescending<MessageEntity> { parseMessageTimestamp(it.timestamp) }
                     .thenByDescending { it.messageId.orEmpty() }
@@ -1999,6 +2132,7 @@ class ChatViewModel constructor(
     private suspend fun decryptAndSaveMessage(
         messageId: String?,
         sender: String,
+        peerBinding: String?,
         encryptedMessage: String,
         encryptedKey: String,
         timestamp: String,
@@ -2021,6 +2155,7 @@ class ChatViewModel constructor(
             saveMessageToDb(
                 MessageEntity(
                     messageId = messageId,
+                    peerBinding = peerBinding,
                     senderOrReceiver = sender,
                     chatId = targetChatId,
                     content = decryptedMsg,

@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
@@ -51,6 +52,7 @@ class MessageInbox(
 ) {
     private class Connection(val account: String, val sync: Boolean) {
         val busy = MutableStateFlow(false)
+        val awaitingReceipt = MutableStateFlow<ReceiptBatch?>(null)
         var retryFloorMs = 500L // Only touched by the cursor loop.
     }
     private val connection = MutableStateFlow<Connection?>(null)
@@ -122,12 +124,19 @@ class MessageInbox(
                         put("read", batch.read)
                         put("message_ids", JsonArray(batch.ids.map(::JsonPrimitive)))
                     }
-                    if (!emit(account, "receipts_v2", payload)) {
-                        withTimeoutOrNull(5_000) { wake.receive() }
-                        wake.trySend(Unit)
-                        continue
+                    // A fresh arrival or cursor page is not a confirmation. Replaying
+                    // the head on every wake amplifies traffic while the server is busy.
+                    current.awaitingReceipt.value = batch
+                    try {
+                        val sent = emit(account, "receipts_v2", payload)
+                        withTimeoutOrNull(if (sent) 7_000L else 5_000L) {
+                            connection.combine(current.awaitingReceipt) { live, pending ->
+                                live !== current || pending == null
+                            }.first { it }
+                        }
+                    } finally {
+                        current.awaitingReceipt.value = null
                     }
-                    withTimeoutOrNull(7_000) { wake.receive() }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -248,7 +257,10 @@ class MessageInbox(
                         ?.takeIf { id -> id.isNotBlank() && id.length <= 64 } ?: return
                 }
                 if (ids.distinct().size != ids.size) return
-                store.confirm(account, ReceiptBatch(read, ids))
+                val current = connection.value?.takeIf { it.account == account } ?: return
+                val confirmed = ReceiptBatch(read, ids)
+                store.confirm(account, confirmed)
+                current.awaitingReceipt.compareAndSet(confirmed, null)
             }
             else -> {
                 val group = event == "new_group_message" || event == "pending_group_messages"

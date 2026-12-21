@@ -49,6 +49,20 @@ class SocketOutboundRetryQueue(
 
     private val items = mutableListOf<QueueItem>()
     private val dedupeKeys = mutableSetOf<String>()
+    private val boundAttempts = mutableSetOf<String>()
+
+    // Keep retryable probes local to this attempt. A negative ACK from a
+    // gateway lacking identity evidence cannot retire a verified destination.
+    fun notePrivateAttempt(id: String, wire: JsonObject?, temporaryProbe: Boolean = false) {
+        if (wire != null && (("recipient_binding" in wire && "reconcile_only" !in wire) ||
+                (temporaryProbe && "reconcile_only" in wire)))
+            boundAttempts.add(id)
+        else boundAttempts.remove(id)
+    }
+
+    fun retryBoundRejection(id: String, reason: String) =
+        reason == "recipient_unverified" && id in boundAttempts
+
 
     // Claim only conversation heads. A slow key lookup must not stall unrelated sends.
     private val claims = mutableMapOf<String, QueueItem>()
@@ -69,6 +83,7 @@ class SocketOutboundRetryQueue(
         get() = items.size
 
     fun clear() {
+        boundAttempts.clear()
         claims.clear()
         items.clear()
         dedupeKeys.clear()
@@ -85,6 +100,7 @@ class SocketOutboundRetryQueue(
     }
 
     fun replaceAll(restoredItems: List<QueueItem>) {
+        boundAttempts.retainAll(restoredItems.mapTo(mutableSetOf()) { it.queueId })
         claims.clear()
         items.clear()
         dedupeKeys.clear()
@@ -157,6 +173,7 @@ class SocketOutboundRetryQueue(
     }
 
     fun markSuccess(queueId: String): QueueItem? {
+        boundAttempts.remove(queueId)
         val index = items.indexOfFirst { it.queueId == queueId }
         if (index < 0) return null
         return removeAt(index)

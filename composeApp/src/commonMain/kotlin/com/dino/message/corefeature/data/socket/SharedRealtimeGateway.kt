@@ -78,10 +78,11 @@ class SharedRealtimeGateway internal constructor(
                     launch {
                         try {
                             val draft = candidate.payload as? JsonObject
+                            var temporaryProbe = false
                             val prepared = if (draft?.containsKey(TextSubmission.DRAFT) == true)
-                                preparer?.prepare(draft, store, candidate.queueId) else null
+                                preparer?.prepare(draft, store, candidate.queueId) { temporaryProbe = true } else null
                             lock.withLock {
-                                if (queue.claimed(candidate)) flushLocked(candidate, prepared)
+                                if (queue.claimed(candidate)) flushLocked(candidate, prepared, temporaryProbe)
                             }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -107,6 +108,9 @@ class SharedRealtimeGateway internal constructor(
     val inboxProjection get() = store as? InboxProjection
 
     fun submissions(account: String, conversation: String) = store.observe(account, conversation)
+
+    suspend fun reviewHeld(account: String, peer: String, item: com.dino.message.corefeature.data.socket.PendingSubmission): String? =
+        preparer?.reviewHeld(store, account, peer, item)
 
     suspend fun resolveSubmission(account: String, id: String, cancel: Boolean) = lock.withLock {
         if (partition() != account || !store.resolve(account, id, cancel)) return@withLock
@@ -160,6 +164,7 @@ class SharedRealtimeGateway internal constructor(
     }
 
     suspend fun send(event: String, payload: Any? = null, dedupeKey: String? = null): SendResult {
+        if (event == SocketRetryPolicy.BOUND_WIRE_EVENT) return SendResult.STORAGE_FAILED
         val expectedLogin = loginIdentity()
         val expectedOwner = partition()
         return lock.withLock {
@@ -370,10 +375,12 @@ class SharedRealtimeGateway internal constructor(
                         (SocketRetryPolicy.rejectionScope(data)?.let { scope -> scope == it.key } != false) &&
                             ((it.value.payload as? JsonObject)?.get(idField) as? JsonPrimitive)?.contentOrNull == id
                     }
+                    if (queued != null && queue.retryBoundRejection(queued.value.queueId, code)) return@let
                     if (queued != null && code == "stale_recipient_key" && store is PreparedTextStore && account != null) {
-                        val invalidated = storageCall { store.invalidateWire(account, queued.value.queueId) }
+                        val wireId = (data["wire_id"] as? JsonPrimitive)?.content
+                        val invalidated = storageCall { wireId != null && store.invalidateWire(account, queued.value.queueId, wireId) }
                         if (!invalidated.success) return@let
-                        if (invalidated.value == true) {
+                        if (wireId != null) {
                             queue.defer(queued.value.queueId, 1_000)
                             awaitingMessageAcks.remove(queued.key)
                             return@let
@@ -400,7 +407,7 @@ class SharedRealtimeGateway internal constructor(
             state.value == State.CONNECTED &&
             withTimeoutOrNull(7_000) { connection?.send(event, payload) } == true
 
-    private suspend fun flushLocked(candidate: SocketOutboundRetryQueue.QueueItem?, prepared: JsonObject?): Long? {
+    private suspend fun flushLocked(candidate: SocketOutboundRetryQueue.QueueItem?, prepared: JsonObject?, temporaryProbe: Boolean = false): Long? {
         if (!enabled) return null
         if (!storageCall { connectLocked(false) }.success) return 1_000
         awaitingDeletion.firstOrNull()?.let { return removeDeliveredLocked(it) }
@@ -438,9 +445,11 @@ class SharedRealtimeGateway internal constructor(
         if (json?.containsKey(TextSubmission.DRAFT) == true) {
             outbound = prepared
         }
+        if (outbound is JsonObject) outbound = SocketRetryPolicy.privateWire(item.event, outbound)
         val sent = (json == null || (outbound != null && SocketRetryPolicy.matchesOwner(json, owner.orEmpty()))) &&
-            owner == partition() && sendConnected(item.event, outbound)
+            owner == partition() && sendConnected(SocketRetryPolicy.wireEvent(item.event, outbound), outbound)
         if (sent && ackKey != null) {
+            queue.notePrivateAttempt(item.queueId, outbound as? JsonObject, temporaryProbe)
             awaitingMessageAcks[ackKey] = item
             queue.restoreItem(item.copy(nextAttemptAtMs = now() + 7_000))
             return 1

@@ -14,6 +14,9 @@ internal class SharedSocketGatewayAdapter(
     override val inboxProjection get() = gateway.inboxProjection
 
     override fun submissions(account: String, conversation: String) = gateway.submissions(account, conversation)
+    override suspend fun reviewHeld(account: String, peer: String, item: com.dino.message.corefeature.data.socket.PendingSubmission): String? =
+        gateway.reviewHeld(account, peer, item)
+
     override suspend fun resolveSubmission(account: String, id: String, cancel: Boolean) =
         gateway.resolveSubmission(account, id, cancel)
 

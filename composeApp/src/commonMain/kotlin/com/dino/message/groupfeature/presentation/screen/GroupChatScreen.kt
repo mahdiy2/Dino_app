@@ -1,5 +1,6 @@
 package com.dino.message.groupfeature.presentation.screen
 
+import com.dino.message.chatfeature.presentation.component.rememberConversationDraft
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.glass.ContinuousRoundedCornerShape
 
@@ -147,8 +148,7 @@ fun GroupChatScreen(
 
     var mediaViewerUrl by remember { mutableStateOf<String?>(null) }
     var mediaViewerIsVideo by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
-    var savingDraft by remember { mutableStateOf(false) }
+    val draft = rememberConversationDraft(viewModel, groupId, viewModel::composerActive)
     // The full-size conversation is recorded independently of popup and dialog windows.
     val toolbarHaze = rememberDinoGlassButtonBackdrop()
     var selectedMessage by remember { mutableStateOf<GroupMessageEntity?>(null) }
@@ -605,19 +605,13 @@ fun GroupChatScreen(
                     if (!isPublicRoom && !encryptedMessagingReady) {
                         PhoneMessagingUnavailableBar(viewModel::openPrivateKeyResetDialog, glass = true)
                     } else ChatScreenBottomAppBar(
-                        draftText = draft,
+                        draftText = draft.text,
                         textDirection = { rememberSharedLayoutDirection(it) },
                         onSendClicked = { message ->
-                            if (!savingDraft && message.isNotBlank()) {
-                                savingDraft = true
-                                viewModel.sendTextMessage(message) { saved ->
-                                    if (saved && draft == message) draft = ""
-                                    savingDraft = false
-                                }
-                            }
+                            draft.submit(message, viewModel::sendTextMessage)
                         },
                         onInputTextChanged = {
-                            draft = it
+                            draft.edit(it)
                             viewModel.onComposerTextChanged(it)
                         },
                         onPickImage = { chooseAttachment(UploadMediaCategory.Image) },
