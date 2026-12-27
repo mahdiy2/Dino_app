@@ -44,7 +44,7 @@ cp local.properties.example local.properties
 2. Set your values in `local.properties`:
 
 ```properties
-APP_BASE_URL=http://10.0.2.2:5057/
+APP_BASE_URL=https://app.dinosocial.ir/
 AUTH_PASSWORD_REQUIRE_SYMBOL=false
 ```
 
@@ -52,7 +52,7 @@ The build resolves values in this order:
 1. Gradle property (`-PAPP_BASE_URL=...`)
 2. Environment variable (`APP_BASE_URL`)
 3. `local.properties`
-4. Fallback default (`http://10.0.2.2:5057/`)
+4. Fallback default (`https://app.dinosocial.ir/`)
 
 ## Build and Run
 From this directory:
