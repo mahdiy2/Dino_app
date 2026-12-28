@@ -21,6 +21,7 @@ class ClearLocalSessionUseCase constructor(
     suspend fun execute() = withContext(NonCancellable) {
         // Retire authorization and listeners before suspending for disk cleanup.
         val account = session.messagingAccount()
+        runCatching { appNotificationController.unregisterAndroidPush(session.getToken()) }
         localSessionCleaner.clearAll()
         appNotificationController.disconnectInAppNotifications()
         activeConversationStateCleaner.clearActiveConversations()

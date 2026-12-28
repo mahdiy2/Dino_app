@@ -5,6 +5,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MessageNotificationDeduperTest {
+    @Test
+    fun concurrentSocketAndPushOnlyDisplayOnce() {
+        val deduper = MessageNotificationDeduper(60_000, 100)
+        val barrier = java.util.concurrent.CyclicBarrier(2)
+        val results = java.util.concurrent.atomic.AtomicInteger()
+        List(2) { kotlin.concurrent.thread {
+            barrier.await()
+            if (deduper.shouldNotify("private:alice", "m1")) results.incrementAndGet()
+        } }.forEach { it.join() }
+        org.junit.Assert.assertEquals(1, results.get())
+        assertTrue(deduper.shouldNotify("private:bob", "m1"))
+    }
 
     @Test
     fun pageSharesLiveDedupeAndPersistsOncePerPartition() {

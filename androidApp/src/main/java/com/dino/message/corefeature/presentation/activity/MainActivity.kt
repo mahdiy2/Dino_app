@@ -118,6 +118,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) com.dino.message.PushReceipt.record(this, intent?.getStringExtra("delivery_id"), "opened")
 
         pendingRoute.value = savedInstanceState?.getString(PENDING_NOTIFICATION_ROUTE)?.let { route ->
             try {
@@ -251,6 +252,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        com.dino.message.PushReceipt.record(this, intent.getStringExtra("delivery_id"), "opened")
         setIntent(intent)
         handleDeepLink(intent)
     }

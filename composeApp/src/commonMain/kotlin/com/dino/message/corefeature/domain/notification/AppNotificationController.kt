@@ -5,5 +5,6 @@ interface AppNotificationController {
     fun clearGroupChat(groupId: Int)
     fun clearAll()
     fun clearPrivateMessageDedupe()
+    fun unregisterAndroidPush(accessToken: String) = Unit
     fun disconnectInAppNotifications()
 }

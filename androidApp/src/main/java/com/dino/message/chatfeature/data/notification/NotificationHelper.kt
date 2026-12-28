@@ -21,7 +21,7 @@ import com.dino.message.corefeature.presentation.navigation.AndroidIntentDeepLin
 import com.dino.message.corefeature.presentation.navigation.AndroidIntentDeepLinkHandler.Companion.EXTRA_OPEN_GROUP_NAME
 
 class NotificationHelper(
-    private val context: Context,
+    val context: Context,
 ) {
 
     private companion object {
@@ -32,11 +32,14 @@ class NotificationHelper(
     }
 
     fun ensureAppChannels() {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel("groups", context.getString(R.string.push_groups_channel), NotificationManager.IMPORTANCE_HIGH))
+        manager.createNotificationChannel(NotificationChannel("announcements", context.getString(R.string.push_announcements_channel), NotificationManager.IMPORTANCE_DEFAULT))
         ensureMessageChannel()
         ensureActivityChannel()
     }
 
-    fun show(payload: NotificationPayload) {
+    fun show(payload: NotificationPayload, announcement: Boolean = false, delivery: String? = null) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -44,14 +47,16 @@ class NotificationHelper(
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
 
         when (payload) {
-            is NotificationPayload.PrivateMessage -> showPrivateMessage(payload.senderUsername, payload.body)
-            is NotificationPayload.GroupMessage -> showGroupMessage(payload.groupId, payload.groupName, payload.body)
+            is NotificationPayload.PrivateMessage -> showPrivateMessage(payload.senderUsername, payload.body, delivery)
+            is NotificationPayload.GroupMessage -> showGroupMessage(payload.groupId, payload.groupName, payload.body, delivery)
             is NotificationPayload.Activity -> showActivity(
                 payload.title,
                 payload.body,
                 payload.eventId?.toInt() ?: "activity_notif".hashCode(),
+                announcement, delivery,
             )
         }
+        com.dino.message.PushReceipt.record(context, delivery, "posted")
     }
 
     private fun ensureMessageChannel() {
@@ -80,11 +85,12 @@ class NotificationHelper(
 
     private fun showPrivateMessage(
         senderUsername: String,
-        body: String
+        body: String, delivery: String?
     ) {
         ensureMessageChannel()
 
         val intent = Intent(context, MainActivity::class.java).apply {
+            delivery?.let { putExtra("delivery_id", it) }
             action = "com.dino.message.OPEN_PRIVATE_CHAT"
             data = Uri.Builder().scheme("secmessage").authority("chat").appendPath(senderUsername).build()
             putExtra(EXTRA_OPEN_CHAT, senderUsername)
@@ -101,8 +107,10 @@ class NotificationHelper(
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_message_filled)
             .setContentTitle(senderUsername)
+            .setStyle(NotificationCompat.MessagingStyle(androidx.core.app.Person.Builder().setName("Me").build()).addMessage(body, System.currentTimeMillis(), androidx.core.app.Person.Builder().setName(senderUsername).build()))
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
@@ -115,12 +123,13 @@ class NotificationHelper(
     private fun showGroupMessage(
         groupId: Int,
         groupName: String,
-        body: String
+        body: String, delivery: String?
     ) {
         ensureMessageChannel()
 
         val deepLink = Uri.parse("secmessage://group/$groupId")
         val intent = Intent(context, MainActivity::class.java).apply {
+            delivery?.let { putExtra("delivery_id", it) }
             putExtra(EXTRA_OPEN_GROUP_ID, groupId)
             putExtra(EXTRA_OPEN_GROUP_NAME, groupName)
             data = deepLink
@@ -135,11 +144,12 @@ class NotificationHelper(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, "groups")
             .setSmallIcon(R.drawable.ic_message_filled)
             .setContentTitle(groupName)
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
@@ -152,11 +162,13 @@ class NotificationHelper(
     private fun showActivity(
         title: String,
         body: String,
-        notificationId: Int
+        notificationId: Int,
+        announcement: Boolean = false, delivery: String?
     ) {
         ensureActivityChannel()
 
         val intent = Intent(context, MainActivity::class.java).apply {
+            delivery?.let { putExtra("delivery_id", it) }
             action = "com.dino.message.OPEN_ACTIVITY_NOTIFICATIONS"
             putExtra(EXTRA_OPEN_ACTIVITY_NOTIFICATIONS, true)
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -169,11 +181,12 @@ class NotificationHelper(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, ACTIVITY_CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, if (announcement) "announcements" else ACTIVITY_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notifications)
             .setContentTitle(title)
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()

@@ -1,0 +1,13 @@
+<resources>
+  <string name="push_activity">فعالیت جدید</string>
+  <string name="push_group">گروه</string>
+  <string name="push_single">پیام جدید</string>
+  <string name="push_multiple">%1$d پیام جدید</string>
+  <string name="push_groups_channel">گروه‌ها</string>
+  <string name="push_announcements_channel">اطلاعیه‌ها</string>
+  <string name="push_follow">دنبال‌کننده جدید</string>
+  <string name="push_comment">نظر جدید</string>
+  <string name="push_vote">رأی جدید</string>
+  <string name="push_story_mention">در یک استوری به شما اشاره شد</string>
+  <string name="push_story_reply">پاسخ جدید به استوری</string>
+</resources>

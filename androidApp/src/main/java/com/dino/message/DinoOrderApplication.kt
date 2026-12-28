@@ -55,6 +55,7 @@ class DinoOrderApplication: Application() {
         notificationHelper.ensureAppChannels()
         MusicPlaybackManager.initialize(this)
         commonStartup.initializeCommonState()
+        PushRegistration.schedule(this)
         registerAppBackgroundTracker()
     }
 

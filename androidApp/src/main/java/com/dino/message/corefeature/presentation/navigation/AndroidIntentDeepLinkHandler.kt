@@ -52,10 +52,11 @@ class AndroidIntentDeepLinkHandler : AppDeepLinkHandler<Intent> {
     }
 
     private fun parseActivityNotifications(intent: Intent): AppDeepLinkCommand? {
-        val openActivity = intent.getBooleanExtra(EXTRA_OPEN_ACTIVITY_NOTIFICATIONS, false)
+        val openActivity = intent.getBooleanExtra(EXTRA_OPEN_ACTIVITY_NOTIFICATIONS, false) || intent.getStringExtra("kind") == "announcement"
         if (!openActivity) return null
 
         intent.removeExtra(EXTRA_OPEN_ACTIVITY_NOTIFICATIONS)
+        intent.removeExtra("kind")
         return AppDeepLinkCommand(route = AppRoute.ActivityNotification)
     }
 

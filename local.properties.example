@@ -14,3 +14,9 @@ AUTH_PASSWORD_REQUIRE_SYMBOL=false
 # By default Gradle finds these tools on the PATH inherited from Android Studio.
 # web.node=/path/to/node
 # web.yarn=/path/to/yarn
+
+# Optional Firebase Android client values for com.sec.message.
+# google_app_id=
+# google_api_key=
+# project_id=
+# gcm_defaultSenderId=

@@ -44,6 +44,9 @@ android {
 
     defaultConfig {
         applicationId = "com.sec.message"
+        listOf("google_app_id", "google_api_key", "project_id", "gcm_defaultSenderId").forEach { key ->
+            (providers.gradleProperty(key).orNull ?: localProperties.getProperty(key))?.let { resValue("string", key, it) }
+        }
         minSdk = 31
         targetSdk = 36
         versionCode = 50
@@ -76,6 +79,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures {
+        resValues = true
         compose = true
         buildConfig = true
     }
@@ -89,6 +93,8 @@ android {
 }
 
 dependencies {
+    implementation(platform("com.google.firebase:firebase-bom:34.7.0"))
+    implementation("com.google.firebase:firebase-messaging")
 
     implementation(project(":composeApp"))
 

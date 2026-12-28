@@ -8,6 +8,7 @@ import com.dino.message.corefeature.domain.notification.NotificationSocketConnec
 import com.dino.message.corefeature.domain.socket.RealtimeSocketEvents
 import com.dino.message.corefeature.domain.system.AppClock
 import org.json.JSONObject
+import com.dino.message.R
 
 class InAppNotificationManager constructor(
     private val session: com.dino.message.corefeature.domain.session.AuthSessionStore,
@@ -40,6 +41,7 @@ class InAppNotificationManager constructor(
         }
         val partition = session.messagingAccount() ?: return
         registerListeners(partition)
+        com.dino.message.PushRegistration.schedule(notificationHelper.context)
         appSocketManager.connect()
     }
 
@@ -246,6 +248,7 @@ class InAppNotificationManager constructor(
 
             val body = buildActivityNotificationBody(kind, actorName, payload)
             val eventId = payload.optLong("id", appClock.currentTimeMillis())
+            if (!messageDeduper.shouldNotify("activity:${session.messagingAccount()}", eventId.toString())) return
             notificationHelper.show(NotificationPayload.Activity("Activity", body, eventId))
         } catch (e: Exception) {
             appLogger.error(TAG, "Error handling activity_notification")
@@ -301,6 +304,8 @@ class InAppNotificationManager constructor(
             if (notifications != null && notifications.length() > 0) {
                 val first = notifications.optJSONObject(0)
                 if (first != null) {
+                    val event = first.optString("id")
+                    if (!messageDeduper.shouldNotify("activity:${session.messagingAccount()}", event)) return
                     val kind = first.optString("kind", "")
                     val actorObj = first.optJSONObject("actor")
                     val actorName = actorObj?.optString("name").orEmpty()
@@ -327,6 +332,7 @@ class InAppNotificationManager constructor(
     private fun buildActivityNotificationBody(kind: String, actorName: String, payload: JSONObject): String {
         val extra = payload.optJSONObject("extra")
         return when (kind) {
+            "announcement" -> payload.optJSONObject("extra")?.optString("comment_preview") ?: "DinoSocial"
             "follow" -> "$actorName started following you"
             "unfollow" -> "$actorName unfollowed you"
             "comment" -> {
@@ -339,6 +345,50 @@ class InAppNotificationManager constructor(
                 "$actorName ${label}d your post"
             }
             else -> "$actorName interacted with your content"
+        }
+    }
+
+    @Synchronized
+    fun push(data: Map<String, String>, preview: String?) {
+        val partition = session.messagingAccount() ?: return
+        if (session.getUsername() != data["account"]) return
+        val id = data["event_id"] ?: return
+        val context = notificationHelper.context
+
+        when (data["kind"]) {
+            "activity", "announcement" -> {
+                val event = id.toLongOrNull() ?: return
+                if (!messageDeduper.shouldNotify("activity:$partition", id)) return
+                notificationHelper.show(NotificationPayload.Activity(data["title"] ?: "DinoSocial",
+                    data["body"] ?: context.getString(when (data["activity"]) {
+                        "follow" -> R.string.push_follow
+                        "comment" -> R.string.push_comment
+                        "vote" -> R.string.push_vote
+                        "story_mention" -> R.string.push_story_mention
+                        "story_reply" -> R.string.push_story_reply
+                        else -> R.string.push_activity
+                    }), event), announcement = data["kind"] == "announcement", delivery = data["delivery_id"])
+            }
+            "private", "group" -> {
+                val sender = data["sender"] ?: return
+                val group = if (data["kind"] == "group") data["group_id"]?.toIntOrNull() ?: return else null
+                val channel = if (group == null) "private:$partition" else "group:$partition:$group"
+                if (!messageDeduper.shouldNotify(channel, id)) return
+                val order = context.getSharedPreferences("notification-order", 0)
+                val key = if (group == null) "$channel:$sender" else channel
+                val seq = data["sequence"]?.toLongOrNull() ?: return
+                if (order.getLong(key, -1) >= seq) return
+                order.edit().putLong(key, seq).apply()
+                val count = data["count"]?.toIntOrNull() ?: 1
+                val summary = if (count == 1) context.getString(R.string.push_single) else context.getString(R.string.push_multiple, count)
+                val body = if (preview.isNullOrBlank()) summary else if (count > 1) "$summary · $preview" else preview
+                if (group == null) {
+                    if (!ActiveChatTracker.isChattingWith(sender))
+                        notificationHelper.show(NotificationPayload.PrivateMessage(sender, body), delivery = data["delivery_id"])
+                } else if (!ActiveGroupTracker.isViewingGroup(group)) {
+                    notificationHelper.show(NotificationPayload.GroupMessage(group, data["group_name"] ?: context.getString(R.string.push_group), "$sender: $body"), delivery = data["delivery_id"])
+                }
+            }
         }
     }
 }

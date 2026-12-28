@@ -57,6 +57,7 @@ fun ActivityNotification.toUiItem(relativeTime: String): ActivityNotificationUiI
             postPreview,
             extra?.engagement_count ?: extra?.milestone_count,
         )
+        "announcement" -> extra?.post_text_preview ?: "DinoSocial"
         "story_mention" -> stringResource(Res.string.notification_title_story_mention, actorName)
         "story_reply" -> stringResource(Res.string.notification_title_story_reply, actorName)
         else -> stringResource(Res.string.notification_title_interacted, actorName)
@@ -105,6 +106,7 @@ private fun ActivityNotification.details(): List<NotificationDetailLine> = when 
 
 @Composable
 private fun ActivityNotification.subtitle(): String? = when (kind) {
+    "announcement" -> extra?.comment_preview
     "post_like_milestone", "post_comment_milestone" -> {
         val notificationExtra = extra
         if (notificationExtra?.percent_threshold != null && notificationExtra.active_users != null) {

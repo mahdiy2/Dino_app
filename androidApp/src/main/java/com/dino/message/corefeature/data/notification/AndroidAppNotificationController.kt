@@ -24,6 +24,10 @@ class AndroidAppNotificationController(
         inAppNotificationManager.clearPrivateMessageNotificationDedupe()
     }
 
+    override fun unregisterAndroidPush(accessToken: String) {
+        com.dino.message.PushRegistration.revoke(notificationHelper.context, accessToken)
+    }
+
     override fun disconnectInAppNotifications() {
         inAppNotificationManager.endSession()
     }

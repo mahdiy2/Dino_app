@@ -1,0 +1,13 @@
+<resources>
+  <string name="push_activity">New activity</string>
+  <string name="push_group">Group chat</string>
+  <string name="push_single">New message</string>
+  <string name="push_multiple">%1$d new messages</string>
+  <string name="push_groups_channel">Groups</string>
+  <string name="push_announcements_channel">Announcements</string>
+  <string name="push_follow">New follower</string>
+  <string name="push_comment">New comment</string>
+  <string name="push_vote">New vote</string>
+  <string name="push_story_mention">You were mentioned in a story</string>
+  <string name="push_story_reply">New story reply</string>
+</resources>
