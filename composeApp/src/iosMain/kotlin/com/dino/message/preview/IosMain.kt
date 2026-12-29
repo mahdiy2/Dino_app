@@ -131,6 +131,12 @@ class IosLauncher(backendUrl: String) {
     private val baseUrl = backendUrl.trimEnd('/') + "/"
     private val runtime = IosRuntime(baseUrl)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    init {
+        runtime.vault.onChange = { scope.launch { refreshPreview() } }
+        scope.launch {
+            runtime.session.featureLogins.collect { refreshPreview() }
+        }
+    }
     private val pendingDestination = MutableStateFlow<IosNotificationDestination?>(null)
     private val defaults = NSUserDefaults.standardUserDefaults
     private val crashRecoveryId = MutableStateFlow(defaults.stringForKey(CRASH_RECOVERY_ID))
@@ -422,7 +428,7 @@ private class IosRuntime(baseUrl: String) {
         ),
     )
     fun previewKey(account: String): String? = runCatching {
-        val raw = store.getString("account_key:$account") ?: return null
+        val raw = store.getString("account_key:${session.keyOwner(account)}") ?: return null
         kotlinx.serialization.json.Json.decodeFromString(
             com.dino.message.authfeature.domain.model.AccountKeyRecord.serializer(), raw
         ).privateKey
@@ -432,8 +438,9 @@ private class IosRuntime(baseUrl: String) {
         http, store, sessionKey = "ios_auth_session", revokeInstallation = notifications::revoke,
     )
     val crashes = IosCrashQueue(database.crashLogDao(), CrashLogApiService(http)::uploadCrashLog)
+    val vault = SecureStoreAccountKeyVault(store)
     val keys = AccountKeyWorkflow(
-        SecureStoreAccountKeyVault(store), session, ShellRegistrationApi(http),
+        vault, session, ShellRegistrationApi(http),
         createPlatformMessageCrypto(), needsPassphrase = false, registrationCheckpoint = store,
     )
     val images = createHttpImageRenderer(

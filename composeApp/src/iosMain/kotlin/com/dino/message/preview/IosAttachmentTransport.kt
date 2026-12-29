@@ -11,7 +11,6 @@ import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.io.readAtMostTo
 import platform.Foundation.NSData
 import platform.Foundation.create
 import kotlin.coroutines.resume

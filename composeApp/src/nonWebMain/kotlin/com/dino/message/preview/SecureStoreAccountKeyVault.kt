@@ -13,6 +13,8 @@ internal class SecureStoreAccountKeyVault(
     private val store: SecureKeyValueStore,
     private val storageDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : AccountKeyVault {
+    var onChange: (() -> Unit)? = null
+
     override suspend fun exists(account: String) = withContext(storageDispatcher) {
         store.getString("account_key:$account") != null
     }
@@ -28,6 +30,7 @@ internal class SecureStoreAccountKeyVault(
         withContext(storageDispatcher) {
             store.remove("account_key:$account").remove(replacementKey(account)).apply()
         }
+        onChange?.invoke()
     }
 
     override suspend fun write(account: String, passphrase: String, record: AccountKeyRecord) {
@@ -38,6 +41,7 @@ internal class SecureStoreAccountKeyVault(
                 "account_key:$account" to Json.encodeToString(record.copy(replacedOnPhone = false)),
             ))
         }
+        onChange?.invoke()
     }
 
     private fun replacementKey(account: String) = "phone_key_replaced:$account"

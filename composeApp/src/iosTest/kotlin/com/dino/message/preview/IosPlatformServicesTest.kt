@@ -37,6 +37,10 @@ class IosPlatformServicesTest {
             IosNotificationDestination("alice", AppRoute.ActivityNotification),
             IosNotificationDestination.parse("alice", "activity", null, 0),
         )
+        assertEquals(
+            IosNotificationDestination("alice", AppRoute.ActivityNotification),
+            IosNotificationDestination.parse("alice", "announcement", null, 0),
+        )
         assertNull(IosNotificationDestination.parse("alice", "private", "https://example.invalid", 0))
         assertNull(IosNotificationDestination.parse("alice", "group", null, -1))
         assertNull(IosNotificationDestination.parse("", "activity", null, 0))
