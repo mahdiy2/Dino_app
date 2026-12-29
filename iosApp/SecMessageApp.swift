@@ -69,6 +69,22 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
             launcher.glassFactory = NativeGlassFactory()
         }
         #endif
+        launcher.previewChanged = { account, privateKey, sender, group in
+            PushIdentity.replace(account.map { PushIdentity(account: $0, privateKey: privateKey) })
+            let center = UNUserNotificationCenter.current()
+            center.getDeliveredNotifications { list in
+                let ids = list.compactMap { item -> String? in
+                    guard let d = item.request.content.userInfo["destination"] as? [String: Any] else { return nil }
+                    if account == nil || d["account"] as? String != account ||
+                        (sender != nil && d["kind"] as? String == "private" && d["sender"] as? String == sender) ||
+                        (group.intValue > 0 && d["groupId"] as? Int == group.intValue) {
+                        return item.request.identifier
+                    }
+                    return nil
+                }
+                center.removeDeliveredNotifications(withIdentifiers: ids)
+            }
+        }
         return launcher
     }()
 
@@ -119,7 +135,7 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
 
     @MainActor
     func requestNotifications() {
-        #if !DEBUG
+        #if !targetEnvironment(simulator)
         Task {
             let center = UNUserNotificationCenter.current()
             if await center.notificationSettings().authorizationStatus == .notDetermined {
@@ -132,7 +148,7 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
 
     @MainActor
     func registerIfAuthorized() {
-        #if !DEBUG
+        #if !targetEnvironment(simulator)
         Task {
             let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
             if [.authorized, .provisional, .ephemeral].contains(status) {
@@ -143,7 +159,31 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        launcher?.updateDeviceToken(token: deviceToken.map { String(format: "%02x", $0) }.joined())
+        #if DEBUG
+        let environment = "sandbox"
+        #else
+        let environment = "production"
+        #endif
+        launcher?.updateDeviceToken(token: deviceToken.map { String(format: "%02x", $0) }.joined(), environment: environment)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        // Activation will recheck authorization and retry.
+        NSLog("DinoSocial APNs registration failed (%ld)", (error as NSError).code)
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        guard let d = notification.request.content.userInfo["destination"] as? [String: Any],
+              let account = d["account"] as? String, let kind = d["kind"] as? String else { return [] }
+        let sender = d["sender"] as? String
+        let group = (d["groupId"] as? Int).flatMap(Int32.init(exactly:)) ?? 0
+        let delivery = d["deliveryId"] as? String
+        return await MainActor.run {
+            if let delivery { launcher?.reportPush(account: account, delivery: delivery, stage: "received") }
+            guard launcher?.shouldPresent(account: account, kind: kind, sender: sender, groupId: group) == true else { return [] }
+            return [.banner, .list, .sound]
+        }
     }
 
     @MainActor
@@ -172,6 +212,9 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         let groupId = (destination["groupId"] as? Int).flatMap(Int32.init(exactly:)) ?? 0
         let sender = destination["sender"] as? String
         await MainActor.run {
+            if let id = destination["deliveryId"] as? String {
+                launcher?.reportPush(account: account, delivery: id, stage: "opened")
+            }
             launcher?.receiveNotification(account: account, kind: kind, sender: sender, groupId: groupId)
         }
     }

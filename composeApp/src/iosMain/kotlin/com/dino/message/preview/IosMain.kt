@@ -90,6 +90,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collect
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.toRoute
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -247,7 +250,17 @@ class IosLauncher(backendUrl: String) {
                     storyImageCodec = runtime.storyCodec,
                     bindMediaRecovery = { mediaRecovery.value = it },
                 ) { navigator, signedIn ->
+                    LaunchedEffect(navigator, signedIn) {
+                        navigator.currentBackStackEntryFlow.collect { entry ->
+                            activeSender = if (entry.destination.hasRoute<AppRoute.Chat>())
+                                entry.toRoute<AppRoute.Chat>().chatId else null
+                            activeGroup = if (entry.destination.hasRoute<AppRoute.GroupChat>())
+                                entry.toRoute<AppRoute.GroupChat>().groupId else 0
+                            refreshPreview()
+                        }
+                    }
                     LaunchedEffect(signedIn) {
+                        refreshPreview()
                         if (signedIn) {
                             requestNotifications()
                             runtime.notifications.sync(runtime.session)
@@ -270,7 +283,29 @@ class IosLauncher(backendUrl: String) {
         return controller
     }
 
-    fun updateDeviceToken(token: String) {
+    private var activeSender: String? = null
+    private var activeGroup = 0
+    var previewChanged: ((String?, String?, String?, Int) -> Unit)? = null
+
+    private fun refreshPreview() {
+        val account = runtime.session.currentAccount
+        val key = account?.let { runtime.previewKey(it) }
+        previewChanged?.invoke(account, key, activeSender, activeGroup)
+    }
+
+    fun shouldPresent(account: String, kind: String, sender: String?, groupId: Int): Boolean =
+        account == runtime.session.currentAccount && when (kind) {
+            "private" -> sender != null && sender != activeSender
+            "group" -> groupId > 0 && groupId != activeGroup
+            else -> true
+        }
+
+    fun reportPush(account: String, delivery: String, stage: String) {
+        scope.launch { runtime.notifications.report(runtime.session, account, delivery, stage) }
+    }
+
+    fun updateDeviceToken(token: String, environment: String) {
+        runtime.notifications.environment = environment
         runtime.notifications.deviceToken = token
         scope.launch { runtime.notifications.sync(runtime.session) }
     }
@@ -306,6 +341,7 @@ class IosLauncher(backendUrl: String) {
     }
 
     fun foregroundActivated() {
+        refreshPreview()
         resumeCount.value++
         retryForegroundServices()
     }
@@ -385,6 +421,12 @@ private class IosRuntime(baseUrl: String) {
             platform = "ios",
         ),
     )
+    fun previewKey(account: String): String? = runCatching {
+        val raw = store.getString("account_key:$account") ?: return null
+        kotlinx.serialization.json.Json.decodeFromString(
+            com.dino.message.authfeature.domain.model.AccountKeyRecord.serializer(), raw
+        ).privateKey
+    }.getOrNull()
     val notifications = IosNotificationRegistration(http, store)
     val session = NativeShellSession(
         http, store, sessionKey = "ios_auth_session", revokeInstallation = notifications::revoke,

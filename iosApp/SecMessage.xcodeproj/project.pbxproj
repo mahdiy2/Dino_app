@@ -4,6 +4,20 @@
     classes = {};
     objectVersion = 56;
     objects = {
+        B0000000000000000000000E = {isa = XCBuildConfiguration; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_ENTITLEMENTS = NotificationService.entitlements; CODE_SIGN_STYLE = Automatic; INFOPLIST_FILE = "NotificationService-Info.plist"; IPHONEOS_DEPLOYMENT_TARGET = 16.0; PRODUCT_BUNDLE_IDENTIFIER = com.sec.message.ios.NotificationService; PRODUCT_NAME = NotificationService; SDKROOT = iphoneos; SKIP_INSTALL = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Release; };
+        B0000000000000000000000D = {isa = XCBuildConfiguration; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_ENTITLEMENTS = NotificationService.entitlements; CODE_SIGN_STYLE = Automatic; INFOPLIST_FILE = "NotificationService-Info.plist"; IPHONEOS_DEPLOYMENT_TARGET = 16.0; PRODUCT_BUNDLE_IDENTIFIER = com.sec.message.ios.NotificationService; PRODUCT_NAME = NotificationService; SDKROOT = iphoneos; SKIP_INSTALL = YES; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Debug; };
+        B0000000000000000000000C = {isa = XCConfigurationList; buildConfigurations = (B0000000000000000000000D, B0000000000000000000000E, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        B0000000000000000000000B = {isa = PBXNativeTarget; buildConfigurationList = B0000000000000000000000C; buildPhases = (B00000000000000000000008, ); buildRules = (); dependencies = (); name = NotificationService; productName = NotificationService; productReference = B00000000000000000000003; productType = "com.apple.product-type.app-extension"; };
+        B0000000000000000000000A = {isa = PBXTargetDependency; target = B0000000000000000000000B; };
+        B00000000000000000000009 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (B00000000000000000000007, ); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+        B00000000000000000000008 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B00000000000000000000005, B00000000000000000000006, ); runOnlyForDeploymentPostprocessing = 0; };
+        B00000000000000000000007 = {isa = PBXBuildFile; fileRef = B00000000000000000000003; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+        B00000000000000000000006 = {isa = PBXBuildFile; fileRef = B00000000000000000000002; };
+        B00000000000000000000005 = {isa = PBXBuildFile; fileRef = B00000000000000000000001; };
+        B00000000000000000000004 = {isa = PBXBuildFile; fileRef = B00000000000000000000001; };
+        B00000000000000000000003 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = NotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+        B00000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
+        B00000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushIdentity.swift; sourceTree = "<group>"; };
         A10000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITests/MobileLauncherTests.swift; sourceTree = "<group>"; };
         A10000000000000000000011 = {isa = PBXBuildFile; fileRef = A10000000000000000000010; };
         A10000000000000000000012 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = SecMessageUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -63,12 +77,13 @@
         A10000000000000000000001 = {isa = PBXBuildFile; fileRef = A10000000000000000000002; };
         A10000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecMessageApp.swift; sourceTree = "<group>"; };
         A10000000000000000000003 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = SecMessage.app; sourceTree = BUILT_PRODUCTS_DIR; };
-        A10000000000000000000004 = {isa = PBXGroup; children = (A10000000000000000000002, A10000000000000000000010, A10000000000000000000005, ); sourceTree = "<group>"; };
-        A10000000000000000000005 = {isa = PBXGroup; children = (A10000000000000000000003, A10000000000000000000012, ); name = Products; sourceTree = "<group>"; };
+        A10000000000000000000004 = {isa = PBXGroup; children = (A10000000000000000000002, B00000000000000000000002, B00000000000000000000001, A10000000000000000000010, A10000000000000000000005, ); sourceTree = "<group>"; };
+        A10000000000000000000005 = {isa = PBXGroup; children = (A10000000000000000000003, B00000000000000000000003, A10000000000000000000012, ); name = Products; sourceTree = "<group>"; };
         A10000000000000000000006 = {
             isa = PBXNativeTarget;
             buildConfigurationList = A1000000000000000000000C;
-            buildPhases = (A10000000000000000000008, A10000000000000000000009, );
+            buildPhases = (A10000000000000000000008, A10000000000000000000009, B00000000000000000000009, );
+            dependencies = (B0000000000000000000000A, );
             name = SecMessage;
             productName = SecMessage;
             productReference = A10000000000000000000003;
@@ -82,7 +97,7 @@
             knownRegions = (en, Base, );
             mainGroup = A10000000000000000000004;
             productRefGroup = A10000000000000000000005;
-            targets = (A10000000000000000000006, A10000000000000000000013, );
+            targets = (A10000000000000000000006, B0000000000000000000000B, A10000000000000000000013, );
         };
         A10000000000000000000008 = {
             isa = PBXShellScriptBuildPhase;
@@ -96,15 +111,16 @@
         A10000000000000000000009 = {
             isa = PBXSourcesBuildPhase;
             buildActionMask = 2147483647;
-            files = (A10000000000000000000001, );
+            files = (A10000000000000000000001, B00000000000000000000004, );
             runOnlyForDeploymentPostprocessing = 0;
         };
         A1000000000000000000000A = {
             isa = XCBuildConfiguration;
             buildSettings = {
-                APP_BASE_URL = "http://193.36.73.174/";
+                APP_BASE_URL = "https://app.dinosocial.ir/";
+                CODE_SIGN_ENTITLEMENTS = SecMessage.entitlements;
+                APS_ENVIRONMENT = development;
                 INFOPLIST_PREPROCESS = YES;
-                INFOPLIST_PREPROCESSOR_DEFINITIONS = "DINO_TEST_IP=1";
                 SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG";
                 ALWAYS_SEARCH_USER_PATHS = NO;
                 CODE_SIGN_STYLE = Automatic;
@@ -127,6 +143,7 @@
         A1000000000000000000000B = {
             isa = XCBuildConfiguration;
             buildSettings = {
+                APP_BASE_URL = "https://app.dinosocial.ir/";
                 APS_ENVIRONMENT = production;
                 INFOPLIST_PREPROCESS = YES;
                 ALWAYS_SEARCH_USER_PATHS = NO;

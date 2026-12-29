@@ -15,6 +15,6 @@ xcodebuild -project iosApp/SecMessage.xcodeproj -scheme SecMessage -configuratio
 app="$PWD/build/iphone/Build/Products/Debug-iphoneos/SecMessage.app"
 test -x "$app/SecMessage"
 plutil -lint "$app/Info.plist"
-test "$(/usr/libexec/PlistBuddy -c 'Print :SecMessageBackendURL' "$app/Info.plist")" = 'http://193.36.73.174/'
-test "$(/usr/libexec/PlistBuddy -c 'Print :NSAppTransportSecurity:NSExceptionDomains:193.36.73.174:NSExceptionAllowsInsecureHTTPLoads' "$app/Info.plist")" = true
+test "$(/usr/libexec/PlistBuddy -c 'Print :SecMessageBackendURL' "$app/Info.plist")" = 'https://app.dinosocial.ir/'
+test -x "$app/PlugIns/NotificationService.appex/NotificationService"
 echo "Unsigned iPhone build passed. Open iosApp/SecMessage.xcodeproj for signing and installation."

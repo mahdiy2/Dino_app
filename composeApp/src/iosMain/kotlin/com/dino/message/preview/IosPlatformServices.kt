@@ -37,6 +37,15 @@ internal class IosNotificationRegistration(
     private val path = "api/notifications/apns/$installationId"
     private val updates = Mutex()
     var deviceToken: String? = null
+    var environment = "sandbox"
+
+    suspend fun report(session: NativeShellSession, account: String, id: String, stage: String) {
+        if (account != session.currentAccount || id.toLongOrNull() == null) return
+        bestEffort {
+            val access = session.featureAccessToken(account)
+            if (access.isNotBlank()) http.post("$path/events/$id/$stage") { bearerAuth(access) }
+        }
+    }
 
     suspend fun sync(session: NativeShellSession) = updates.withLock {
         val token = deviceToken ?: return@withLock
@@ -46,7 +55,7 @@ internal class IosNotificationRegistration(
             suspend fun send(bearer: String) = http.put(path) {
                 bearerAuth(bearer)
                 contentType(ContentType.Application.Json)
-                setBody(DeviceToken(token))
+                setBody(DeviceToken(token, environment))
             }
             val response = send(access)
             if (response.status.value == 401 && session.currentAccount == account) {
@@ -79,7 +88,7 @@ internal class IosNotificationRegistration(
     }
 
     @Serializable
-    private data class DeviceToken(val deviceToken: String)
+    private data class DeviceToken(val deviceToken: String, val environment: String)
 
     @Serializable
     private data class AccessToken(@SerialName("access_token") val value: String)
@@ -90,7 +99,7 @@ internal data class IosNotificationDestination(val account: String?, val route: 
         fun parse(account: String, kind: String, sender: String?, groupId: Int): IosNotificationDestination? {
             if (account.isBlank() || account.length > 80) return null
             val route = when (kind) {
-                "activity" -> AppRoute.ActivityNotification
+                "activity", "announcement" -> AppRoute.ActivityNotification
                 "private" -> {
                     if (sender == null || !sender.matches(Regex("[A-Za-z0-9._-]{1,80}"))) return null
                     AppRoute.Chat(sender)
