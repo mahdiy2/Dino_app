@@ -135,7 +135,9 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
 
     @MainActor
     func requestNotifications() {
-        #if !targetEnvironment(simulator)
+        #if targetEnvironment(simulator)
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        #else
         Task {
             let center = UNUserNotificationCenter.current()
             if await center.notificationSettings().authorizationStatus == .notDetermined {

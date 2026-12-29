@@ -289,12 +289,18 @@ class IosLauncher(backendUrl: String) {
         return controller
     }
 
+    private var pendingOpen: Pair<String, String>? = null
     private var activeSender: String? = null
     private var activeGroup = 0
     var previewChanged: ((String?, String?, String?, Int) -> Unit)? = null
 
     private fun refreshPreview() {
         val account = runtime.session.currentAccount
+        if (account != null) {
+            val open = pendingOpen
+            pendingOpen = null
+            if (open?.first == account) reportPush(account, open.second, "opened")
+        }
         val key = account?.let { runtime.previewKey(it) }
         previewChanged?.invoke(account, key, activeSender, activeGroup)
     }
@@ -307,6 +313,10 @@ class IosLauncher(backendUrl: String) {
         }
 
     fun reportPush(account: String, delivery: String, stage: String) {
+        if (stage == "opened" && runtime.session.currentAccount == null) {
+            pendingOpen = account to delivery
+            return
+        }
         scope.launch { runtime.notifications.report(runtime.session, account, delivery, stage) }
     }
 

@@ -64,9 +64,7 @@ From this directory:
 
 ## Run iOS in Xcode
 
-Follow the [MacBook and iPhone installation guide](docs/iphone.md). Debug
-uses the temporary VPS at `http://193.36.73.174/` and skips APNs registration
-for Personal Team signing. Use disposable accounts only. To verify the
+Follow the [MacBook and iPhone installation guide](docs/iphone.md). Debug and Release use `https://app.dinosocial.ir/`. See the guide for simulator and device push configuration. To verify the
 unsigned device build on macOS, run `./scripts/check-iphone.sh` with JDK 21.
 
 For local fixture tests, override the Debug target’s `APP_BASE_URL` with
@@ -109,8 +107,7 @@ Replace `1` with the ID of the fixture group and set
 For APNs device testing, select an Apple development team and use a bundle
 identifier with the Push Notifications capability enabled. Configure the
 matching sandbox topic and the other `APNS_*` settings on the backend,
-mount the private provider key outside the repo, and run the existing
-async worker. iOS schedules crash-log retries opportunistically and also
+mount the private provider key outside the repo, and enable the APNs outbox and run `run_apns_worker.py` as described in the backend iOS push guide. iOS schedules crash-log retries opportunistically and also
 retries when the app comes to the foreground.
 
 ## Run Linux and web in Android Studio
